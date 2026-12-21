@@ -1,28 +1,45 @@
-# Higgs LPR · 中国车牌离线识别
+![Higgs LPR · 中国车牌离线识别](docs/demo.png)
 
-应用标识为 `dev.higgs.lpr`，项目域名为 `higgs.dev`。Android 和 iOS 在本机完成车牌定位、号码识别和底色分类。照片支持多牌切换，相机通过连续帧复核后定格，用户可以核对、修改和复制结果。
+**Higgs LPR** 在 Android 和 iPhone 上离线识别中国车牌，读出**号码、底色和单双层布局**。相机连续三帧读到相同号码后，再用更高分辨率复核。一张照片里有多辆车时，可以逐块查看、修正和复制号码。
 
-```text
-整车图 → YOLO26s Pose → 车牌四角 → 透视校正 → 所选识别器 → 号码与底色
-```
+[Android 构建](android/README.md)　·　[iOS 构建](ios/README.md)　·　[训练指南](training/README.md)　·　[模型发布](models/README.md)　·　[评测方法](docs/research.md)
 
-本机 Demo 和两端构建共用[公共模型目录](models/README.md)，[默认配置](models/selection.json)选择识别器。手机加载两份 ONNX 权重。检测器 `pose26.onnx` 给出四角和单双层布局，所选识别器 一次读出号码和五类底色。默认的 [SpatialAttention](training/README.md#spatialattention) 基于 ClearLPR 的并行空间注意力微调。训练代码还提供 [CNN + CTC](training/recognition/cnn_ctc/README.md)、[SVTR](training/recognition/svtr/README.md)、[TransLPRNet](training/recognition/translprnet/README.md) 和[双尺度 Transformer](training/recognition/dual_scale_transformer/README.md)。
+## 让模型读出封面上的车牌
 
-## 运行 Demo
-
-在项目根目录用 uv 运行。不传照片时生成合成蓝牌，可按名称选择识别器。
+安装 [uv](https://docs.astral.sh/uv/) 后执行以下命令。仓库已包含 ONNX 权重，运行示例无需 PyTorch 或训练集。
 
 ```bash
-uv run --locked --no-group train -m tests.demo
-uv run --locked --no-group train -m tests.demo /path/to/car.jpg --recognizer cnn_ctc
+git clone https://github.com/higgs-projects/higgs-lpr.git
+cd higgs-lpr
+uv run --locked --no-group train -m tests.demo docs/demo.png
 ```
 
-| 想了解 | 入口 |
-| --- | --- |
-| 图像如何变成车牌号码 | [系统架构](docs/architecture.md) · [训练原理与评测](docs/research.md) |
-| 每个模型的网络结构与设计原理 | [检测器](training/detector/README.md) · [识别模型](training/recognition/README.md) · [PTN 校正](training/geometry/README.md) |
-| 各模型的训练命令、过程和产物 | [数据划分](training/data/README.md) · [训练指南](training/README.md) |
-| 如何运行和验证客户端 | [Android](android/README.md) · [iOS](ios/README.md) · [Demo 与双端重放](tests/README.md) |
-| 定位正确却读错号码时怎么查 | [验证与排错](docs/validation.md) |
+```text
+识别模型 spatial_attention
+1. 粤B88888  蓝牌  单层  检测分 0.873  字符均分 0.982
+```
 
-[权重来源](training/pretrained/README.md) · [项目许可](LICENSE) · [检测器许可](training/detector/LICENSE) · [识别器许可](training/recognition/spatial_attention/LICENSE) · [组件来源](models/licenses/NOTICE.txt)
+换成自己的照片时，替换 `docs/demo.png` 即可。已裁好的车牌加 `--crop` 跳过检测。封面是合成图，分数仅代表这次预测。
+
+## 同一张照片，换个模型读
+
+[YOLO26s Pose](training/detector/README.md) 先定位四角，把斜拍的车牌校正为矩形。识别器从整块车牌同时读取号码和底色，支持黑、蓝、绿、白、黄五色。
+
+| 仓库自带识别器 | 如何读出连续的 `88888` | 识别权重 |
+| --- | --- | ---: |
+| [SpatialAttention](training/recognition/spatial_attention/README.md) · 默认 | 每个字符位置独立选字，保留相邻重复数字 | 4.66 MB |
+| [CNN + CTC](training/recognition/cnn_ctc/README.md) · 轻量 | 先合并相邻重复，再去掉空白 `#`，如 `8#88` → `88` | 0.73 MB |
+
+```bash
+uv run --locked --no-group train -m tests.demo docs/demo.png --recognizer cnn_ctc
+```
+
+两个识别器共用 39.16 MB 的检测器。修改 [models/selection.json](models/selection.json) 可统一切换 Python、Android 和 iOS 的默认识别器。手机默认只打包一个检测器和一个识别器。
+
+## 训练与评测
+
+- **并行训练**　[配置数据集](training/data/README.md)后，可在 Apple Silicon 上用 MPS 同时训练检测器和识别器，按验证集表现选模并导出 ONNX。
+- **架构对照**　[SVTR-T](training/recognition/svtr/README.md) 用局部和全局注意力读牌，[TransLPRNet](training/recognition/translprnet/README.md) 逐字解码，可搭配 [PTN](training/geometry/README.md) 研究透视校正。[双尺度 Transformer](training/recognition/dual_scale_transformer/README.md) 用高分辨率裁图研究易混字符。
+- **分来源评测**　CCPD2019、CCPD2020、CRPD、CLPD 和 CBLPRD-330k 分别统计[整牌全对率](training/data/README.md#分来源评测)。[对比标注四角和检测四角](docs/validation.md)，区分定位偏差和字符误读。
+
+[系统架构](docs/architecture.md)　·　[测速与双端重放](tests/README.md)　·　[权重来源](training/pretrained/README.md)　·　[项目许可](LICENSE)　·　[第三方许可](models/licenses/NOTICE.txt)
