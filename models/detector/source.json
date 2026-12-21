@@ -1,0 +1,8 @@
+{
+  "run": "mobile-base",
+  "action": "export",
+  "checkpoint_sha256": "edb14a054b36d3edc6dfc06f4a9f7fe78912b28504bfb5dd261576886c3aeb0f",
+  "artifacts": {
+    "pose26.onnx": "97580077a3e6922ff6b2ee5c56594a2715a9802c868dad7619cb5800928fa217"
+  }
+}

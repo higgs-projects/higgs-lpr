@@ -1,0 +1,32 @@
+import dev.higgs.lpr.engine.PlateEngine;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Private child process of tests.parity. The pipe carries predictions, never redirect it to a log. */
+public class Parity {
+    public static void main(String[] args) throws Exception {
+        try (var engine = new PlateEngine(name -> Files.readAllBytes(Path.of(args[0], name)));
+             var in = new DataInputStream(new BufferedInputStream(System.in))) {
+            while (true) {
+                int w = Integer.reverseBytes(in.readInt());
+                int h = Integer.reverseBytes(in.readInt());
+                if (w == 0 && h == 0) return;
+                if (w < 2 || h < 2 || w > 4096 || h > 4096) throw new IllegalArgumentException("frame");
+                int[] pixels = new int[w*h];
+                ByteBuffer.wrap(in.readNBytes(4*w*h)).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels);
+                var results = engine.scan(pixels, w, h, false);
+                StringBuilder output = new StringBuilder().append(results.size());
+                if (!results.isEmpty()) {
+                    var first = results.get(0);
+                    output.append(" ").append(first.color.codePointAt(0)).append(" ").append(first.doubleRow ? 1 : 0);
+                    first.number.codePoints().forEach(c -> output.append(" ").append(c));
+                }
+                System.out.println(output);
+            }
+        }
+    }
+}

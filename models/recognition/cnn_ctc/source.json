@@ -1,0 +1,9 @@
+{
+  "run": "mobile-cnn-ctc",
+  "action": "export",
+  "checkpoint_sha256": "c5f076afef526d7db4788548c6463f9c1afaed9d45824aef7413a88d8725a6b6",
+  "artifacts": {
+    "recog_cnn_ctc.onnx": "f8c9362bff1cc2bbc56029ce3f9e7f1b0adb098db8f88bfa37c29b84238d85cf",
+    "interface.json": "80435a9e433c31f3519e79b241e2753769afd679b91a15691b9fd55da9fd754f"
+  }
+}

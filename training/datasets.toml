@@ -1,0 +1,8 @@
+# 公开来源和混合训练分开存放。设置 PLATE_ROOT 可整体搬迁。
+root = "~/Documents/data/datasets/lpr"
+
+[tasks]
+detector = "manifests/detection"
+recognition = "manifests/recognition"
+color = "manifests/color"
+cblprd = "datasets/cblprd/crops"

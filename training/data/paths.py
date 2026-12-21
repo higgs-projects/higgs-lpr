@@ -1,0 +1,143 @@
+"""Resolve shared task manifests and standalone datasets for training and evaluation."""
+
+import json
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from training import OUTPUT, ROOT
+
+SPLITS = ("train", "val", "test")
+DEFAULT_CONFIG = ROOT / "datasets.toml"
+TASKS = {"detector", "recognition", "color", "cblprd"}
+
+
+def task_name(name):
+    """Map pre-existing library metadata and run logs to the current recognition task."""
+    return "recognition" if name == "reader" else name
+
+
+def task_keys(mapping):
+    normalized = {task_name(key): value for key, value in mapping.items()}
+    if len(normalized) != len(mapping):
+        raise ValueError("Specify only one recognition task")
+    return normalized
+
+
+def resolve(value, relative_to):
+    if not isinstance(value, (str, Path)) or not str(value).strip():
+        raise ValueError("Expected a non-empty dataset path")
+    return (relative_to / Path(value).expanduser()).resolve()
+
+
+@dataclass(frozen=True)
+class Paths:
+    root: Path
+    dataset: Path
+    splits: dict[str, Path]
+    tasks: dict[str, Path]
+
+
+def settings(config=None, *, root=None, data=None, overrides=None):
+    """CLI > environment > TOML. An explicit --data starts a standalone layout."""
+    file = resolve(config or os.getenv("PLATE_CONFIG", DEFAULT_CONFIG), Path.cwd())
+    with file.open("rb") as stream:
+        raw = tomllib.load(stream)
+    for section, allowed in (
+        (None, {"root", "tasks", "dataset", "splits"}),
+        ("tasks", TASKS),
+        ("splits", SPLITS),
+    ):
+        values = raw if section is None else raw.get(section, {})
+        if not isinstance(values, dict) or set(values).difference(allowed):
+            raise ValueError(f"Invalid dataset configuration in {file}, section {section or 'root'}")
+
+    base = root or os.getenv("PLATE_ROOT")
+    base = resolve(base, Path.cwd()) if base else resolve(raw.get("root", "."), file.parent)
+    tasks = {key: resolve(path, base) for key, path in raw.get("tasks", {}).items()}
+    if tasks and not {"detector", "recognition"} <= tasks.keys():
+        raise ValueError("Configure both tasks.detector and tasks.recognition")
+    if len(set(tasks.values())) != len(tasks):
+        raise ValueError("Each task requires a separate dataset")
+    if file == DEFAULT_CONFIG and (base / "metadata/release.json").is_file():
+        # A fresh build from the five official ZIPs may lack local supplements.
+        for key in ("color", "cblprd"):
+            if key in tasks and not tasks[key].exists():
+                del tasks[key]
+
+    dataset = resolve(data, Path.cwd()) if data else resolve(raw.get("dataset", "."), base)
+    splits = {}
+    for split in SPLITS:
+        value = (overrides or {}).get(split)
+        if not data:
+            value = value or os.getenv(f"PLATE_{split.upper()}_DIR")
+        default = split if data else raw.get("splits", {}).get(split, split)
+        splits[split] = resolve(value, Path.cwd()) if value else resolve(default, dataset)
+    for name, path in splits.items():
+        if any(path.is_relative_to(other) for k, other in splits.items() if k != name):
+            raise ValueError("train, val and test directories must be separate, without nesting")
+    return Paths(base, dataset, splits, tasks)
+
+
+def split_dir(data, split):
+    if split not in SPLITS:
+        raise ValueError(f"Unknown split: {split}")
+    return data[split] if isinstance(data, dict) else Path(data) / split
+
+
+def add_options(p, command):
+    p.add_argument("--config", type=Path, help="TOML paths file (default: training/datasets.toml)")
+    p.add_argument("--root", type=Path, help="shared library root")
+    p.add_argument("--data", type=Path, help="standalone dataset with train, val and test directories")
+    for split in SPLITS:
+        p.add_argument(f"--{split}-dir", type=Path, help=f"override {split} directory")
+    if command in ("paths", "check"):
+        p.add_argument("--source", choices=("detection", "recognition", "color", "cblprd"))
+
+
+def configure(args, parser):
+    opts = vars(args)
+    changes = {s: opts.pop(f"{s}_dir") for s in SPLITS}
+    paths = settings(opts.pop("config"), root=opts.pop("root"), data=args.data, overrides=changes)
+    source = getattr(args, "source", None)
+    if args.action in ("paths", "check"):
+        args.paths = paths
+    if args.action == "train":
+        for key in ("color", "cblprd"):
+            value = getattr(args, key)
+            if value is True or (key == "color" and args.color_only and not value):
+                if key not in paths.tasks:
+                    parser.error(f"Configure tasks.{key} or specify --{key} PATH")
+                setattr(args, key, paths.tasks[key])
+            elif value:
+                setattr(args, key, value.expanduser().resolve())
+
+    args.tasks = {}
+    standalone = args.data or not paths.tasks or any(changes.values()) or any(
+        os.getenv(f"PLATE_{s.upper()}_DIR") for s in SPLITS
+    )
+    args.data = paths.splits
+    if standalone:
+        if source:
+            parser.error("--source selects a configured task and cannot override standalone splits")
+        return
+
+    keys = ("detector", "recognition")
+    if args.action == "train":
+        if args.target != "both":
+            keys = (args.target,)
+    elif args.action == "evaluate":
+        meta = json.loads((OUTPUT / args.run / "run.json").read_bytes())
+        if "train" in (meta["data"] or {}):
+            return
+        keys = tuple(task_name(k) for k in meta["checkpoints"])
+    else:
+        if source:
+            keys = ("detector" if source == "detection" else source,)
+            if keys[0] not in paths.tasks:
+                parser.error(f"No {source} dataset configured")
+        if source in (None, "recognition") and "color" in paths.tasks:
+            keys += ("color",)
+    args.tasks = {key: paths.tasks[key] for key in keys}
+    args.data = None

@@ -1,0 +1,12 @@
+Higgs LPR 0.3.0 / 2026-12-19. Evaluation build. See each component license.
+Detector and original plate reader/color model: we0091234/yolo26-plate, commit 72fdaaf8b6b16115fa697f4c7f1bb101a34ae0c5.
+https://github.com/we0091234/yolo26-plate
+Ultralytics YOLO, AGPL-3.0. The detector is fused and converted to dynamic ONNX.
+New training and inference code, reader parameters and ONNX export, Java adaptation and evaluation are provided in the accompanying source distribution. The original reader remains available for optional comparison.
+ONNX Runtime 1.22.0, Microsoft Corporation, MIT.
+AndroidX, The Android Open Source Project, Apache-2.0.
+See licenses in this directory and the accompanying source distribution.
+
+The new character reader is adapted from SunlifeV/ClearLPR (GPL-2.0 text included).
+https://github.com/SunlifeV/ClearLPR/tree/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988
+New training code, additional classifier, fine-tuned weights and inference adapter included with source.

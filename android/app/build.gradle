@@ -1,0 +1,61 @@
+plugins { id 'com.android.application' }
+
+def library = rootProject.file('../models')
+def generated = layout.buildDirectory.dir('generated/plateAssets')
+def reader = providers.gradleProperty('LPR_RECOGNIZER').getOrElse('')
+def reference = providers.gradleProperty('LPR_REFERENCE').getOrElse('false').toBoolean()
+
+def stageModels = tasks.register('stageModels', Exec) {
+    workingDir rootProject.file('..')
+    inputs.dir(library)
+    inputs.files(['bundle.py', '__init__.py', 'recognition/__init__.py', 'recognition/layers/ctc.py']
+                 .collect { rootProject.file("../training/$it") })
+    inputs.property('recognizer', reader)
+    inputs.property('reference', reference)
+    def destination = generated.get().dir('models').asFile
+    outputs.dir(destination)
+    commandLine providers.gradleProperty('PYTHON').getOrElse('python3'), '-B', '-m',
+                'training.bundle', '--output', destination
+    if (reader) args '--recognizer', reader
+    if (reference) args '--reference'
+}
+def stageLicenses = tasks.register('stageLicenses', Sync) {
+    from new File(library, 'licenses')
+    into generated.get().dir('licenses')
+}
+
+android {
+    sourceSets.main.assets.srcDir(generated)
+    buildFeatures { buildConfig true }
+    namespace 'dev.higgs.lpr'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'dev.higgs.lpr'
+        minSdk 28
+        targetSdk 35
+        buildConfigField 'boolean', 'LPR_REFERENCE', reference.toString()
+        versionCode 3
+        versionName '0.3.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources { noCompress += 'onnx' }
+    packaging { jniLibs { useLegacyPackaging = true } }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+}
+tasks.named('preBuild') { dependsOn stageModels, stageLicenses }
+
+dependencies {
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.camera:camera-camera2:1.4.2'
+    implementation 'androidx.camera:camera-lifecycle:1.4.2'
+    implementation 'androidx.camera:camera-view:1.4.2'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,9 @@
+{
+  "run": "mobile-base",
+  "action": "export",
+  "checkpoint_sha256": "43a0f53659cbef7545dfd23a2d83b4b69899e0965f722501bd579b387cd904c9",
+  "artifacts": {
+    "recog_spatial_attention.onnx": "aad668627c4e288e550bdac3e8ef4d3ac823297c93f8409f5ff84835aef7f7ad",
+    "interface.json": "9b48c384306c65f0eec59f8e1f043e86c23e1b92f26c36e1da0feac4ef5d0770"
+  }
+}
