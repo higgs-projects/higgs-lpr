@@ -6,7 +6,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Private child process of tests.parity. The pipe carries predictions, never redirect it to a log. */
+/** Private child process of training.checks.mobile_parity. The pipe carries predictions, never redirect it to a log. */
 public class Parity {
     public static void main(String[] args) throws Exception {
         try (var engine = new PlateEngine(name -> Files.readAllBytes(Path.of(args[0], name)));

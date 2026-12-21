@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from tests import SAMPLE
 from training import MODELS, file_sha256
 from training.inference import Detector, Reader, rectify
 from training.recognition import INPUTS
@@ -58,7 +59,7 @@ def measure(models, image, threads, repeats, warmup=5, *, recognizer=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", nargs="?", type=Path)
+    parser.add_argument("image", nargs="?", type=Path, default=SAMPLE)
     parser.add_argument("--models", type=Path, default=MODELS)
     parser.add_argument("--recognizer", choices=INPUTS, help="override the shared model selection")
     parser.add_argument("--threads", type=int, default=2)
@@ -66,14 +67,9 @@ def main():
     args = parser.parse_args()
     if min(args.threads, args.repeats) < 1:
         parser.error("Expected positive threads and repeats")
-    if args.image:
-        image = cv2.imread(str(args.image))
-        if image is None:
-            parser.error("Cannot open image")
-    else:
-        from training.data.synthetic import example
-
-        image = example()
+    image = cv2.imread(str(args.image))
+    if image is None:
+        parser.error(f"Cannot open image: {args.image}")
     print(
         json.dumps(
             measure(args.models, image, args.threads, args.repeats, recognizer=args.recognizer), indent=2

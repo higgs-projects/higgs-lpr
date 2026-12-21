@@ -1,7 +1,7 @@
 #include "Runtime.hpp"
 #include <iostream>
 
-// Private little-endian BGRA stream from tests.parity. Keep predictions in the pipe.
+// Private little-endian BGRA stream from training.checks.mobile_parity. Keep predictions in the pipe.
 int main(int argc, char **argv) {
     if (argc!=2) return 1;
     std::string base=argv[1];

@@ -40,6 +40,9 @@ wandb/
 checkpoints/
 cache/
 /tests/input/
+/tests/samples/*
+!/tests/samples/ccpd-green.jpg
+!/tests/samples/CCPD-LICENSE.txt
 *.zip
 *.tar
 *.tar.gz

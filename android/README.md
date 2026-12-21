@@ -26,6 +26,18 @@ Windows 使用 `gradlew.bat`。调试包位于 `app/build/outputs/apk/debug/app-
 
 Gradle 从[公共模型目录](../models/README.md)读取[默认配置](../models/selection.json)。第二条命令仅对本次构建选择 CNN + CTC。打包使用 Python 标准库，解释器默认 `python3`，可传 `-PPYTHON=python`。生成文件位于 `app/build/generated/plateAssets/`。
 
-需要在同一照片上对照上游模型时追加 `-PLPR_REFERENCE=true`，应用会带上 `recog_cnn_ctc_ref.onnx` 并显示“对比原版”。普通包只带检测器和选中的识别器。更新权重后运行[双端重放](../tests/README.md#双端重放)。
+需要在同一照片上对照上游模型时追加 `-PLPR_REFERENCE=true`，应用会带上 `recog_cnn_ctc_ref.onnx` 并显示“对比原版”。普通包只带检测器和选中的识别器。更新权重后运行[双端重放](../docs/validation.md#双端重放)。
 
 [推理与筛选规则](../docs/architecture.md) · [单元测试](app/src/test/java/dev/higgs/lpr/engine/) · [组件许可](../models/licenses/NOTICE.txt)
+
+## Android 引擎批量检查
+
+在项目根目录执行，`PLATE_ORT` 指向[双端重放](../docs/validation.md#双端重放)所用的桌面 JAR。
+
+```bash
+mkdir -p android/tools/cache/classes
+javac --release 17 -encoding UTF-8 -cp "$PLATE_ORT" -d android/tools/cache/classes \
+  android/app/src/main/java/dev/higgs/lpr/engine/*.java android/tools/ScanFolder.java
+python3 -m training.bundle --output android/tools/cache/staged-models --recognizer cnn_ctc
+java -cp "android/tools/cache/classes:$PLATE_ORT" ScanFolder android/tools/cache/staged-models /path/to/photos
+```

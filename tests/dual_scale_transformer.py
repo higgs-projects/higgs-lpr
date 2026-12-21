@@ -5,6 +5,7 @@ from pathlib import Path
 
 import torch
 
+from tests import SAMPLE, SAMPLE_CORNERS
 from training import COLORS, MODELS, OUTPUT
 from training.data.manifest import load
 from training.inference import Detector, session
@@ -26,13 +27,8 @@ def main():
     p.add_argument("--joint", action="store_true", help="Give the prior edge reader 80 percent weight")
     p.add_argument("--layout", action="store_true", help="Use the training character-type distribution")
     args = p.parse_args()
-    if args.image:
-        frame = load(args.image)
-    else:
-        from training.data.synthetic import example
-
-        frame = example(crop=args.crop)
-    quad = None
+    frame = load(args.image or SAMPLE)
+    quad = SAMPLE_CORNERS if args.crop and args.image is None else None
     if not args.crop:
         detector = Detector(MODELS)
         boxes = detector.detect(frame)

@@ -20,7 +20,7 @@
 uv run --locked -m tests.demo --models training/output/cnn_ctc01/models --detector-models models
 uv run --locked -m training publish --run cnn_ctc01 --target recognition
 uv run --locked -m tests.demo --recognizer cnn_ctc
-uv run --locked -m tests.parity --recognizer cnn_ctc
+uv run --locked -m training.checks.mobile_parity --recognizer cnn_ctc
 ```
 
 [发布命令](../training/publish.py)校验 `run.json`、文件摘要和实际推理输出，再替换对应模型目录。省略 `--target` 会发布该次实验的全部模型。仅替换检测器可用 `--target detector`。发布不会改写默认选择。可用之前的实验名重新发布以回退权重。

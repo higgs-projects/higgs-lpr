@@ -1,18 +1,30 @@
-# 识别 Demo
+# Python 识别 Demo
 
-在项目根目录执行。`tests/` 用于演示，[训练和评测](../training/README.md)读取共享数据清单，自动化测试位于 [training/checks](../training/checks/)。
+在项目根目录运行，使用 Python 3.12 和 ONNX Runtime。无需 JDK、Android SDK 或 Xcode。
 
-## 整车与裁图
+## 单张、批量与裁图
 
 ```bash
-uv run --no-group train -m tests.demo
-uv run --no-group train -m tests.demo /path/to/car.jpg --recognizer cnn_ctc
-uv run --no-group train -m tests.demo /path/to/plate.jpg --crop
+uv run --locked --no-group train -m tests.demo
+uv run --locked --no-group train -m tests.demo /path/to/car.jpg --recognizer cnn_ctc
+uv run --locked --no-group train -m tests.demo /path/to/photos
+uv run --locked --no-group train -m tests.demo /path/to/plate.jpg --crop
+uv run --locked --no-group train -m tests.latency --repeats 50
 ```
 
-默认读取[公共配置](../models/selection.json)。`tests.demo`、`tests.latency` 和 `tests.parity` 可用 `--recognizer spatial_attention` 或 `--recognizer cnn_ctc` 单次切换识别器。整车照片先定位再读号，`--crop` 直接读取校正好的车牌。`--retry` 只在整车首轮未检出时换尺寸重试。终端会打印号码，请使用已获授权的照片。
+已有项目环境时可直接运行 `python -m tests.demo`。传目录会按文件名顺序读取当前层的图片，整批复用同一组模型。终端会显示车牌号码，请使用已获授权的照片。
 
-无参数时绘制合成蓝牌，默认使用 macOS 字体。其他系统可通过 `PLATE_CJK_FONT` 和 `PLATE_LATIN_FONT` 指定字体文件。真实照片无需字体。
+默认读取[公共配置](../models/selection.json)。Demo 和测速都支持 `--recognizer spatial_attention` 或 `--recognizer cnn_ctc` 单次切换。整车照片先定位再读号，`--crop` 直接识别单牌裁图，`--retry` 在整车首轮未检出时换尺寸重试。
+
+## 实拍样本
+
+[ccpd-green.jpg](samples/ccpd-green.jpg) 来自 [CCPD2020 的 CCPD-Green 测试集](https://github.com/detectRecog/CCPD)，保留原始 JPEG 字节，依照 [CCPD 的 MIT 许可](samples/CCPD-LICENSE.txt)提供。来源论文为 Xu 等人的 [Towards End-to-End License Plate Detection and Recognition: A Large Dataset and Baseline](https://github.com/detectRecog/CCPD/blob/master/Zhenbo_Xu_Towards_End-to-End_License_ECCV_2018_paper.pdf)。
+
+- **原包路径**　`CCPD2020.zip` 内的 `CCPD2020/ccpd_green/test/03763649425287356-90_268-178&512_516&613-507&606_178&613_181&512_516&513-0_0_3_28_29_32_32_33-114-225.jpg`
+- **SHA-256**　`2113cb567dc169cae50eba6632e060616c9b09eaa8cf7133cef48fda6473b111`
+- **预期结果**　`皖AD45889`，绿牌，单层。此图用于演示，单张分数不能代表数据集准确率。
+
+省略图片路径时，整车 Demo、教师 Demo 和测速都读取这张照片。默认由检测器预测四角。仅在省略图片且显式指定 `--crop` 时，使用原图标注四角模拟裁好的输入。封面蓝牌是另一个[合成示例](../docs/demo.png)，可用 `uv run --locked --no-group train -m tests.demo docs/demo.png` 识别。
 
 ## 试用端侧实验模型
 
@@ -40,27 +52,3 @@ uv run -m tests.dual_scale_transformer /path/to/plate.jpg --crop --folder traini
 ```
 
 [教师模型](../training/recognition/dual_scale_transformer/README.md)需要 PyTorch。联合训练权重显示号码和底色，纯读号权重只显示号码。`--layout` 使用训练组字符格式统计，`--joint` 另需本地实验权重 `training/output/fusion/models/recog_fusion.onnx`，仅融合号码分数。
-
-## 双端重放
-
-在 Mac 上把同一帧像素交给 Android Java 和 iOS C++ 引擎，比较首选号码、底色、布局和候选数。需要 JDK 17+、clang++ 和[桌面 ONNX Runtime JAR](https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.22.0/onnxruntime-1.22.0.jar)。
-
-```bash
-python3 ios/prepare.py
-export PLATE_ORT="$PWD/tests/cache/onnxruntime-1.22.0.jar"
-uv run --no-group train -m tests.parity
-uv run --no-group train -m tests.parity --recognizer cnn_ctc
-uv run --no-group train -m tests.parity /path/to/car.jpg
-```
-
-将 `PLATE_ORT` 指向已下载的 JAR。无参数时检查空白帧和合成蓝牌。桌面重放能隔离推理差异，相机与实际延迟需在手机上验证。
-
-## Java 批量演示
-
-```bash
-mkdir -p tests/cache/classes
-javac --release 17 -encoding UTF-8 -cp "$PLATE_ORT" -d tests/cache/classes \
-  android/app/src/main/java/dev/higgs/lpr/engine/*.java tests/java/ScanFolder.java
-python3 -m training.bundle --output tests/cache/staged-models --recognizer cnn_ctc
-java -cp "tests/cache/classes:$PLATE_ORT" ScanFolder tests/cache/staged-models /path/to/photos
-```

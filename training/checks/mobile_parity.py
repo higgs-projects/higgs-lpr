@@ -11,16 +11,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from tests import SAMPLE
 from training import MODELS
 from training import ROOT as TRAINING
 from training.bundle import stage
-from training.data.synthetic import example
 from training.recognition import INPUTS
 
 ROOT = TRAINING.parent
 IOS = ROOT / "ios"
 LIB = IOS / "build/libonnxruntime.1.22.0.dylib"
-JAR = Path(os.getenv("PLATE_ORT", ROOT / "tests/cache/onnxruntime-1.22.0.jar")).expanduser()
+JAR = Path(os.getenv("PLATE_ORT", ROOT / "android/tools/cache/onnxruntime-1.22.0.jar")).expanduser()
 
 
 def compile_tools(work):
@@ -37,7 +37,7 @@ def compile_tools(work):
             "-d",
             work,
             *sorted(engine.glob("*.java")),
-            ROOT / "tests/java/Parity.java",
+            ROOT / "android/tools/Parity.java",
         ],
         check=True,
     )
@@ -86,7 +86,11 @@ def compare(work, image_path, models=MODELS, *, recognizer=None):
     if image_path:
         frames = [("photo", cv2.imread(str(image_path)))]
     else:
-        frames = [("blank", np.full((384, 640, 3), 128, np.uint8)), ("synthetic", example())]
+        frames = [
+            ("blank", np.full((384, 640, 3), 128, np.uint8)),
+            ("ccpd-green", cv2.imread(str(SAMPLE))),
+            ("synthetic", cv2.imread(str(ROOT / "docs/demo.png"))),
+        ]
     with ExitStack() as stack:
         children = [
             stack.enter_context(subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
@@ -102,7 +106,11 @@ def compare(work, image_path, models=MODELS, *, recognizer=None):
             if android != ios:
                 raise AssertionError(f"Mobile engines disagree on {group}")
             if not image_path:
-                expected = ("粤B88888", "蓝", 0, 1) if group == "synthetic" else ("", None, None, 0)
+                expected = {
+                    "blank": ("", None, None, 0),
+                    "ccpd-green": ("皖AD45889", "绿", 0, 1),
+                    "synthetic": ("粤B88888", "蓝", 0, 1),
+                }[group]
                 if android != expected or ios != expected:
                     raise AssertionError(f"Unexpected result for {group}")
         for child in children:

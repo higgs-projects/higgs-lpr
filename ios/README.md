@@ -31,4 +31,4 @@ xcodebuild -project ios/HiggsLPR.xcodeproj -scheme HiggsLPR \
 
 上述构建只验证编译与链接。真机运行时打开 [Xcode 工程](HiggsLPR.xcodeproj)，在 Signing & Capabilities 选择开发团队和可用的 Bundle ID，连接 iPhone 验证相机流程。
 
-[系统架构](../docs/architecture.md) · [引擎测试](Tests/EngineTests.cpp) · [双端重放](../tests/README.md#双端重放)
+[系统架构](../docs/architecture.md) · [引擎测试](Tests/EngineTests.cpp) · [双端重放](../docs/validation.md#双端重放)

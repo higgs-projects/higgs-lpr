@@ -60,4 +60,4 @@ CNN + CTC 从 BGR 裁图提取特征，读号分支沿高度池化，颜色分�
 2. **相机**优先选择取景区内靠近中心的普通牌或新能源牌。自动确认要求检测分至少 0.53、字符均分至少 0.88、最低字符分至少 0.58。
 3. **复核**要求连续三次读到同一号码，相邻间隔不超过 1.3 秒、位置接近。再用第三帧以长边 640 复读，仍满足条件才定格。连续帧可能共享反光和遮挡，仍需人工核对。
 
-[Android 引擎](../android/app/src/main/java/dev/higgs/lpr/engine/)与 [iOS 引擎](../ios/HiggsLPR/Runtime.hpp)各自复用 ONNX Runtime 会话。两端共享模型文件，图像采样和筛选代码分别实现。[双端重放](../tests/README.md#双端重放)固定输入像素以检查实现差异。[Python 评测](research.md)直接用 OpenCV 校正，单独统计定位和读号效果。
+[Android 引擎](../android/app/src/main/java/dev/higgs/lpr/engine/)与 [iOS 引擎](../ios/HiggsLPR/Runtime.hpp)各自复用 ONNX Runtime 会话。两端共享模型文件，图像采样和筛选代码分别实现。[双端重放](validation.md#双端重放)固定输入像素以检查实现差异。[Python 评测](research.md)直接用 OpenCV 校正，单独统计定位和读号效果。
