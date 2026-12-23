@@ -1,0 +1,4 @@
+[jitter]
+probability = 0.50
+shift_pixels = 2.0
+corner_pixels = 1.0

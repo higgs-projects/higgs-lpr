@@ -1,0 +1,12 @@
+{
+  "run": "lpr-mps-v5-svtr",
+  "action": "snapshot",
+  "checkpoint_sha256": "408e6e6ae4bdda422c8c9bf9308083c7fac097cef6e8cef2c0731584a23a1cd8",
+  "epoch": 3,
+  "exact": 20321,
+  "plates": 22438,
+  "artifacts": {
+    "recog_svtr.onnx": "2f11897669d41bf1c66d9f15fb281b5169848203d026d711e330316d6924255f",
+    "interface.json": "4653bc048275bab778b29a6dbaa5d53f6ab2c48a95c3301145d07243514b306b"
+  }
+}

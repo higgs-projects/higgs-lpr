@@ -1,0 +1,6 @@
+recognizer = "translprnet"
+recipe = "mixed"
+device = "mps"
+epochs = 200
+batch = 32
+color_epochs = 15

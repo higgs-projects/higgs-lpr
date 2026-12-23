@@ -1,0 +1,4 @@
+include = ["province_balanced"]
+
+[scene]
+fraction = 0.50

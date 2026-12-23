@@ -1,0 +1,12 @@
+{
+  "action": "reference",
+  "repository": "https://github.com/SunlifeV/ClearLPR",
+  "revision": "ea25fb4a07aca54c319b4c0c23a0a7d0d225f988",
+  "checkpoint": "runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights/best.pt",
+  "checkpoint_sha256": "5d3e5aeee31e4901102b823f178d9d764290822bd34d7fe838bbe27106db3abe",
+  "artifacts": {
+    "recog_clearlpr.onnx": "e6e5ebd74288cd3af34ae607fa8dc3e813f40fb2684564eb66d83b9af4f1f457",
+    "interface.json": "a02c9c026c3fe0cc164edc5f6afc4e917910e1590a12beeb7abf17351dbb44a5"
+  },
+  "upstream": "runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights/best.onnx"
+}

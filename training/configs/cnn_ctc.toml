@@ -1,0 +1,6 @@
+recognizer = "cnn_ctc"
+recipe = "mixed"
+device = "mps"
+epochs = 15
+batch = 32
+color_epochs = 15

@@ -1,0 +1,254 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000100 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HiggsLPR/Main.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000602 /* Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HiggsLPR/Review.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000601 /* ReviewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HiggsLPR/ReviewStore.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000600 /* CapturePackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../ios/HiggsLPR/CapturePackage.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000101 /* Batch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HiggsLPR/Batch.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000102 /* Preview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HiggsLPR/Preview.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000103 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../ios/HiggsLPR/Camera.swift"; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000103 /* RuleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../ios/HiggsLPR/RuleSettings.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000104 /* Bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = "../ios/HiggsLPR/Bridge.mm"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000105 /* Bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "../ios/HiggsLPR/Bridge.h"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000106 /* Core.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "../ios/HiggsLPR/Core.hpp"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000107 /* Runtime.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "../ios/HiggsLPR/Runtime.hpp"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000108 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "HiggsLPR/Info.plist"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000109 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "HiggsLPR/AppIcon.icns"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000110 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "../models/licenses"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000111 /* ccpd-green.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "../tests/samples/ccpd-green.jpg"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000112 /* CCPD-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../tests/samples/CCPD-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000113 /* libonnxruntime.1.22.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = compiled.mach-o.dylib; path = "build/libonnxruntime.1.22.0.dylib"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000114 /* bundle.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "bundle.sh"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000115 /* Smoke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/Smoke.swift"; sourceTree = SOURCE_ROOT; };
+		000000000000000000000200 /* Main.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000100 /* Main.swift */; };
+		000000000000000000000702 /* Review.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000602 /* Review.swift */; };
+		000000000000000000000701 /* ReviewStore.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000601 /* ReviewStore.swift */; };
+		000000000000000000000700 /* CapturePackage.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000600 /* CapturePackage.swift */; };
+		000000000000000000000201 /* Batch.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000101 /* Batch.swift */; };
+		000000000000000000000202 /* Preview.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000102 /* Preview.swift */; };
+		000000000000000000000203 /* Camera.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000103 /* Camera.swift */; };
+		A00000000000000000000203 /* RuleSettings.swift */ = {isa = PBXBuildFile; fileRef = A00000000000000000000103 /* RuleSettings.swift */; };
+		000000000000000000000204 /* Bridge.mm */ = {isa = PBXBuildFile; fileRef = 000000000000000000000104 /* Bridge.mm */; };
+		000000000000000000000209 /* AppIcon.icns */ = {isa = PBXBuildFile; fileRef = 000000000000000000000109 /* AppIcon.icns */; };
+		000000000000000000000210 /* licenses */ = {isa = PBXBuildFile; fileRef = 000000000000000000000110 /* licenses */; };
+		000000000000000000000211 /* ccpd-green.jpg */ = {isa = PBXBuildFile; fileRef = 000000000000000000000111 /* ccpd-green.jpg */; };
+		000000000000000000000212 /* CCPD-LICENSE.txt */ = {isa = PBXBuildFile; fileRef = 000000000000000000000112 /* CCPD-LICENSE.txt */; };
+		000000000000000000000213 /* libonnxruntime.1.22.0.dylib */ = {isa = PBXBuildFile; fileRef = 000000000000000000000113 /* libonnxruntime.1.22.0.dylib */; };
+		000000000000000000000215 /* Smoke.swift */ = {isa = PBXBuildFile; fileRef = 000000000000000000000115 /* Smoke.swift */; };
+		000000000000000000000313 /* libonnxruntime.1.22.0.dylib */ = {isa = PBXBuildFile; fileRef = 000000000000000000000113 /* libonnxruntime.1.22.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		000000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Higgs LPR.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000100 /* Main.swift */,
+				000000000000000000000602 /* Review.swift */,
+				000000000000000000000601 /* ReviewStore.swift */,
+				000000000000000000000600 /* CapturePackage.swift */,
+				000000000000000000000101 /* Batch.swift */,
+				000000000000000000000102 /* Preview.swift */,
+				000000000000000000000108 /* Info.plist */,
+				000000000000000000000109 /* AppIcon.icns */,
+				000000000000000000000115 /* Smoke.swift */,
+				000000000000000000000004 /* Shared */,
+				000000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 = {isa = PBXGroup; children = (000000000000000000000001, ); name = Products; sourceTree = "<group>"; };
+		000000000000000000000004 = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000103 /* Camera.swift */,
+				A00000000000000000000103 /* RuleSettings.swift */,
+				000000000000000000000104 /* Bridge.mm */,
+				000000000000000000000105 /* Bridge.h */,
+				000000000000000000000106 /* Core.hpp */,
+				000000000000000000000107 /* Runtime.hpp */,
+				000000000000000000000110 /* licenses */,
+				000000000000000000000111 /* ccpd-green.jpg */,
+				000000000000000000000112 /* CCPD-LICENSE.txt */,
+				000000000000000000000113 /* libonnxruntime.1.22.0.dylib */,
+				000000000000000000000114 /* bundle.sh */,
+			);
+			name = Shared;
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000200 /* Main.swift */,
+				000000000000000000000702 /* Review.swift */,
+				000000000000000000000701 /* ReviewStore.swift */,
+				000000000000000000000700 /* CapturePackage.swift */,
+				000000000000000000000201 /* Batch.swift */,
+				000000000000000000000202 /* Preview.swift */,
+				000000000000000000000203 /* Camera.swift */,
+				A00000000000000000000203 /* RuleSettings.swift */,
+				000000000000000000000204 /* Bridge.mm */,
+				000000000000000000000215 /* Smoke.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000209 /* AppIcon.icns */,
+				000000000000000000000210 /* licenses */,
+				000000000000000000000211 /* ccpd-green.jpg */,
+				000000000000000000000212 /* CCPD-LICENSE.txt */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000213 /* libonnxruntime.1.22.0.dylib */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000008 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (000000000000000000000313 /* libonnxruntime.1.22.0.dylib */, );
+			name = "Embed ONNX Runtime";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000009 = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/bundle.sh",
+				"$(SRCROOT)/../models",
+				"$(LPR_CANDIDATE)",
+				"$(SRCROOT)/../training/__init__.py",
+				"$(SRCROOT)/../training/bundle.py",
+				"$(SRCROOT)/../training/recognition/__init__.py",
+				"$(SRCROOT)/../training/recognition/layers",
+			);
+			name = "Bundle selected plate models";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/pose26.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recognizers.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_spatial_attention.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_cnn_ctc.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_svtr.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_translprnet.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/interface.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_cnn_ctc_ref.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/models/recog_clearlpr.onnx",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/bash \"$SRCROOT/bundle.sh\"";
+		};
+		000000000000000000000010 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000012;
+			buildPhases = (000000000000000000000005, 000000000000000000000007, 000000000000000000000006, 000000000000000000000008, 000000000000000000000009, );
+			buildRules = ();
+			dependencies = ();
+			name = HiggsLPR;
+			productName = "Higgs LPR";
+			productReference = 000000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000014, 000000000000000000000015, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000016, 000000000000000000000017, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000013 = {
+			isa = PBXProject;
+			buildConfigurationList = 000000000000000000000011;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			knownRegions = ("zh-Hans", en, Base, );
+			mainGroup = 000000000000000000000002;
+			productRefGroup = 000000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (000000000000000000000010, );
+		};
+		000000000000000000000014 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				LPR_CANDIDATE = "$(SRCROOT)/../models";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				OTHER_CPLUSPLUSFLAGS = "-ffp-contract=off";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000016 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 3;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/build/include";
+				INFOPLIST_FILE = HiggsLPR/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/build";
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.higgs.lpr.mac;
+				PRODUCT_NAME = "Higgs LPR";
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../ios/HiggsLPR/Bridge.h";
+			};
+			name = Debug;
+		};
+		000000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				LPR_CANDIDATE = "$(SRCROOT)/../models";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				OTHER_CPLUSPLUSFLAGS = "-ffp-contract=off";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		000000000000000000000017 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 3;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/build/include";
+				INFOPLIST_FILE = HiggsLPR/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/build";
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.higgs.lpr.mac;
+				PRODUCT_NAME = "Higgs LPR";
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../ios/HiggsLPR/Bridge.h";
+			};
+			name = Release;
+		};
+	};
+	rootObject = 000000000000000000000013;
+}

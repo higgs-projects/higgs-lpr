@@ -1,0 +1,14 @@
+{
+  "recognizer": "cnn_ctc_ref",
+  "input": "BGR float32 [1,3,48,168] (x/255-0.588)/0.193",
+  "alphabet": "#京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新学警港澳挂使领民航危0123456789ABCDEFGHJKLMNPQRSTUVWXYZ险品",
+  "blank": 0,
+  "color_order": [
+    "黑",
+    "蓝",
+    "绿",
+    "白",
+    "黄"
+  ],
+  "weights_sha256": "7acdd34bda64316dc1803d0b05b8ef340ff3c4317d27882eba60959468654175"
+}

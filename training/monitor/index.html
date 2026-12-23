@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>训练监控 · Higgs LPR</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/monitor.css">
+<script defer src="/monitor.js"></script>
+</head>
+<body>
+<header><div class="bar">
+  <img class="brand" src="/icon.svg" alt="">
+  <strong>Higgs LPR</strong><span class="divider"></span><span class="place">训练监控</span>
+  <span id="poll" aria-live="polite">连接中</span><button id="toggle">暂停刷新</button>
+</div></header>
+<main>
+  <section id="queues" hidden aria-label="任务队列">
+    <div class="row"><h2>任务队列</h2><span id="summary"></span>
+      <button id="expand" aria-expanded="false" aria-controls="jobs">展开明细</button>
+    </div>
+    <div id="stages"></div>
+    <div id="jobs" hidden></div>
+  </section>
+  <p id="message" role="status">正在读取训练记录…</p>
+  <article hidden>
+    <div class="heading">
+      <div><div class="row"><h1 id="title"></h1><span id="status"></span></div><div id="info"></div></div>
+      <div class="row chooser"><button id="follow" hidden>跟随任务</button><label>实验<select id="run" aria-label="切换实验"></select></label></div>
+    </div>
+    <section id="stats" aria-label="训练概览">
+      <div><small>读号训练进度</small><b id="epoch"></b><progress id="progress" max="1"></progress><span id="counts"></span></div>
+      <div><small>验证集最佳整牌准确率</small><b id="accuracy"></b><span id="best"></span></div>
+      <div><small>距离 99.5% 目标</small><b id="gap"></b><span id="needed"></span></div>
+      <div><small>本轮平均速度</small><b id="speed"></b><span id="saved"></span></div>
+    </section>
+    <div class="charts">
+      <section><div class="row"><h2>验证准确率</h2><select id="metric" aria-label="选择验证指标"><option value="plate">整牌全对</option><option value="province_accuracy">省份首字</option><option value="color_accuracy">底色分类</option></select></div>
+        <div class="plot" id="validation"></div><div class="caption" id="valLabel"></div>
+      </section>
+      <section><div class="row"><h2>训练损失</h2><select id="period" aria-label="选择损失周期"><option value="live">最近批次</option><option value="epochs">按轮查看</option></select></div>
+        <div class="plot" id="loss"></div><div class="caption" id="lossLabel"></div>
+      </section>
+    </div>
+    <section class="details">
+      <nav aria-label="查看数据"><button data-tab="batches">训练日志</button><button data-tab="epochs">逐轮验证</button><button data-tab="tests">分来源评测</button></nav>
+      <div class="table-wrap"><table><thead></thead><tbody></tbody></table></div>
+      <p id="empty" hidden></p>
+    </section>
+    <footer>本机只读 · 每 5 秒检查更新 · 读号按整牌全对计分，定位与底色单独评估。</footer>
+  </article>
+</main>
+</body>
+</html>

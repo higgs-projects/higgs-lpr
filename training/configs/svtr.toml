@@ -1,0 +1,7 @@
+recognizer = "svtr"
+recipe = "mixed"
+device = "mps"
+epochs = 15
+batch = 32
+color_epochs = 15
+svtr_guidance = true

@@ -1,0 +1,9 @@
+{
+  "id" : "f7cd0f8d-8754-48ef-9fef-0f6274b3fced",
+  "targets" : [
+    {
+      "id" : "e6740eb2-f77e-4a99-900a-6fe74fd74d56",
+      "name" : "HiggsLPR"
+    }
+  ]
+}

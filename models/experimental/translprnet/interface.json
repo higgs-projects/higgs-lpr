@@ -1,0 +1,14 @@
+{
+  "recognizer": "translprnet",
+  "input": "RGB float32 [1,3,224,224] /127.5 -1",
+  "alphabet": "#京津冀晋蒙辽吉黑沪苏浙皖闽赣鲁豫鄂湘粤桂琼渝川贵云藏陕甘青宁新警学挂港澳使领民航应急临试超农WJIOABCDEFGHKLMNPQRSTUVXYZ0123456789",
+  "blank": 0,
+  "color_order": [
+    "黑",
+    "蓝",
+    "绿",
+    "白",
+    "黄"
+  ],
+  "weights_sha256": "7eae62410bd916bf0014a498340327ed8fd907682e5004f291816a44bc2a7af0"
+}

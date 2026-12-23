@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "index_sha256": "aaf9d7d7d259e575361739e74945992df1d70ad4825bc04e0a0716df1bc31d4a",
+  "split": "test",
+  "unresolved": [
+    {
+      "member": "CRPD_double/test/images/41_0113.jpg",
+      "sha256": "f56e1f8f673cccbbcfc6862507c4daefc073bc803af12b38a9f5f505992d9d70",
+      "plate_index": 1,
+      "original": "川AU字572",
+      "candidate": "Q",
+      "reason": "第 4 位上部有孔，下部与 U 粘连，尾笔过曝"
+    },
+    {
+      "member": "CRPD_double/test/images/41_0804.jpg",
+      "sha256": "11ff38064e2c591a486771ffd0f463c2a936170ecbf177eba51035554c69aacd",
+      "plate_index": 0,
+      "original": "字AV6822",
+      "candidate": null,
+      "reason": "首字暗且被灰斑覆盖，只能读到 AV6822"
+    },
+    {
+      "member": "CRPD_double/test/images/50_0266.jpg",
+      "sha256": "129e59ffe32f5fd44c691cbf34f3aa3c4d26a9dc3cfb66ef60eb48f185f4edac",
+      "plate_index": 1,
+      "original": "字B5T558",
+      "candidate": null,
+      "reason": "首字左竖可见，右侧笔画断裂，黑和赣难分"
+    },
+    {
+      "member": "CRPD_double/test/images/50_0413.jpg",
+      "sha256": "88770298c30963cd447017e096c7ada93f6e070c4f50c04f074da43ff7434763",
+      "plate_index": 0,
+      "original": "字C03133",
+      "candidate": "赣",
+      "reason": "首字亮区连片，内部横画丢失"
+    },
+    {
+      "member": "CRPD_double/test/images/50_0516.jpg",
+      "sha256": "41ee3781639a113e18c816cb8b9867b623d7478ea352ea0b93b8b41611b6bf7b",
+      "plate_index": 0,
+      "original": "字GY7853",
+      "candidate": "赣",
+      "reason": "首字上部局部可见，下部暗糊"
+    },
+    {
+      "member": "CRPD_double/test/images/50_0769.jpg",
+      "sha256": "741547b1b9e87405e75258211757138440c5e0bdc07039e2816ffc34371e2112",
+      "plate_index": 1,
+      "original": "字AU23N5",
+      "candidate": null,
+      "reason": "首字处在阴影中，拉伸亮度后仍无清晰笔画"
+    },
+    {
+      "member": "CRPD_double/test/images/52_0007.jpg",
+      "sha256": "8a0177c9bee3be0975fe7e3744d9fa3f24b026a9e56e769f82693c13360dd3c1",
+      "plate_index": 1,
+      "original": "字KA8858",
+      "candidate": "鄂",
+      "reason": "首字右侧有竖钩，左部细节不足"
+    },
+    {
+      "member": "CRPD_double/test/images/52_0043.jpg",
+      "sha256": "e20c213f300ba9ef40c964a81c2ba1eb035c51cde33610fedca02c1c44348d8f",
+      "plate_index": 1,
+      "original": "字GJ6712",
+      "candidate": "赣",
+      "reason": "首字仅余外侧竖线，内部不可辨"
+    },
+    {
+      "member": "CRPD_double/test/images/52_1044.jpg",
+      "sha256": "d5dece46b7f48cd9017d9ab7579782da034a596e814ecd2c82e815f0562f6cc2",
+      "plate_index": 1,
+      "original": "川A37C字8",
+      "candidate": "W",
+      "reason": "第 6 位下缘呈折角，字符宽度不足以区分 W 和其他笔形"
+    },
+    {
+      "member": "CRPD_double/test/images/64_0559.jpg",
+      "sha256": "19a5442751e73787aa5bc047dc8a5bf967c0b9bba7aed3f09b5260d0bf8912b4",
+      "plate_index": 1,
+      "original": "字AU376J",
+      "candidate": null,
+      "reason": "首字与左下亮斑重叠，左侧结构缺失"
+    },
+    {
+      "member": "CRPD_double/test/images/64_0885.jpg",
+      "sha256": "1452a33cfd46f04f955dd6a3f7531bbc5c074e8a9e9c0909e3f1a9baf4d6bffe",
+      "plate_index": 1,
+      "original": "字A3B88N",
+      "candidate": null,
+      "reason": "车牌上半部整片遮挡，多位不可核对"
+    },
+    {
+      "member": "CRPD_double/test/images/64_0930.jpg",
+      "sha256": "a9d649bfa7f77211d8eb50fe2b11a987f7a1b91296aa52e74779c1044c722ce4",
+      "plate_index": 1,
+      "original": "字CSP957",
+      "candidate": "渝",
+      "reason": "首字仅剩上下两团浅斑，左侧偏旁不清"
+    },
+    {
+      "member": "CRPD_double/test/images/64_1011.jpg",
+      "sha256": "fe7c0027d2055933d7b86ffb709435bab7c62ab394aaa1dec3242ccc6d74be7d",
+      "plate_index": 1,
+      "original": "字M5D106",
+      "candidate": "皖",
+      "reason": "黄牌左缘暗块与首字及 M 粘连"
+    },
+    {
+      "member": "CRPD_multi/test/images/41_0369.jpg",
+      "sha256": "5e99c092e4dc82d7f70ab5ab2fcff3a0090572c16b10bf9a796c6ecc6fae912e",
+      "plate_index": 0,
+      "original": "字L76880",
+      "candidate": null,
+      "reason": "黄牌首两位模糊，左侧笔画无分离"
+    },
+    {
+      "member": "CRPD_multi/test/images/41_0388.jpg",
+      "sha256": "4dfe7b612cb4726673a99346752d3ed962547cc9091671701b9ed86b15861c43",
+      "plate_index": 2,
+      "original": "川A8YD2字",
+      "candidate": null,
+      "reason": "末位上半部污损，4 和 6 均无法排除"
+    },
+    {
+      "member": "CRPD_multi/test/images/41_0500.jpg",
+      "sha256": "4786cc38f2a5def1ce6ad0a124f3bd0123fb128b5f5e0dbaa0c0b267039f47f1",
+      "plate_index": 2,
+      "original": "川AT字015",
+      "candidate": "Z",
+      "reason": "第 4 位疑似斜笔，上方反光，后一位 0 和 G 也难区分"
+    },
+    {
+      "member": "CRPD_multi/test/images/41_0655.jpg",
+      "sha256": "186f7d1a9a36eb96eaf5775af2442939839880e9a34e524ac2cb8ce7f21d3730",
+      "plate_index": 0,
+      "original": "字LQV881",
+      "candidate": "鲁",
+      "reason": "首字上下亮块分离，内横缺失"
+    },
+    {
+      "member": "CRPD_multi/test/images/41_0902.jpg",
+      "sha256": "47e6f9af7f63ddf8409cb78b8b880dcbd35db11810f824d14e3ccbbdbe4968aa",
+      "plate_index": 1,
+      "original": "川AF字006",
+      "candidate": "X",
+      "reason": "第 4 位中心疑似交叉，亮部粘连成柱"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_0065.jpg",
+      "sha256": "8faaebd60e980804f1ec7db35e3e14620b02d69927cdf2c17a692c2e7c8c0eb5",
+      "plate_index": 2,
+      "original": "字A05057",
+      "candidate": null,
+      "reason": "号码左端过曝，首字和 A 连成白块"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_0790.jpg",
+      "sha256": "7fb7a25467ac3b8fb9eb68130cbb5cb2d9e84aca04701bd1e9f25f2e56868eb8",
+      "plate_index": 3,
+      "original": "字AH7895",
+      "candidate": null,
+      "reason": "牌面多处遮挡，首字及中部序号不可辨"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_0791.jpg",
+      "sha256": "334e8294bf92f344d39525086b1cd14abe02aa403c9225d5e2988e7bf2dd01cf",
+      "plate_index": 3,
+      "original": "字A77X95",
+      "candidate": null,
+      "reason": "首字发灰，中部亦有暗斑遮挡"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_0899.jpg",
+      "sha256": "eb8a19188f846bfe96df010620e1e89251d7de5dbd3bb017a9bcba545db0a49c",
+      "plate_index": 1,
+      "original": "字Q09630",
+      "candidate": null,
+      "reason": "左缘运动模糊，首字和地区字母边界不清"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_1086.jpg",
+      "sha256": "5a1b2ef22f4965b34e051431e9d2e8b7aaa7fb6e7ad5d504e27c95909ac0aaac",
+      "plate_index": 2,
+      "original": "字CZL879",
+      "candidate": null,
+      "reason": "牌宽仅 41 像素，首字笔画已合并"
+    },
+    {
+      "member": "CRPD_multi/test/images/48_1090.jpg",
+      "sha256": "3be04a8863e6524e4e4ed05d8a24a99f312bbf558aa9449c237ed2655a5f310c",
+      "plate_index": 2,
+      "original": "字A68227",
+      "candidate": null,
+      "reason": "黄牌高度仅 15 像素，首字无法分解"
+    },
+    {
+      "member": "CRPD_multi/test/images/50_0935.jpg",
+      "sha256": "28185a047204a61d85d21ab068e2b03261ecdbebe2140e9b8fe0c485100c3666",
+      "plate_index": 0,
+      "original": "字AU1048",
+      "candidate": "赣",
+      "reason": "首字被斜向亮痕覆盖，右下部不完整"
+    },
+    {
+      "member": "CRPD_multi/test/images/52_0298.jpg",
+      "sha256": "27956d261f13e1d810caa5299a2cf9f5ef71c97a3bb68f2d61ce09727e6988cc",
+      "plate_index": 2,
+      "original": "字A3T528",
+      "candidate": null,
+      "reason": "首字呈密集色块，无法分辨偏旁"
+    },
+    {
+      "member": "CRPD_multi/test/images/64_0248.jpg",
+      "sha256": "71e161b44fed47d0283aa967e3514ccf836f7e04a02c2dea224b1e0d5a49efed",
+      "plate_index": 3,
+      "original": "字A72ABC",
+      "candidate": null,
+      "reason": "首字低对比度，另有 B 与 8 歧义"
+    },
+    {
+      "member": "CRPD_multi/test/images/64_0537.jpg",
+      "sha256": "4f6557cec51188015648c2ffe3696a097febf13d3ad1858c624d5d7f129e7143",
+      "plate_index": 2,
+      "original": "字F33889",
+      "candidate": null,
+      "reason": "首字呈实心竖块，内部横画过曝"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0000.jpg",
+      "sha256": "9b8cb341d2eeea0ae86dd1e02e4b4a6bf042a60fff43f4e16a34f98800fc7391",
+      "plate_index": 0,
+      "original": "字A21B57",
+      "candidate": "川",
+      "reason": "左端疑似竖画，底部受前景斜边遮挡"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0001.jpg",
+      "sha256": "149d40b415de98b57b5c3b841a4163884205d636c03009176f32316b489fd703",
+      "plate_index": 0,
+      "original": "字A865TF",
+      "candidate": "川",
+      "reason": "首字两侧竖画可见，中部和下方被遮挡"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0062.jpg",
+      "sha256": "baf37bcbb229b1c75baa33d962f8825c0d2c68aadfc6ff2079a791a8df340ec9",
+      "plate_index": 0,
+      "original": "字DS4333",
+      "candidate": "桂",
+      "reason": "首字左部与右部亮区相连，横画模糊"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0081.jpg",
+      "sha256": "f77a5b81a88c048e78adc303b3e5584e99a943da9a58d955acbcfe017af6b03e",
+      "plate_index": 0,
+      "original": "字NKH838",
+      "candidate": "桂",
+      "reason": "首字右部横画与左部粘连，无法确认"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0300.jpg",
+      "sha256": "60c3c7ca2fbfe03bcc43e59f7409f138cb575d66e5efec317aa3140665ac2b38",
+      "plate_index": 0,
+      "original": "字AQ309A",
+      "candidate": "川",
+      "reason": "首字过曝成白块，仅下沿有竖向凹口"
+    },
+    {
+      "member": "CRPD_single/test/images/52_0863.jpg",
+      "sha256": "cd265aa1fe8e3a4680d8f07e835b2f51f0cc11da9f673fb9e0a01ec9ae7d5744",
+      "plate_index": 0,
+      "original": "字G54980",
+      "candidate": null,
+      "reason": "首字处于暗部并受反光干扰，末位也有 0 和 D 歧义"
+    }
+  ]
+}

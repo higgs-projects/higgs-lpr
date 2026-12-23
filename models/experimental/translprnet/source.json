@@ -1,0 +1,12 @@
+{
+  "run": "lpr-mps-v5-translprnet",
+  "action": "snapshot",
+  "checkpoint_sha256": "3a26c46a3d6df5c2f51aab73a4895c3ac04db1c04b9b6cbd53bf6f22955dbdd0",
+  "epoch": 1,
+  "exact": 18011,
+  "plates": 22438,
+  "artifacts": {
+    "recog_translprnet.onnx": "7eae62410bd916bf0014a498340327ed8fd907682e5004f291816a44bc2a7af0",
+    "interface.json": "a5d575a5bb2b6eee445fb9f36b0acc2d7cdf35502d9d19423b7185e3fcd707ec"
+  }
+}

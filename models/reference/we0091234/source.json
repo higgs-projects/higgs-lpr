@@ -1,0 +1,11 @@
+{
+  "action": "reference",
+  "repository": "https://github.com/we0091234/crnn_plate_recognition",
+  "revision": "plate_color",
+  "checkpoint": "saved_model/plate_rec_color.pth",
+  "checkpoint_sha256": "786833c12c05aaaabf62db4e1acc94a83f72891c79ad22c1809389b26d802187",
+  "artifacts": {
+    "recog_cnn_ctc_ref.onnx": "7acdd34bda64316dc1803d0b05b8ef340ff3c4317d27882eba60959468654175",
+    "interface.json": "f458d096d769abac524fad1b0144b65b39cf9b88ccc19086b8fa23d72b62c8b3"
+  }
+}

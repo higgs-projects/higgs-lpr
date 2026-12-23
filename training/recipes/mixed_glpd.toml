@@ -1,0 +1,14 @@
+[dataset]
+task = "recognition"
+sources = ["ccpd2019", "ccpd2020", "crpd", "clpr", "custom"]
+seed = 3912
+
+[sampling]
+strategy = "province_balanced"
+samples_per_epoch = 262144
+max_extra_per_number = 8
+max_province_share = 0.30
+
+[synthetic]
+source = "glpd"
+samples_per_epoch = 15500

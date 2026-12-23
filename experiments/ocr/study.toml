@@ -1,0 +1,15 @@
+[training]
+epochs = 15
+batch = 32
+recipe = "mixed"
+previous = "cnn-ctc-mixed-01"
+reference = "reference-comparison-mixed-01"
+svtr = "svtr-mixed-01-r2"
+spatial = "spatial-attention-mixed-01"
+
+[arms]
+B = "province_balanced"
+C = "scene_balanced"
+D = "deformation"
+E = "special_plate"
+F = "combined"

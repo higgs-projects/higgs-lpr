@@ -1,0 +1,101 @@
+"""Opt-in, model-independent OCR sampling recipes. No torch or model initialization here."""
+
+import hashlib
+import tomllib
+from pathlib import Path
+
+from training import ROOT
+
+
+def load_recipe(name):
+    path = Path(name).expanduser()
+    if path.suffix != ".toml":
+        if path.name != name or not name:
+            raise ValueError("Choose a recipe name or a .toml file")
+        path = ROOT / "recipes" / f"{name}.toml"
+    raw = path.read_bytes()
+    config = tomllib.loads(raw.decode())
+    allowed = {
+        "dataset": {"task", "sources", "seed"},
+        "sampling": {"strategy", "samples_per_epoch", "max_extra_per_number", "max_province_share"},
+        "synthetic": {"source", "samples_per_epoch"},
+        "hard_examples": {"recognizer", "weight"},
+    }
+    for group, values in config.items():
+        if group not in allowed or not isinstance(values, dict) or values.keys() - allowed[group]:
+            raise ValueError(f"Unknown recipe section or option in [{group}]")
+
+    data = config.get("dataset", {})
+    if data.get("task") != "recognition":
+        raise ValueError("Recipes require dataset.task = 'recognition'")
+    sources = data.get("sources")
+    if sources is not None and not (
+        isinstance(sources, list)
+        and sources
+        and all(isinstance(s, str) and s.strip() for s in sources)
+        and len(set(sources)) == len(sources)
+        and not {"cblprd", "glpd"}.intersection(sources)
+    ):
+        raise ValueError("dataset.sources must contain distinct real source names")
+    if type(data.get("seed", 3912)) is not int or data.get("seed", 3912) < 0:
+        raise ValueError("dataset.seed must be a non-negative integer")
+
+    def positive(section, key):
+        value = config[section].get(key)
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{section}.{key} must be a positive integer")
+        return value
+
+    sampling = config.get("sampling", {})
+    strategy = sampling.get("strategy")
+    if strategy not in ("natural", "province_balanced"):
+        raise ValueError("sampling.strategy must be natural or province_balanced")
+    if strategy == "province_balanced":
+        positive("sampling", "max_extra_per_number")
+        share = sampling.get("max_province_share", 1)
+        if type(share) not in (int, float) or not 0 < share <= 1:
+            raise ValueError("sampling.max_province_share must be in (0, 1]")
+    elif {"max_extra_per_number", "max_province_share"} & sampling.keys() or "hard_examples" in config:
+        raise ValueError("Number caps and hard examples require province_balanced")
+    total = positive("sampling", "samples_per_epoch")
+    if "synthetic" in config:
+        if config["synthetic"].get("source") not in ("cblprd", "glpd"):
+            raise ValueError("synthetic.source must be cblprd or glpd")
+        if positive("synthetic", "samples_per_epoch") >= total:
+            raise ValueError("Synthetic quota must be smaller than the epoch budget")
+    if "hard_examples" in config:
+        if config["hard_examples"].get("recognizer") not in ("spatial_attention", "cnn_ctc"):
+            raise ValueError("Choose a published spatial_attention or cnn_ctc recognizer for hard examples")
+        if positive("hard_examples", "weight") <= 1:
+            raise ValueError("hard_examples.weight must exceed one")
+    return dict(config, path=str(path.resolve()), sha256=hashlib.sha256(raw).hexdigest())
+
+
+def configure(args, parser):
+    if args.recipe is not None:
+        if args.action == "train" and (
+            args.target == "detector"
+            or args.color_only
+            or args.recognition_prefix_cap
+            or args.cblprd_per_type
+        ):
+            parser.error(
+                "--recipe requires OCR and conflicts with --recognition-prefix-cap / --cblprd-per-type"
+            )
+        try:
+            args.recipe = load_recipe(args.recipe)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        if args.seed is None:
+            args.seed = args.recipe["dataset"].get("seed", 3912)
+        if args.seed < 0:
+            parser.error("--recipe requires a non-negative seed")
+        if args.recipe.get("synthetic", {}).get("source") == "cblprd":
+            if args.cblprd is None:
+                args.cblprd = True
+        elif args.cblprd:
+            parser.error("--cblprd requires synthetic.source = 'cblprd' when using --recipe")
+    if args.seed is None:
+        args.seed = 3912
+    if args.action == "train" and not args.recipe and args.cblprd_per_type is None:
+        args.cblprd_per_type = 200

@@ -1,0 +1,4 @@
+<!-- Center the 72-unit design in the adaptive icon's 108-unit canvas. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="16.6667%"
+    android:drawable="@drawable/ic_plate" />
