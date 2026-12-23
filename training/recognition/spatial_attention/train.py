@@ -1,6 +1,7 @@
 """Cache frozen features, fine-tune the heads and select on validation exact match."""
 
 import json
+from collections import Counter
 from itertools import batched
 
 import torch
@@ -8,13 +9,16 @@ import torch.nn.functional as F
 
 from training import ALPHABET
 from training.data.manifest import crops
+from training.recipes.metrics import ProvinceMetrics
+from training.recipes.sampling import epoch_order
 
-from .. import SPATIAL_ATTENTION_WEIGHTS, cpu_state
+from .. import INPUTS, SPATIAL_ATTENTION_WEIGHTS, cpu_state
 from ..color import fine_tune
 from ..images import inputs
-from ..labels import targets
+from ..labels import targets, truth
 from ..layers.color import class_weights, color_loss
 from ..samples import training_crops
+from ..sequence_metrics import sequence_counts
 from .net import SpatialAttention, widen_context
 
 
@@ -30,16 +34,20 @@ def joint_loss(char_logits, char_labels, reference_logits, color_logits, color_l
 
 
 @torch.no_grad()
-def extract_features(model, samples):
+def extract_features(model, samples, split, *, keep_reference=True):
     """Cache on the host so the entire dataset never needs to fit on the accelerator."""
     device = next(model.parameters()).device
     batches = []
+    seen = 0
     for batch in batched(samples, 64):
         images, numbers, colors = zip(*batch)
         rgb = inputs([image[:, :, ::-1].copy() for image in images]).to(device)
         slots, moments = model.extract(rgb)
-        reference, _ = model.classify(slots, moments)
+        reference = model.spatial(slots) if keep_reference else torch.empty((len(batch), 0))
         batches.append((slots.cpu(), moments.cpu(), reference.cpu(), targets(numbers), torch.tensor(colors)))
+        seen += len(batch)
+        if seen == 64 or seen % 8192 == 0:
+            print("spatial_attention", split, "features", seen, device, flush=True)
     if not batches:
         raise ValueError("Recognition training requires labelled plates in both train and val.")
     return [torch.cat(part) for part in zip(*batches)]
@@ -50,31 +58,65 @@ def train(args, folder):
     checkpoint = folder / SPATIAL_ATTENTION_WEIGHTS.name
     model = SpatialAttention.restore(args.recognition_weights, device)
     if not args.color_only:
-        training = extract_features(model, training_crops(args, folder.parent))
-        validation = extract_features(model, crops(args.data, "val"))
+        training = extract_features(model, training_crops(args, folder.parent), "train")
+        validation = extract_features(
+            model,
+            crops(
+                args.data,
+                "val",
+                scenes=args.scenes,
+                size=INPUTS[args.recognizer].size,
+                rectification=args.rectification,
+            ),
+            "val",
+        )
         fit_heads(model, args, folder, training, validation)
         del training, validation
     if args.color:
         if not args.color_only:
             model = SpatialAttention.restore(checkpoint, device)
-        fine_tune(model, args.color, folder, args.color_epochs, args.recognition_batch)
+        fine_tune(
+            model,
+            args.color,
+            folder,
+            args.color_epochs,
+            args.recognition_batch,
+            excluded=getattr(args, "_color_excluded", ()),
+        )
         torch.save(cpu_state(model), checkpoint)
 
 
 @torch.no_grad()
-def validate(model, data, batch):
+def validate(model, data, batch, *, by_province=False, by_sequence=False):
     model.eval()
+    provinces = ProvinceMetrics() if by_province else None
     device = next(model.parameters()).device
     slots, moments, _, labels, colors = data
     exact = correct_color = 0
+    details = Counter()
     for start in range(0, len(labels), batch):
         i = slice(start, start + batch)
         logits, color_logits = model.classify(slots[i].to(device), moments[i].to(device))
-        exact += int((logits.argmax(-1).cpu() == labels[i]).all(1).sum())
+        ids = logits.argmax(-1).cpu()
+        matches = (ids == labels[i]).all(1)
+        exact += int(matches.sum())
+        if provinces or by_sequence:
+            expected, predicted = truth(labels[i].numpy()), truth(ids.numpy())
+            if provinces:
+                provinces.update(expected, predicted, matches.tolist())
+            if by_sequence:
+                for target, guess in zip(expected, predicted, strict=True):
+                    sequence_counts(details, target, guess)
+                details["internal_pad"] += int(((ids[:, :-1] == 0) & (ids[:, 1:] != 0)).any(1).sum())
         correct_color += int((color_logits.argmax(-1).cpu() == colors[i]).sum())
-    return dict(
+    row = dict(
         plates=len(labels), exact=exact, color_labels=int((colors >= 0).sum()), correct_color=correct_color
     )
+    if by_sequence:
+        row["sequence"] = dict(details)
+    if provinces:
+        row.update(provinces.report(row))
+    return row
 
 
 def fit_heads(model, args, folder, train_data, val_data):
@@ -94,9 +136,15 @@ def fit_heads(model, args, folder, train_data, val_data):
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.recognition_epochs, eta_min=0.00001)
     best = (-1, -1)
     history = []
+    report = dict(network=type(model).__name__, device=device, epochs=history)
     for epoch in range(1, args.recognition_epochs + 1):
         model.color.train()
-        for indices in torch.randperm(len(labels)).split(args.recognition_batch):
+        order = (
+            torch.from_numpy(epoch_order(folder.parent, epoch, len(labels)))
+            if args.recipe
+            else torch.randperm(len(labels))
+        )
+        for indices in order.split(args.recognition_batch):
             logits, color_logits = model.classify(slots[indices].to(device), moments[indices].to(device))
             loss = joint_loss(
                 logits.reshape(-1, len(ALPHABET)),
@@ -111,13 +159,16 @@ def fit_heads(model, args, folder, train_data, val_data):
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0, error_if_nonfinite=True)
             optimizer.step()
         schedule.step()
-        row = dict(epoch=epoch, **validate(model, val_data, args.recognition_batch))
+        row = dict(
+            epoch=epoch, **validate(model, val_data, args.recognition_batch, by_province=bool(args.recipe))
+        )
+        if args.recipe:
+            row["trained"] = len(order)
         history.append(row)
-        print("recognition", row, flush=True)
+        print("recognition", {k: v for k, v in row.items() if k != "provinces"}, flush=True)
         score = row["exact"], row["correct_color"]
         if score > best:
             best = score
-            selected = epoch
+            report["selected"] = epoch
             torch.save(cpu_state(model), folder / SPATIAL_ATTENTION_WEIGHTS.name)
-    report = dict(network=type(model).__name__, device=device, selected=selected, epochs=history)
-    (folder / "validation.json").write_text(json.dumps(report, indent=2))
+        (folder / "validation.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))

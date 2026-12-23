@@ -7,19 +7,23 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from . import MODELS
+from . import MODELS, file_sha256
+from .acceptance import approval, targets
 from .bundle import POSE, verify
-from .inference import Detector, Reader
+from .data.paths import task_keys
+from .inference import Detector, RecognitionModel
 
 
-def publish(run, *, target=None, library=MODELS):
+def publish(run, *, target=None, library=MODELS, confirm=None):
+    manifest = file_sha256(run / "run.json")
     meta = json.loads((run / "run.json").read_bytes())
     if meta["args"]["run"] != run.name or not meta.get("checkpoints") or not meta.get("artifacts"):
         raise ValueError(f"Expected a completed export in {run}")
-    target = target or meta["args"]["target"]
-    roles = ("detector", "recognition") if target == "both" else (target,)
-    if not set(roles) <= meta["checkpoints"].keys():
-        raise ValueError(f"Missing {target} export in {run}")
+    checkpoints = task_keys(meta["checkpoints"])
+    roles = targets(meta, target)
+    report = approval(run, roles, confirm)
+    if report["evidence"]["run.json"] != manifest:
+        raise ValueError("Training manifest changed during approval")
     export = run / "models"
     # Check the models and all requested files before changing the library.
     plan = {}
@@ -29,10 +33,10 @@ def publish(run, *, target=None, library=MODELS):
             detector.detect(np.full((180, 320, 3), 114, np.uint8), long_side=side)
         plan["detector"] = (library / "detector", [POSE])
     if "recognition" in roles:
-        reader = Reader(export, recognizer=meta["args"]["recognizer"])
-        reader.read(np.zeros((*reader.size[::-1], 3), np.uint8))
-        dest = library / "recognition" / reader.recognizer
-        plan["recognition"] = (dest, [reader.path.name, "interface.json"])
+        recognition = RecognitionModel(export, recognizer=meta["args"]["recognizer"])
+        recognition.read(np.zeros((*recognition.size[::-1], 3), np.uint8))
+        dest = library / "recognition" / recognition.recognizer
+        plan["recognition"] = (dest, [recognition.path.name, "interface.json"])
 
     with TemporaryDirectory(dir=library) as work:
         for role, (dest, files) in plan.items():
@@ -49,7 +53,9 @@ def publish(run, *, target=None, library=MODELS):
             source = dict(
                 run=run.name,
                 action=meta["args"]["action"],
-                checkpoint_sha256=meta["checkpoints"][role],
+                checkpoint_sha256=checkpoints[role],
+                acceptance_sha256=confirm,
+                reviewer=report["review"]["reviewer"],
                 artifacts=artifacts,
             )
             (staging / "source.json").write_text(json.dumps(source, indent=2) + "\n")

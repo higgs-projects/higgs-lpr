@@ -48,7 +48,9 @@ def prepare(root, data, extra=None):
     return summary
 
 
-def crops(root, split, size=(160, 64)):
+def crops(root, split, size=(160, 64), *, excluded=()):
     for path, item in records(root, split):
+        if split == "train" and item["sha256"] in excluded:
+            continue
         plate = item["plates"][0]
         yield cv2.resize(load(path), size), COLORS.index(plate["color"])

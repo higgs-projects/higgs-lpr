@@ -3,16 +3,27 @@
 import json
 
 from .manifest import SPLITS, audit, number_id, records
-from .paths import task_name
+from .paths import scene_folders, task_name
 
 
-def check_tasks(folders, *, published=True):
+def check_tasks(folders, *, published=True, scenes=None, verify_scenes=True):
     summaries, roles, images, parents, children = {}, {}, {}, {}, {}
     matched_colors, color_labels = {}, {}
     kinds = {"detector": "scene", "recognition": "crop", "color": "color"}
+    if scenes is None and "recognition" in folders:
+        scenes = scene_folders(folders["recognition"], folders.get("detector"))
     for task, folder in folders.items():
         splits = ("train", "val") if task == "color" else SPLITS
-        summary = audit(folder, splits=splits, color_only=task == "color", workers=5)
+        summary = audit(
+            folder,
+            splits=splits,
+            color_only=task == "color",
+            workers=5,
+            scenes=scenes if task == "recognition" else None,
+            # A full detector audit already verifies every parent image and corner.
+            verify_scenes=verify_scenes and "detector" not in folders,
+            published=published,
+        )
         if published:
             meta = json.loads((folder / "metadata/dataset.json").read_bytes())
             if task_name(meta["task"]) != task or meta["splits"] != summary:

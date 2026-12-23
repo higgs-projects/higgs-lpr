@@ -23,8 +23,9 @@ from training.data.tasks import check_tasks
 from training.geometry import train as geometry
 from training.geometry.crop import Cropper, rectangle
 from training.geometry.ptn import PTN, bilinear, sampling_grid
-from training.inference import Reader
+from training.inference import RecognitionModel
 from training.recognition.labels import targets
+from training.recognition.svtr.guidance import SemanticGuidance, neighbors
 from training.recognition.svtr.net import SVTR, local_mask
 from training.recognition.translprnet.net import TextDecoder, TransLPRNet, text_loss
 
@@ -43,6 +44,22 @@ class VisionTests(unittest.TestCase):
         text, color = model(torch.rand(2, 3, 48, 168))
         self.assertEqual(text.shape, (2, 42, 86))
         self.assertEqual(color.shape, (2, 5))
+
+    def test_guidance_never_observes_its_target(self):
+        labels = torch.arange(1, 9).reshape(1, 8)
+        context = neighbors(labels)
+        self.assertEqual(context[0, :, 3].tolist(), [[3, 2, 1], [5, 6, 7]])
+        self.assertEqual(context[0, 0, 0].tolist(), [0, 0, 0])
+        self.assertEqual(context[0, 1, -1].tolist(), [0, 0, 0])
+        guide = SemanticGuidance()
+        visual = torch.randn(1, 42, 256, requires_grad=True)
+        scores = guide(visual, labels)
+        changed = labels.clone()
+        changed[0, 3] = 7
+        torch.testing.assert_close(scores[:, :, 3], guide(visual, changed)[:, :, 3])
+        guide.loss(visual.expand(2, -1, -1), ["京A12345", "粤BD12345"]).backward()
+        self.assertGreater(visual.grad.norm().item(), 0)
+        self.assertGreater(guide.embedding.weight.grad.norm().item(), 0)
 
     def test_causal_predictions_and_eos(self):
         decoder = TextDecoder().eval()
@@ -142,6 +159,7 @@ class VisionTests(unittest.TestCase):
                         [
                             "train",
                             *args,
+                            *(["--svtr-guidance"] if key == "svtr" else []),
                             "--device",
                             device,
                             "--recognition-epochs",
@@ -159,15 +177,16 @@ class VisionTests(unittest.TestCase):
                     val = json.loads((root / "recognition/validation.json").read_bytes())
                     self.assertEqual(val["epochs"][0]["trained"], 3)
                     self.assertEqual(val["device"], device)
+                    self.assertEqual("guidance" in val, key == "svtr")
                     path = root / "recognition" / f"recog_{key}.pt"
                     net = cls.restore(path)
                     self.assertEqual(val["trainable"], sum(p.numel() for p in net.parameters()))
                     result = json.loads((root / "test.json").read_bytes())
                     self.assertEqual(result["recognizer"], key)
                     self.assertEqual(result["counts"]["rectified"], 2)
-                    reader = Reader(root / "models")
-                    self.assertEqual(reader.recognizer, key)
-                    _, color, _ = reader.read(crop(frame, q, reader.size))
+                    recognition = RecognitionModel(root / "models")
+                    self.assertEqual(recognition.recognizer, key)
+                    _, color, _ = recognition.read(crop(frame, q, recognition.size))
                     self.assertIn(color, COLORS)
 
     def test_cpu_training_and_export(self):

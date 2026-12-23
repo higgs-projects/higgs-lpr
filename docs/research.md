@@ -1,64 +1,52 @@
-# 训练原理与评测
+# 评测方法
 
-研究目标是提高**整牌全对率**。以 99.5% 为目标时，先固定评测单位、数据来源和输入方式。给定正确裁图时的读号能力、从整车找到并读对车牌的能力、手机最终显示的结果，分别受不同环节影响。
-
-## 四角如何决定读号质量
-
-[透视校正](../training/inference.py)用四对角点确定八个投影系数。对目标矩形的每个像素 $(u,v)$，从原图位置 $(x,y)$ 插值取样。
-
-$$
-x=\frac{au+bv+c}{gu+hv+1},\qquad y=\frac{du+ev+f}{gu+hv+1}
-$$
-
-角点偏移可能切掉边缘笔画，即使预测区域与真值大幅重叠。诊断时在同一批已匹配车牌上分别使用标注四角和预测四角，固定读号权重，比较逐牌对错。另用全部真值车牌计入漏检，报告级联结果。
-
-## 识别模型与训练目标
-
-**[SpatialAttention](../training/recognition/spatial_attention/net.py)** 在 [ClearLPR 并行空间注意力识别器](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/models/recognizer.py)上增加五色分类头。[卷积主干](../training/recognition/layers/backbone.py)把 160 × 64 的裁图编码成 8 × 40 个位置，每个位置有 128 维特征。[空间注意力](../training/recognition/layers/spatial.py)为第 $i$ 个字符对图中各位置 $j$ 分配权重，汇集成向量 $v_i$。
-
-$$
-a_{ij}=\frac{\exp(s_{ij})}{\sum_{k=1}^{320}\exp(s_{ik})},
-\qquad v_i=\sum_{j=1}^{320}a_{ij}f_j,\quad i=1,\ldots,8
-$$
-
-默认网络共 1,162,790 个参数，其中颜色头有 9,349 个。[训练器](../training/recognition/spatial_attention/train.py)冻结主干和空间注意力，缓存位置向量，只更新字符上下文、余弦分类器和颜色头。字符损失包含空白位。对初始模型预测正确的位置，额外约束微调后的分布接近初始分布，降低遗忘风险。
-
-$$
-L_{\rm spatial}=L_{\rm char}+0.21\,\mathrm{mean}_{i\in K}D_{\rm KL}(p_i^0\Vert p_i)+L_{\rm color}
-$$
-
-$K$ 为初始模型读对的位置，$p_i^0$ 和 $p_i$ 分别由微调前后的分数在温度 1.5 下计算。没有正确位置时跳过该项。参考分数来自初始 SpatialAttention，训练无需预先运行 Transformer。
-
-**[双尺度 Transformer](../training/recognition/dual_scale_transformer/README.md)** 用 $v_i$ 初始化字符查询，在高分辨率特征中寻找补充证据，同时更新视觉主干。辅助读号头直接监督低分辨率分支，帮助它保留独立辨认字符的能力。
-
-**[CNN + CTC](../training/recognition/train.py)** 用 21 个时间步表示号码。CTC 对所有能还原目标号码的对齐路径求和，训练无需字符框。解码先合并相邻重复，再移除空白，因此 `8、空白、8` 保留为 `88`。卷积主干和两个输出头共 180,621 个参数，联合损失为 CTC 损失加 0.2 倍底色损失。按标注四角评测时直接校正到 168 × 48。共享号码库中的既有裁图则从 160 × 64 缩放，论文中应区分这两种取样方式。
-
-**[SVTR-T](../training/recognition/svtr/README.md)** 用六层局部与六层全局混合编码二维笔画，合并高度后保留 42 个时间步。与卷积模型共享 CTC 对齐规则。
-
-**[TransLPRNet](../training/recognition/translprnet/README.md)** 将视觉网格转为 49 个特征向量，使用因果注意力逐字读取。独立的 [PTN](../training/geometry/README.md) 从矩形裁图估计角点，可用相同粗框单独验证校正收益。
-
-五种识别模型只对已标注的底色计算[加权交叉熵](../training/recognition/layers/color.py)，各类权重与训练频次的负 0.42 次幂成正比。颜色梯度在 SpatialAttention 中只更新颜色头，在其余模型联合训练中也更新各自的视觉主干。
+**目标是各来源的单模型整牌全对率达到 99.5%。** 号码长度和每个字符都必须正确。底色、首字和端到端结果分别报告。选实验见[实验指南](../experiments/README.md)，网络结构与损失函数见[识别模型](../training/recognition/README.md)。
 
 ## 指标与分母
 
-| 指标 | 正确条件 | 分母 |
+| 测量对象 | 指标 | 正确条件与分母 |
 | --- | --- | --- |
-| 定位精确率 / 召回率 | 预测四边形与真值一对一匹配，IoU ≥ 0.5 | 预测数 / 真值牌数 |
-| `recognition_accuracy` | 按标注四角校正后，号码整串一致 | 标注四角裁图数 |
-| `crop_accuracy` | 直接读取独立车牌图，号码整串一致 | 独立裁图数 |
-| `cascade_accuracy` | 定位匹配且号码整串一致，漏检计错 | 整车图中全部真值牌数 |
-| `color_accuracy` | 底色正确 | 有底色标注的车牌数 |
-| 教师 `joint_accuracy` | 号码和底色同时正确 | 有底色标注的车牌数 |
+| [分来源单模型](../training/data/README.md#分来源评测) | `total.exact_per_plate` | 标注四角裁图或来源自带裁图，整牌正确数 / 该来源全部车牌标注数 |
+| [内部读号](../training/evaluate.py) | `recognition_accuracy`、`crop_accuracy` | 前者按标注四角校正的车牌计，后者按独立裁图计 |
+| 内部定位 | `precision`、`recall` | 四边形 IoU ≥ 0.5 的匹配数，分别除以预测数、真值牌数 |
+| 内部级联 | `cascade_accuracy` | 定位匹配且号码全对的数量 / 整车图全部真值牌数，漏检计错 |
+| 底色 | `color_accuracy` | 底色预测正确数 / 有底色标注且模型输出底色的样本数 |
+| [应用回放](../experiments/inference/README.md#抽样与计分) | 端到端整牌全对率 | 按每张图的目标计分，定位和号码均须正确。无结果、待核对均计错 |
 
-[端侧离线评测](../training/evaluate.py)按检测分降序匹配，每块真值最多匹配一次。分母为零时返回 `null`。手机还会筛选和排序，按照片评首选号码时需另列正确、误读、无结果三项。视频按一次识别会话统计错误定格、超时和确认耗时。
+内部定位按检测分降序一对一匹配，分母为零时指标为 `null`。应用还会排序、筛选和补读。单牌照片只看首个有效读数，多车专项看预选目标。真实视频按会话统计误确认、超时和首次正确确认耗时。
 
-## 如何做对照
+## 评测协议
 
-- **端侧基线**　从同一份 [SpatialAttention 权重](../training/README.md#spatialattention)出发，对照直接导出、仅微调底色和联合微调。仅微调底色时逐牌核对号码输出。
-- **底色监督**　固定数据、种子、训练步数和选模规则，对比教师的 `--color-weight 0` 与默认设置。单列各颜色的样本数与召回率。
-- **困难样本**　从同一检查点出发，比较常规续训和难例强化，保证额外训练步数相同。按号码配对统计纠正数和新增错误数。
-- **跨来源泛化**　按[来源协议](../training/data/README.md#分来源评测)分别报告整牌全对率，并按首字、长度、单双层分组。按号码或拍摄会话分组估计区间，避免同车多帧重复计权。
+[评测模块](../training/evaluation/)统一公开评测、消融和发布中的版式、分母、首字及混淆矩阵。新报告的 `evaluation` 固定 `ocr/v2`、版式模式和复核表摘要。
 
-用[实验模板](experiment-template.md)记录预训练来源、划分摘要和选模依据。若上游权重可能接触过评测样本，单列重叠风险，另用独立盲测验证泛化。
+| 口径 | 读取方式 |
+| --- | --- |
+| 原裁图 | `total.raw_crop` 直接读标注裁图，供历史对照。指定 `--layout raw` 可仅跑此口径 |
+| 标注版式 | 默认 `--layout annotated`。仅原版 CNN + CTC 在明确标注双层时拆行拼接，版式未知时直接读。完整成绩在 `total` |
+| 预测版式 | 用检测器输出的四角与单双层预测，按内部级联或应用回放分别统计 |
 
-[系统架构](architecture.md) · [训练命令](../training/README.md) · [模型设计](../training/recognition/README.md) · [实验记录](experiment-template.md)
+`total.reviewed` 只排除[逐牌复核清单](../training/evaluation/crpd_review.json)中的未决标注，其他失败保留。CRPD 原包 34 块含“字”，其中 29 块缺首字，5 块缺其他位置。逐张查看原始像素及亮度对照后，17 块记录候选字符，均缺少独立确证。候选不作标签。复核按索引版本、照片摘要、原包路径、牌序和原文匹配，保留同图其他车牌。复核子集 4,330 块，达标需 4,309 块。首字和混淆矩阵始终统计完整集内首字为有效省份的目标。
+
+以下命令生成标注上限和本机复核图册。上限只检查缺号、无效四角和字表，无法预测模型实际准确率。图册含原图局部，仅供本地复核。
+
+```bash
+mkdir -p training/output/audit-ocr-v2
+uv run --locked -m training.evaluation --output training/output/audit-ocr-v2/limits.json --review-html training/output/audit-ocr-v2/crpd.html
+```
+
+## 判断是否达标
+
+[正式验收](../training/configs/README.md#阅读验收报告)将各来源成绩、内部难例、独立盲测与真机复核分别记录。
+
+对每个来源，设标注总数为 `N`、整牌正确数为 `C`。允许错 `floor(N / 200)` 块，还需读对 `max(0, N − floor(N / 200) − C)` 块。以原始计数判定，避免百分比四舍五入掩盖差距。
+
+例如 CRPD 测试集的 2,507 张照片包含 4,364 块牌，至少读对 **4,343 块**才达标。缺号、无效四角、解码失败和字表外标注都留在总分母。CBLPRD 是合成验证集，需单列。来源与内部留出可能重叠，不能直接相加。
+
+## 怎么判断改动有效
+
+- **训练消融**　同一模型固定起始权重、样本池、步数和选模规则。只用验证集及事先划出的开发集选模。按省统计首字正确率与整牌全对率，宏平均只含有样本的省份。`prefix_macro_accuracy` 平均各省首字准确率，`province_macro_accuracy` 平均各省整牌全对率。混淆矩阵按行看真实省份、按列看预测首字。
+- **推理消融**　同一张图分别跑默认流程和关闭单项的流程。逐图统计救回、误伤和新增误读，同设备测配对耗时。多项同时改变时只报告整体效果。
+- **定位诊断**　对同一批匹配成功的牌，固定识别器，分别用标注四角和预测四角裁图。比较逐牌变化，再把漏检纳入级联指标。两种全对率之差不能直接当作漏检率。
+- **数据隔离**　记录来源、划分摘要、独立号码数和实际覆盖数。按车牌号或拍摄会话分组估计区间。精确排重无法排除相邻帧及上游预训练重叠，调参后用独立盲测复核。
+
+[实验记录模板](experiment-template.md) · [数据与划分](../training/data/README.md) · [验证与排错](validation.md)

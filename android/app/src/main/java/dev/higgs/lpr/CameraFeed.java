@@ -1,6 +1,8 @@
 package dev.higgs.lpr;
 
 import android.graphics.*;
+import android.os.Build;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Size;
 import android.view.MotionEvent;
@@ -16,20 +18,22 @@ import java.util.concurrent.TimeUnit;
 final class CameraFeed {
     interface Listener {
         void ready(boolean flash);
-        void frame(Bitmap image, boolean manual, long timestamp);
+        void frame(Bitmap image, boolean manual, long timestamp, boolean hot);
         void failed();
     }
     private final ComponentActivity owner;
     private final PreviewView view;
     private final Executor worker;
     private final Listener listener;
+    private final PowerManager power;
     private ProcessCameraProvider provider;
     private androidx.camera.core.Camera camera;
     private ImageAnalysis analyzer;
     private volatile boolean closed,manual,auto=true;
-    private long last;
+    private long nextFrame;
     CameraFeed(ComponentActivity owner, PreviewView view, Executor worker, Listener listener) {
         this.owner=owner;this.view=view;this.worker=worker;this.listener=listener;
+        power=owner.getSystemService(PowerManager.class);
     }
     void start(boolean continuous) {
         auto=continuous;
@@ -38,11 +42,12 @@ final class CameraFeed {
             if(closed) return;
             try {
                 provider=future.get();
-                Preview preview=new Preview.Builder().build();
-                preview.setSurfaceProvider(view.getSurfaceProvider());
                 ResolutionSelector resolution=new ResolutionSelector.Builder()
-                    .setResolutionStrategy(new ResolutionStrategy(new Size(1280,960),
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(new ResolutionStrategy(new Size(1920,1080),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build();
+                Preview preview=new Preview.Builder().setResolutionSelector(resolution).build();
+                preview.setSurfaceProvider(view.getSurfaceProvider());
                 analyzer=new ImageAnalysis.Builder()
                     .setResolutionSelector(resolution)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -69,10 +74,18 @@ final class CameraFeed {
     private void analyze(ImageProxy proxy) {
         long now=SystemClock.elapsedRealtime();
         boolean snapshot=manual;
+        boolean hot=false;
+        long interval=300;
         Bitmap frame;
         try {
-            if(closed||(!snapshot&&(!auto||now-last<300)))return;
-            last=now; manual=false;
+            if(closed||(!snapshot&&(!auto||now<nextFrame)))return;
+            manual=false;
+            if(!snapshot && Build.VERSION.SDK_INT>=29 && power!=null) {
+                int heat=power.getCurrentThermalStatus();
+                hot=heat>=PowerManager.THERMAL_STATUS_SEVERE;
+                if(hot)interval=900;
+                else if(heat>=PowerManager.THERMAL_STATUS_MODERATE)interval=500;
+            }
             Bitmap source=proxy.toBitmap();
             Rect r=proxy.getCropRect();
             Matrix rotate=new Matrix();
@@ -83,8 +96,11 @@ final class CameraFeed {
             owner.runOnUiThread(()->{if(!closed)listener.failed();});
             return;
         } finally { proxy.close(); }
-        if(!closed) listener.frame(frame,snapshot,now);
-        else frame.recycle();
+        if(closed){frame.recycle();return;}
+        listener.frame(frame,snapshot,now,hot);
+        // Leave time between expensive inferences even when they exceed the sampling interval.
+        long done=SystemClock.elapsedRealtime();
+        nextFrame=Math.max(now+interval,done+Math.min(180,(done-now)/3));
     }
     void snap(){manual=true;}
     void continuous(boolean enabled){auto=enabled;}

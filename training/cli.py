@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from .data.paths import add_options, configure
+from .recipes import configure as configure_recipe
 from .recognition import WEIGHTS
 
 
@@ -15,9 +16,26 @@ def positive_int(text):
     return value
 
 
+def add_recipe_options(parser, *, preview=False):
+    parser.add_argument(
+        "--custom-from", help="reuse the frozen custom manifests of a training run", default=argparse.SUPPRESS
+    )
+    parser.add_argument(
+        "--recipe", required=preview, help="OCR sampling preset in training/recipes or .toml file"
+    )
+    parser.add_argument("--seed", type=int, help="override recipe seed (otherwise 3912)")
+    parser.add_argument(
+        "--rectification",
+        choices=("scene", "crop"),
+        default="scene",
+        help="project original scenes to model size (default) or reproduce the 160 x 64 crop before resizing",
+    )
+    parser.add_argument("--cblprd", type=Path, nargs="?", const=True, help="add CBLPRD training crops")
+
+
 def add_train_options(parser):
     parser.add_argument("--parallel", action="store_true", help="run the two models in separate processes")
-    parser.add_argument("--seed", type=int, default=3912)
+    add_recipe_options(parser)
 
     detector = parser.add_argument_group("detector")
     detector.add_argument("--detector-epochs", type=positive_int, default=30)
@@ -29,8 +47,17 @@ def add_train_options(parser):
 
     parser.add_argument("--device", help="device for all selected tasks, e.g. cpu or mps")
     recognition = parser.add_argument_group("number and colour recognition")
+    recognition.add_argument("--resume-from", metavar="RUN", help="continue an SVTR recipe in a new run")
+    recognition.add_argument(
+        "--resume-best", action="store_true", help="restart after the selected SVTR epoch without AdamW state"
+    )
     recognition.add_argument("--recognition-device", choices=("cpu", "mps", "cuda"))
     recognition.add_argument("--ctc-scratch", action="store_true", help="initialize CNNCTC randomly")
+    recognition.add_argument(
+        "--svtr-guidance",
+        action="store_true",
+        help="train SVTR-T with a removable bidirectional context head",
+    )
     recognition.add_argument("--recognition-epochs", type=positive_int, default=15)
     recognition.add_argument("--recognition-batch", type=positive_int)
     recognition.add_argument(
@@ -45,9 +72,10 @@ def add_train_options(parser):
         type=positive_int,
         help="maximum training plates per first character in the main OCR set, before supplements",
     )
-    recognition.add_argument("--cblprd", type=Path, nargs="?", const=True, help="add CBLPRD training crops")
     recognition.add_argument(
-        "--cblprd-per-type", type=positive_int, default=200, help="crop limit per plate type"
+        "--cblprd-per-type",
+        type=positive_int,
+        help="crop limit per plate type without a recipe (default 200)",
     )
     recognition.add_argument(
         "--color", type=Path, nargs="?", const=True, help="fit colour head on extra crops"
@@ -59,6 +87,22 @@ def add_train_options(parser):
 
 
 def validate_train_options(args, parser):
+    if args.resume_best and not args.resume_from:
+        parser.error("--resume-best requires --resume-from RUN")
+    if args.resume_from is not None:
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.resume_from)
+            or args.resume_from == args.run
+        ):
+            parser.error("--resume-from requires a different existing run name")
+        if (
+            args.recognizer != "svtr"
+            or args.target != "recognition"
+            or not args.recipe
+            or args.color_only
+            or args.recognition_weights
+        ):
+            parser.error("--resume-from requires SVTR recipe training without initial weights")
     if args.device:
         if args.target == "both":
             args.detector_device = args.detector_device or args.device
@@ -75,6 +119,8 @@ def validate_train_options(args, parser):
         parser.error("Use cpu, mps or cuda for recognition")
     defaults = {"spatial_attention": 192, "cnn_ctc": 64, "svtr": 32, "translprnet": 32}
     args.recognition_batch = args.recognition_batch or defaults[args.recognizer]
+    if args.svtr_guidance and (args.recognizer != "svtr" or args.color_only or args.target == "detector"):
+        parser.error("--svtr-guidance requires --recognizer svtr with OCR training")
     if args.ctc_scratch and (args.recognizer != "cnn_ctc" or args.color_only):
         parser.error("--ctc-scratch requires --recognizer cnn_ctc with OCR training")
     if args.recognizer != "spatial_attention" and args.recognition_width != 128:
@@ -91,23 +137,44 @@ def validate_train_options(args, parser):
         parser.error("--color and --cblprd require recognition training")
 
 
-def parse_args(argv=None):
+def parse_args(argv=None, *, output=None):
     parser = argparse.ArgumentParser(prog="uv run -m training", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     for command, description in (
         ("paths", "show dataset paths"),
         ("check", "validate annotations and split isolation"),
+        ("sample", "preview an OCR sampling recipe without starting training"),
         ("train", "fine-tune and export one or both models"),
+        ("formal", "train one configured recognizer, evaluate and stop for review"),
+        ("accept", "verify a completed run against the release criteria"),
         ("evaluate", "score a run on its held-out test set"),
         ("export", "export initial checkpoints without training"),
         ("publish", "publish verified ONNX files to the shared models directory"),
     ):
         sub = commands.add_parser(command, help=description)
-        if command not in ("export", "publish"):
+        if command in ("formal", "accept"):
+            sub.add_argument(
+                "--score-set",
+                choices=("official", "reviewed"),
+                default="official",
+                help="release denominator. reviewed only excludes items in the frozen annotation audit",
+            )
+            sub.add_argument("--config", type=Path, help="dataset paths TOML")
+            sub.add_argument("--root", type=Path, help="shared library root")
+        elif command not in ("export", "publish"):
             add_options(sub.add_argument_group("dataset"), command)
-        if command == "publish":
+        if command == "formal":
+            sub.add_argument("--profile", required=True, help="training/configs name or TOML path")
+            sub.add_argument(
+                "--plan", action="store_true", help="show resolved settings without writing files"
+            )
+        if command == "accept":
+            sub.add_argument("--measure", action="store_true", help="compute missing full CPU evaluations")
+        if command in ("accept", "publish"):
             sub.add_argument("--target", choices=("both", "detector", "recognition"))
-        if command in ("train", "export", "evaluate", "publish"):
+        if command == "publish":
+            sub.add_argument("--confirm", required=True, help="SHA-256 of the reviewed acceptance.json")
+        if command in ("train", "export", "evaluate", "formal", "accept", "publish"):
             sub.add_argument("--run", required=True, help="experiment name in training/output")
         if command in ("train", "export"):
             sub.add_argument(
@@ -116,15 +183,26 @@ def parse_args(argv=None):
                 default="spatial_attention",
                 help="Number and colour model (default: %(default)s).",
             )
-            sub.add_argument("--recognition-weights", type=Path, help="initial or exported reader checkpoint")
-            sub.add_argument("--target", choices=("both", "detector", "recognition"), default="both")
+            sub.add_argument(
+                "--recognition-weights", type=Path, help="initial or exported recognition checkpoint"
+            )
+            sub.add_argument(
+                "--target",
+                choices=("both", "detector", "recognition"),
+                help="default: recognition with --recipe, both otherwise",
+            )
         if command == "train":
             add_train_options(sub)
+        if command == "sample":
+            add_recipe_options(sub, preview=True)
+            sub.add_argument("--epoch", type=positive_int, default=1)
 
     args = parser.parse_args(argv)
     if hasattr(args, "run") and not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.run):
         parser.error("use a simple run name")
     if args.action in ("train", "export"):
+        if args.target is None:
+            args.target = "recognition" if getattr(args, "recipe", None) is not None else "both"
         if args.target == "detector":
             if args.recognizer != "spatial_attention" or args.recognition_weights:
                 parser.error("Recognizer arguments require a recognition task")
@@ -134,16 +212,32 @@ def parse_args(argv=None):
                 parser.error("--ctc-scratch conflicts with --recognition-weights")
             if args.recognition_weights:
                 args.recognition_weights = args.recognition_weights.expanduser().resolve()
-            elif not scratch and (
-                args.recognizer in ("cnn_ctc", "spatial_attention") or WEIGHTS[args.recognizer].is_file()
+            elif (
+                not scratch
+                and not getattr(args, "resume_from", None)
+                and (
+                    args.recognizer in ("cnn_ctc", "spatial_attention") or WEIGHTS[args.recognizer].is_file()
+                )
             ):
                 args.recognition_weights = WEIGHTS[args.recognizer]
             if args.recognition_weights and not args.recognition_weights.is_file():
                 parser.error("Recognition checkpoint does not exist")
             if not args.recognition_weights and (args.action == "export" or args.color_only):
                 parser.error("Export and colour-only training require --recognition-weights")
+    if args.action in ("train", "sample"):
+        configure_recipe(args, parser)
     if args.action == "train":
         validate_train_options(args, parser)
-    if args.action not in ("export", "publish"):
-        configure(args, parser)
+    if args.action not in ("export", "publish", "formal", "accept"):
+        configure(args, parser, output=output)
+    if hasattr(args, "custom_from"):
+        from . import OUTPUT
+
+        if not hasattr(args, "custom") or getattr(args, "resume_from", None):
+            parser.error("--custom-from needs a custom recipe and cannot override resume data")
+        if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.custom_from):
+            parser.error("--custom-from expects a run name")
+        args.custom_from = (output or OUTPUT) / args.custom_from
+        if not (args.custom_from / "dataset/version.json").is_file():
+            parser.error("No frozen custom version in that run")
     return args

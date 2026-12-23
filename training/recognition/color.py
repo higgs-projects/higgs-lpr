@@ -17,11 +17,11 @@ from .layers.color import class_weights
 
 
 @torch.no_grad()
-def features(model, root, split, sequence, size):
+def features(model, root, split, sequence, size, *, excluded=()):
     device = next(model.parameters()).device
     batches = []
     size = size or (ctc.SIZE if sequence else (160, 64))
-    for batch in batched(crops(root, split, size), 64):
+    for batch in batched(crops(root, split, size, excluded=excluded), 64):
         images, labels = zip(*batch)
         if sequence:
             x = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous().to(device)
@@ -89,10 +89,10 @@ def fit(head, training, validation, epochs, batch):
     )
 
 
-def fine_tune(model, root, folder, epochs, batch, *, sequence=False, size=None):
+def fine_tune(model, root, folder, epochs, batch, *, sequence=False, size=None, excluded=()):
     """Refine only the colour head on the selected device, including the epoch-zero baseline."""
     model.eval().requires_grad_(False)
-    training = features(model, root, "train", sequence, size)
+    training = features(model, root, "train", sequence, size, excluded=excluded)
     validation = features(model, root, "val", sequence, size)
     report = fit(model.color.requires_grad_(True), training, validation, epochs, batch)
     print("Colour validation", report["epochs"][report["selected"]], flush=True)

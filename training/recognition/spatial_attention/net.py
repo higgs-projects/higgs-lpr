@@ -11,6 +11,25 @@ from ..layers.color import ColorHead
 from ..layers.spatial import SpatialHead
 
 
+def spatial_state(path):
+    """Map the original ClearLPR checkpoint without changing its bytes or adding a colour prior."""
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    if "model" not in checkpoint:
+        return checkpoint
+    if checkpoint.get("vocab_chars") != ["<blank>", *ALPHABET[1:]]:
+        raise ValueError("Unexpected ClearLPR alphabet or blank index")
+    names = {"backbone": "trunk", "spatial_head": "spatial"}
+    state = {}
+    for key, tensor in checkpoint["model"].items():
+        prefix, _, name = key.partition(".")
+        if prefix == "aux_ctc":
+            continue
+        if prefix not in names:
+            raise ValueError(f"Unexpected ClearLPR layer: {key}")
+        state[f"{names[prefix]}.{name}"] = tensor
+    return state
+
+
 class SpatialAttention(nn.Module):
     """One plate crop produces eight character distributions and one colour prediction."""
 
@@ -21,9 +40,13 @@ class SpatialAttention(nn.Module):
         self.color = ColorHead()
 
     @classmethod
-    def restore(cls, path, device="cpu"):
-        state = torch.load(path, map_location="cpu", weights_only=True)
+    def restore(cls, path, device="cpu", *, require_color=False):
+        state = spatial_state(path)
         model = cls(hidden=state["spatial.slot_context.conv1.conv.weight"].shape[0])
+        if not any(key.startswith("color.") for key in state):
+            if require_color:
+                raise ValueError("ClearLPR has no colour head. Train SpatialAttention before export.")
+            state.update({f"color.{k}": v for k, v in model.color.state_dict().items()})
         model.load_state_dict(state)
         return model.to(device).eval()
 

@@ -4,7 +4,7 @@
 
 ## ZIP 中的整车图
 
-`lpr/v2` 的 `manifests/detection/<split>/labels.jsonl` 使用同一标注结构，增加 `storage=originals`。`source` 指定白名单中的 ZIP，`image` 是 ZIP 内成员名，`sha256` 对应解压后的文件字节。整车清单要与 `originals/` 一并搬迁。`origin_split` 和 `subset` 分别保留来源划分和子集。裁图使用本地路径，通过 `scene_sha256` 和 `plate_index` 回到整车图和对应车牌。`training.data.manifest.records` 与 `load` 可统一读取两种存储。
+`lpr/v2` 的 `manifests/detection/<split>/labels.jsonl` 使用同一标注结构，增加 `storage=originals`。`source` 指定白名单中的 ZIP，`image` 是 ZIP 内成员名，`sha256` 对应解压后的文件字节。整车清单要与 `originals/` 一并搬迁。`origin_split` 和 `subset` 分别保留来源划分和子集。独立裁图使用本地文件。读取关联车牌时，用 `training.data.manifest.samples` 传入识别库、划分和 `scenes` 整车库，再调用样本的 `read(size)`。
 
 ## 读取本地样本
 
@@ -30,8 +30,8 @@ print(sample["kind"], sample["width"], sample["height"], len(sample["plates"]))
 | `split` | `train` 用于训练，`val` 用于选模，`test` 用于单独评测 |
 | `source` | 原始来源代号，v2 来源索引在 `datasets/<source>/index.jsonl` |
 | `kind` | `scene` 表示包含车牌位置的场景图，`crop` 表示已有号码的车牌裁图，`color` 表示仅有颜色监督的裁图 |
-| `image` | 本地集合相对路径或上述 ZIP 内成员名，禁止路径越界 |
-| `sha256` | 原始文件字节的 SHA-256，小写十六进制，共 64 位 |
+| `image` | 相对路径、ZIP 内成员名或关联车牌的逻辑路径，禁止路径越界 |
+| `sha256` | 文件字节或关联车牌的基准 PNG 字节摘要，64 位小写十六进制 |
 | `width`、`height` | 忽略 EXIF 方向解码后的原始像素宽高 |
 | `plates` | 场景图允许零块或多块，裁图恰好一块 |
 
@@ -41,10 +41,14 @@ print(sample["kind"], sample["width"], sample["height"], len(sample["plates"]))
 
 ## 任务与来源
 
-定位库只收录 `scene`，一张图可以有多块车牌。确认无牌的场景用空数组 `plates: []`。号码库只收录 `crop`。从整车校正出的 160 × 64 PNG 通过 `scene_sha256` 和 `plate_index` 关联父图。整车与裁图必须同组，每个父图标注只能生成一条裁图记录。
+定位库只收录 `scene`，一张图可以有多块车牌。确认无牌的场景用空数组 `plates: []`。号码库只收录 `crop`。带 `scene_sha256` 和 `plate_index` 的记录通过父图和牌序号取图。`image` 中的 `images/rectified/…` 是逻辑路径。建库时在内存中生成 160 × 64 PNG 的摘要用于去重和划分校验，保留原有尺寸和摘要，不写出 PNG。整车与裁图必须同组，每个父图标注只能生成一条裁图记录。
 
 [任务校验](tasks.py)对照 `metadata/dataset.json` 中的计数和分组摘要，检查车牌号码、文件内容和父图关联。底色来自辅助库时，`color_source="color"` 表示颜色与同组、同文件摘要的颜色库记录相符。
 
 `datasets/<source>/index.jsonl` 记录原始文件名、来源划分和子集。`benchmarks/<source>.json` 定义分来源评测范围，`metadata/release.json` 保存本次发布的索引摘要与样本数。详情见[数据划分](README.md)。
 
 集合摘要的计算方式为先输入完整的 `labels.jsonl` 字节，再按清单顺序输入每张图片 SHA-256 的 32 字节二进制值，最后取 SHA-256 的十六进制结果。移动目录不改变摘要。保持同一号码的不同照片在同一集合中，禁止同图在多个集合重复。摘要无法判断近似帧、错标或预训练时是否见过某辆车。
+
+## 本地来源
+
+`custom` 仅接收自采或自主标注数据。带标注的目录使用分组内的 `labels.jsonl` 和 `split`，Mac 导入批次使用 `split="test"`。显式训练数据使用 `split="train"`。

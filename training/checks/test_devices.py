@@ -15,11 +15,8 @@ from training.__main__ import main
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
-from training.data.tasks import check_tasks
-from training.inference import Reader
+from training.inference import RecognitionModel
 from training.recognition import SPATIAL_ATTENTION_WEIGHTS
-from training.recognition.dual_scale_transformer.evaluate import load_run
-from training.recognition.dual_scale_transformer.train import train as train_teacher
 
 
 class DeviceTests(unittest.TestCase):
@@ -43,43 +40,33 @@ class DeviceTests(unittest.TestCase):
             cfg = settings()
             fixtures(cfg)
             work = Path(tmp) / "output/unit/recognition"
-            if key == "dual_scale_transformer":
-                scenes = cfg.tasks["detector"]
-                splits = check_tasks({"detector": scenes}, published=False)["detector"]
-                (scenes / "metadata").mkdir()
-                (scenes / "metadata/dataset.json").write_text(
-                    json.dumps(dict(task="detector", splits=splits))
-                )
-                train_teacher(scenes, work, device, 1, 2, 842, color=cfg.tasks["color"], color_epochs=1)
-                _, report = load_run(work, "cpu")
-            else:
-                options = ["--recognition-width", "512"] if key == "spatial_attention" else []
-                main(
-                    [
-                        "train",
-                        "--run",
-                        "unit",
-                        "--target",
-                        "recognition",
-                        "--recognizer",
-                        key,
-                        "--data",
-                        str(cfg.tasks["recognition"]),
-                        "--device",
-                        device,
-                        "--recognition-epochs",
-                        "1",
-                        "--recognition-batch",
-                        "2",
-                        "--color",
-                        "--color-epochs",
-                        "1",
-                        *options,
-                    ]
-                )
-                report = json.loads((work / "validation.json").read_bytes())
-                reader = Reader(work.parent / "models")
-                self.assertEqual(reader.path.name, f"recog_{key}.onnx")
+            options = ["--recognition-width", "512"] if key == "spatial_attention" else []
+            main(
+                [
+                    "train",
+                    "--run",
+                    "unit",
+                    "--target",
+                    "recognition",
+                    "--recognizer",
+                    key,
+                    "--data",
+                    str(cfg.tasks["recognition"]),
+                    "--device",
+                    device,
+                    "--recognition-epochs",
+                    "1",
+                    "--recognition-batch",
+                    "2",
+                    "--color",
+                    "--color-epochs",
+                    "1",
+                    *options,
+                ]
+            )
+            report = json.loads((work / "validation.json").read_bytes())
+            recognition = RecognitionModel(work.parent / "models")
+            self.assertEqual(recognition.path.name, f"recog_{key}.onnx")
             self.assertEqual(report["device"], device)
             self.assertEqual(json.loads((work / "color.json").read_bytes())["device"], device)
             checkpoint = torch.load(work / f"recog_{key}.pt", weights_only=True)
@@ -87,7 +74,9 @@ class DeviceTests(unittest.TestCase):
                 all(v.device.type == "cpu" for v in checkpoint.get("state_dict", checkpoint).values())
             )
             if key == "spatial_attention":
-                before = torch.load(SPATIAL_ATTENTION_WEIGHTS, map_location="cpu", weights_only=True)
+                from training.recognition.spatial_attention.net import spatial_state
+
+                before = spatial_state(SPATIAL_ATTENTION_WEIGHTS)
                 for name in ("trunk.0.conv.weight", "spatial.attn_proj.weight"):
                     self.assertTrue(torch.equal(before[name], checkpoint[name]))
                 name = "spatial.classifier.weight"
@@ -98,6 +87,6 @@ class DeviceTests(unittest.TestCase):
 
     @unittest.skipUnless(torch.backends.mps.is_available(), "MPS unavailable")
     def test_mps_training(self):
-        for key in ("spatial_attention", "cnn_ctc", "dual_scale_transformer"):
+        for key in ("spatial_attention", "cnn_ctc"):
             with self.subTest(model=key):
                 self.check_training("mps", key)

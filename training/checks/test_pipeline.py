@@ -11,14 +11,14 @@ import numpy as np
 import torch
 from PIL import Image
 
-from training import ALPHABET, COLORS, PRETRAINED
+from training import ALPHABET, COLORS, MODELS, PRETRAINED, file_sha256
 from training.cli import parse_args
 from training.data import cblprd
 from training.data.library import ccpd
 from training.data.manifest import SPLITS, audit, check_plate, crops
 from training.detector.train import stage_image, train
 from training.evaluate import evaluate, iou
-from training.inference import Detector, Reader
+from training.inference import Detector, RecognitionModel
 from training.recognition import SPATIAL_ATTENTION_WEIGHTS
 from training.recognition.labels import decode, targets
 from training.recognition.spatial_attention.net import SpatialAttention, widen_context
@@ -142,6 +142,31 @@ class DatasetTests(unittest.TestCase):
 
 
 class ModelTests(unittest.TestCase):
+    def test_upstream_recognition_weights(self):
+        for filename, owner in (("recog_spatial_attention.pt", "SunlifeV"), ("recog_cnn_ctc.pt", "we0091234")):
+            source = json.loads((MODELS / "reference" / owner / "source.json").read_bytes())
+            self.assertEqual(file_sha256(PRETRAINED / filename), source["checkpoint_sha256"])
+
+    @torch.no_grad()
+    def test_original_clearlpr_readout(self):
+        import onnxruntime as ort
+
+        model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+        image = torch.rand(1, 3, 64, 160, generator=torch.Generator().manual_seed(3912)) * 2 - 1
+        reference = MODELS / "reference/SunlifeV/recog_clearlpr.onnx"
+        session = ort.InferenceSession(str(reference), providers=["CPUExecutionProvider"])
+        expected = session.run(None, {session.get_inputs()[0].name: image.numpy()})[0]
+        logits, _ = model(image)
+        # The upstream ONNX folds normalized classifier weights into a linear layer
+        # and omits normalization of each input slot, preserving the argmax.
+        slots = model.spatial.slot_context(model.extract(image)[0])
+        np.testing.assert_allclose((logits * slots.norm(dim=-1, keepdim=True)).numpy(), expected,
+                                   rtol=2e-4, atol=1e-3)
+        np.testing.assert_array_equal(logits.argmax(-1).numpy(), expected.argmax(-1))
+        with patch("torch.load", return_value={"model": {}, "vocab_chars": []}):
+            with self.assertRaisesRegex(ValueError, "alphabet"):
+                SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+
     def test_retry_stops_after_first_success(self):
         detector = Mock()
         detector.detect.side_effect = [[], ["box"]]
@@ -208,13 +233,17 @@ class ModelTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             models = Path(tmp)
-            export(SPATIAL_ATTENTION_WEIGHTS, models, recognizer="spatial_attention")
-            reader = Reader(models)
-            self.assertEqual(reader.path.name, "recog_spatial_attention.onnx")
-            self.assertEqual(reader.recognizer, "spatial_attention")
-            crop = np.random.default_rng(42).integers(0, 256, (64, 160, 3), dtype=np.uint8)
-            number, color, _ = reader.read(crop)
+            with self.assertRaisesRegex(ValueError, "no colour head"):
+                export(SPATIAL_ATTENTION_WEIGHTS, models, recognizer="spatial_attention")
             model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+            checkpoint = models / "joint.pt"
+            torch.save(model.state_dict(), checkpoint)
+            export(checkpoint, models, recognizer="spatial_attention")
+            recognition = RecognitionModel(models)
+            self.assertEqual(recognition.path.name, "recog_spatial_attention.onnx")
+            self.assertEqual(recognition.recognizer, "spatial_attention")
+            crop = np.random.default_rng(42).integers(0, 256, (64, 160, 3), dtype=np.uint8)
+            number, color, _ = recognition.read(crop)
             rgb = torch.from_numpy(crop[:, :, ::-1].copy()).permute(2, 0, 1)
             chars, colors = model(rgb[None].float() / 127.5 - 1)
             expected = "".join(ALPHABET[i] for i in chars[0].argmax(1).tolist() if i)
@@ -223,4 +252,4 @@ class ModelTests(unittest.TestCase):
             meta["color_order"] = []
             (models / "interface.json").write_text(json.dumps(meta))
             with self.assertRaisesRegex(ValueError, "incompatible"):
-                Reader(models)
+                RecognitionModel(models)

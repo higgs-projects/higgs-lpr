@@ -1,4 +1,4 @@
-"""Plate recognition models for on-device inference and teacher research."""
+"""Plate recognition models for on-device inference."""
 
 from typing import NamedTuple
 
@@ -10,11 +10,15 @@ from .layers import ctc
 class InputSpec(NamedTuple):
     size: tuple[int, int]
     steps: int
-    ctc: bool = False
+    ctc_alphabet: str = ""
+
+    @property
+    def ctc(self):
+        return bool(self.ctc_alphabet)
 
     @property
     def alphabet(self):
-        return ctc.SYMBOLS if self.ctc else ALPHABET
+        return self.ctc_alphabet or ALPHABET
 
     @property
     def description(self):
@@ -24,16 +28,21 @@ class InputSpec(NamedTuple):
 
 INPUTS = {
     "spatial_attention": InputSpec((160, 64), 8),
-    "cnn_ctc": InputSpec(ctc.SIZE, ctc.STEPS, True),
-    "svtr": InputSpec(ctc.SIZE, 42, True),
+    "cnn_ctc": InputSpec(ctc.SIZE, ctc.STEPS, ctc.SYMBOLS),
+    "svtr": InputSpec(ctc.SIZE, 42, ctc.SYMBOLS),
     "translprnet": InputSpec((224, 224), 8),
 }
 WEIGHTS = {name: PRETRAINED / f"recog_{name}.pt" for name in INPUTS}
 SPATIAL_ATTENTION_WEIGHTS = WEIGHTS["spatial_attention"]
 CNN_CTC_WEIGHTS = WEIGHTS["cnn_ctc"]
-DUAL_SCALE_CHECKPOINT = "recog_dual_scale_transformer.pt"
 
-ONNX_FILES = {name: f"recog_{name}.onnx" for name in (*WEIGHTS, "fusion")}
+# Upstream weights are selectable at inference time, outside training and publishing.
+ONNX_RECOGNIZERS = {
+    **INPUTS,
+    "cnn_ctc_ref": InputSpec(ctc.SIZE, ctc.STEPS, ctc.ORIGINAL),
+    "clearlpr": INPUTS["spatial_attention"],
+}
+ONNX_FILES = {name: f"recog_{name}.onnx" for name in ONNX_RECOGNIZERS}
 
 
 def cpu_state(model):

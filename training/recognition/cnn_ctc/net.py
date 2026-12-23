@@ -1,4 +1,4 @@
-"""Fully convolutional sequence reader compatible with we0091234's plate_color checkpoint."""
+"""Fully convolutional sequence recognizer compatible with we0091234's plate_color checkpoint."""
 
 import torch
 from torch import nn

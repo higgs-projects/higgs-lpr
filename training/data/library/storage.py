@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from . import ARCHIVES
 
+GLPD_ARCHIVE = "GLPD_1000_31.zip"
 _opening = Lock()
 
 
@@ -18,7 +19,7 @@ def archive(originals, key):
 
 @lru_cache(maxsize=5)
 def _open(originals, key):
-    path = originals / ARCHIVES[key]
+    path = originals / (GLPD_ARCHIVE if key == "glpd" else ARCHIVES[key])
     if path.resolve() != path or not path.is_file():
         raise ValueError(f"Missing or indirect original archive: {path}")
     return ZipFile(path)

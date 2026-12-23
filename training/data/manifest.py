@@ -10,12 +10,13 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from training import ALPHABET, COLORS
+from training import ALPHABET, COLORS, file_sha256
 
 from .library.storage import ArchiveImage
-from .paths import SPLITS, split_dir
+from .paths import SPLITS, scene_folders, split_dir
 
 SCHEMA = "plate/v1"
+LEGACY_CROP_SIZE = (160, 64)
 SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
@@ -82,10 +83,13 @@ def rows(data, split):
             yield path, item["plates"]
 
 
-def load(path):
+def load(path, *, expected_sha256=None):
     flags = cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION
-    if isinstance(path, ArchiveImage):
-        image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), flags)
+    if isinstance(path, (ArchiveImage, bytes)) or expected_sha256 is not None:
+        raw = path if isinstance(path, bytes) else path.read_bytes()
+        if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+            raise ValueError("Scene changed since publication")
+        image = cv2.imdecode(np.frombuffer(raw, np.uint8), flags)
     else:
         image = cv2.imread(str(path), flags)
     if image is None:
@@ -142,18 +146,26 @@ def inspect(path, item):
     return key.digest()
 
 
-def _inspections(data, split, color_only, workers):
+def _inspections(data, split, color_only, workers, parents):
     def verify(pair):
         i, (path, item) = pair
         if (item.get("kind") == "color") != color_only:
             raise ValueError(f"{split} row {i}: use colour-only data as a separate supplement")
         try:
+            if parents and linked_crop(item):
+                # The PNG digest identifies the sample in the published split. The actual
+                # training pixels come from the parent, validated on every decode.
+                parents.resolve(item)
+                check_plate(item["plates"][0], item["width"], item["height"], crop=True)
+                if not re.fullmatch("[0-9a-f]{64}", item["sha256"]):
+                    raise ValueError("Invalid crop digest")
+                return item, bytes.fromhex(item["sha256"])
             return item, inspect(path, item)
         except (OSError, ValueError, KeyError, TypeError, cv2.error) as exc:
             raise ValueError(f"{split} row {i}: {exc}") from exc
 
     entries = enumerate(records(data, split), 1)
-    if workers == 1:
+    if workers == 1 or parents:
         yield from map(verify, entries)
     else:
         with ThreadPoolExecutor(workers) as pool:
@@ -161,7 +173,7 @@ def _inspections(data, split, color_only, workers):
                 yield from pool.map(verify, batch)
 
 
-def audit(data, *, splits=SPLITS, color_only=False, workers=1):
+def audit(data, *, splits=SPLITS, color_only=False, workers=1, scenes=None, verify_scenes=True, published=True):
     """Retain legacy fingerprints for existing scene-only datasets and runs."""
     seen_numbers, seen_images, summary = {}, {}, {}
     for split in splits:
@@ -172,7 +184,11 @@ def audit(data, *, splits=SPLITS, color_only=False, workers=1):
             digest = hashlib.file_digest(f, "sha256")
         images = count = crop_count = 0
         classes = dict.fromkeys(COLORS, 0)
-        for item, key in _inspections(data, split, color_only, workers):
+        parents = None
+        if scenes is not None or manifest.parent.parent.name == "recognition":
+            source = scenes if scenes is not None else scene_folders(data)
+            parents = SceneIndex(source, split, verify_images=verify_scenes, published=published)
+        for item, key in _inspections(data, split, color_only, workers, parents):
             images += 1
             if key in seen_images:
                 raise ValueError(f"Duplicate image in {seen_images[key]}/{split}, row {images}")
@@ -200,34 +216,122 @@ def audit(data, *, splits=SPLITS, color_only=False, workers=1):
 
 
 class PlateSample(NamedTuple):
-    path: Path | ArchiveImage
+    path: Path | ArchiveImage | bytes
     corners: list | None
     number: str
     color: int
+    scene_sha256: str | None = None
+    crop_size: tuple[int, int] | None = None
+    double_row: bool | None = None
 
     def read(self, size):
         from training.inference import rectify
 
-        image = load(self.path)
+        image = load(self.path, expected_sha256=self.scene_sha256)
         if self.corners is not None:
-            return rectify(image, self.corners, size)
+            image = rectify(image, self.corners, self.crop_size or size)
         return cv2.resize(image, size) if image.shape[:2] != size[::-1] else image
 
 
-def samples(data, split, *, selection=None):
+def rectification_metadata(scenes, size, *, mode=None):
+    """Pin the extra source of geometry without changing the published recognition split IDs."""
+    if mode is None:
+        mode = "scene" if scenes is not None else "crop"
+    if mode not in ("scene", "crop"):
+        raise ValueError(f"Unknown rectification mode: {mode}")
+    manifests = {}
+    if scenes is not None:
+        for split in SPLITS:
+            path = split_dir(scenes, split) / "labels.jsonl"
+            if path.is_file():
+                manifests[split] = file_sha256(path)
+    return dict(mode=mode, size=list(size), scene_manifests=manifests)
+
+
+def linked_crop(row):
+    return "scene_sha256" in row or "plate_index" in row
+
+
+class SceneIndex:
+    """Join a split by content and plate ordinal. Never depend on scene or crop row order."""
+
+    def __init__(self, scenes, split, *, verify_images=False, published=True):
+        self.scenes = scenes
+        self.split = split
+        self.verify_images = verify_images
+        self.published = published
+        self.parents = None
+
+    def _index(self):
+        parents = {}
+        folder = split_dir(self.scenes, self.split)
+        published = folder.parent / "metadata/dataset.json"
+        for path, scene in records(self.scenes, self.split):
+            sha = scene["sha256"]
+            if scene["kind"] != "scene" or sha in parents or not re.fullmatch("[0-9a-f]{64}", sha):
+                raise ValueError(f"Expected distinct scenes in {self.split}")
+            if self.verify_images:
+                inspect(path, scene)
+            parents[sha] = (path, scene["source"], scene["width"], scene["height"], scene["plates"])
+        if self.published and published.is_file():
+            # Include the four corners as well as ordered scene hashes, as in audit().
+            with (folder / "labels.jsonl").open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256")
+            for sha in parents:
+                digest.update(bytes.fromhex(sha))
+            meta = json.loads(published.read_bytes())
+            if meta["task"] != "detector" or meta["splits"][self.split]["sha256"] != digest.hexdigest():
+                raise ValueError(f"Scene annotations changed since publication: {self.split}")
+        return parents
+
+    def resolve(self, row, *, rectification="scene"):
+        if self.parents is None:
+            self.parents = self._index()
+        sha, index = row.get("scene_sha256"), row.get("plate_index")
+        if not isinstance(sha, str) or sha not in self.parents:
+            raise ValueError(f"Missing parent scene in {self.split}: {sha}")
+        path, source, width, height, plates = self.parents[sha]
+        if type(index) is not int or not 0 <= index < len(plates):
+            raise ValueError(f"Invalid plate_index for scene {sha}")
+        plate = plates[index]
+        if (
+            row["kind"] != "crop"
+            or row["split"] != self.split
+            or row["source"] != source
+            or len(row["plates"]) != 1
+            or plate["number"] != row["plates"][0]["number"]
+        ):
+            raise ValueError(f"Recognition label and parent scene do not match: {sha}/{index}")
+        check_corners(plate["corners"], width, height)
+        color = row["plates"][0].get("color")
+        return PlateSample(
+            path, plate["corners"], plate["number"], COLORS.index(color) if color else -1, sha,
+            LEGACY_CROP_SIZE if rectification == "crop" else None, plate.get("double_row"),
+        )
+
+
+def samples(data, split, *, selection=None, sources=None, scenes=None, rectification="scene"):
     """Keep only references and labels in memory. Load the pixels when a batch needs them."""
     index = 0
+    if scenes is None:
+        scenes = scene_folders(data)
+    parents = SceneIndex(scenes, split)
     for path, item in records(data, split):
+        if sources is not None and item.get("source", "custom") not in sources:
+            continue
         if item.get("kind") == "color":
             raise ValueError("Colour-only crops cannot supervise plate numbers")
         for plate in item["plates"]:
             if selection is None or index in selection:
-                color = COLORS.index(plate["color"]) if plate.get("color") else -1
-                corners = None if item.get("kind") == "crop" else plate["corners"]
-                yield PlateSample(path, corners, plate["number"], color)
+                if linked_crop(item):
+                    yield parents.resolve(item, rectification=rectification)
+                else:
+                    color = COLORS.index(plate["color"]) if plate.get("color") else -1
+                    corners = None if item.get("kind") == "crop" else plate["corners"]
+                    yield PlateSample(path, corners, plate["number"], color, double_row=plate.get("double_row"))
             index += 1
 
 
-def crops(data, split, *, selection=None):
-    for sample in samples(data, split, selection=selection):
-        yield sample.read((160, 64)), sample.number, sample.color
+def crops(data, split, *, selection=None, scenes=None, size=LEGACY_CROP_SIZE, rectification="scene"):
+    for sample in samples(data, split, selection=selection, scenes=scenes, rectification=rectification):
+        yield sample.read(size), sample.number, sample.color

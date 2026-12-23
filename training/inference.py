@@ -5,8 +5,8 @@ import numpy as np
 import onnxruntime as ort
 
 from . import COLORS
-from .bundle import detector_path, reader_path
-from .recognition import INPUTS
+from .bundle import detector_path, recognition_path
+from .recognition import ONNX_RECOGNIZERS
 from .recognition.layers import ctc
 
 
@@ -52,41 +52,58 @@ class Detector:
         return found
 
 
-class Reader:
+class RecognitionModel:
     def __init__(self, models, *, recognizer=None, threads=2):
-        self.recognizer, self.path = reader_path(models, recognizer)
-        spec = INPUTS[self.recognizer]
+        self.recognizer, self.path = recognition_path(models, recognizer)
+        spec = ONNX_RECOGNIZERS[self.recognizer]
         self.ctc = spec.ctc
         self.size = spec.size
         self.steps = spec.steps
         self.alphabet = spec.alphabet
         self.net = session(self.path, threads)
+        # Preserve the upstream ClearLPR graph and its original tensor names.
+        self.has_color = self.recognizer != "clearlpr"
+        self.input_name = "image" if self.has_color else "images"
+        outputs = ["characters", "colors"] if self.has_color else ["logits"]
         w, h = self.size
         if [(i.name, i.type, i.shape) for i in self.net.get_inputs()] != [
-            ("image", "tensor(float)", [1, 3, h, w])
+            (self.input_name, "tensor(float)", [1, 3, h, w])
         ]:
-            raise ValueError("Incompatible reader input")
-        if [output.name for output in self.net.get_outputs()] != ["characters", "colors"]:
-            raise ValueError("Incompatible reader outputs")
+            raise ValueError("Incompatible recognition input")
+        if [output.name for output in self.net.get_outputs()] != outputs:
+            raise ValueError("Incompatible recognition outputs")
 
-    def read(self, crop):
+    def read(self, crop, *, double_row=False):
+        if double_row and self.recognizer == "cnn_ctc_ref":
+            # Only the upstream 78-class recognizer expects both rows laid out horizontally.
+            h, w = crop.shape[:2]
+            bottom = crop[h // 3 :]
+            top = cv2.resize(crop[: max(1, 5 * h // 12)], (w, len(bottom)))
+            crop = np.concatenate((top, bottom), axis=1)
         if self.ctc:
             x = ctc.normalize(crop)[None]
         else:
             rgb = cv2.resize(crop, self.size)[:, :, ::-1].transpose(2, 0, 1)
             x = rgb[None].astype("f") / 127.5 - 1
-        logits, colors = self.net.run(None, {"image": x})
+        outputs = self.net.run(None, {self.input_name: x})
+        logits = outputs[0]
         if logits.shape != (1, self.steps, len(self.alphabet)):
-            raise ValueError("Incompatible reader outputs")
-        if colors.shape != (1, len(COLORS)):
-            raise ValueError("Incompatible color output")
-        color = COLORS[colors.argmax()]
+            raise ValueError("Incompatible recognition outputs")
+        color = None
+        if self.has_color:
+            if outputs[1].shape != (1, len(COLORS)):
+                raise ValueError("Incompatible color output")
+            color = COLORS[outputs[1].argmax()]
         ids = logits[0].argmax(1)
         keep = ctc.emissions(ids) if self.ctc else ids != 0
         number = "".join(self.alphabet[k] for k in ids[keep])
         scores = 1 / np.exp(logits[0] - logits[0].max(1, keepdims=True)).sum(1)
         mean = float(scores[keep].mean()) if number else 0.0
         return number, color, mean
+
+
+# Archived experiment scripts import this class by its original name.
+Reader = RecognitionModel
 
 
 def rectify(image, quad, size=(160, 64)):

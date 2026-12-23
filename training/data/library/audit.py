@@ -20,6 +20,21 @@ def historical_training(folder):
     return images, numbers
 
 
+def held_out_rows(root, key, expected):
+    path = root / "datasets" / key / "index.jsonl"
+    protocol = json.loads((root / "benchmarks" / (key + ".json")).read_bytes())
+    if protocol != expected or file_sha256(path) != protocol["index_sha256"]:
+        raise ValueError(f"Different benchmark index: {key}")
+    with path.open(encoding="utf-8") as stream:
+        for row in map(json.loads, stream):
+            if row["origin_split"] not in ("val", "test", "holdout") and row["subset"] not in (
+                "weather",
+                "np",
+            ):
+                continue
+            yield row
+
+
 def audit(root: Path):
     published = json.loads((root / "metadata/release.json").read_bytes())
     reserved_images, reserved_numbers = set(), set()
@@ -30,27 +45,18 @@ def audit(root: Path):
         old_images, old_numbers = historical_training(history)
         results["v1_1_train_overlap_with_benchmarks"] = {}
     for key in ARCHIVES:
-        path = root / "datasets" / key / "index.jsonl"
-        protocol = json.loads((root / "benchmarks" / (key + ".json")).read_bytes())
-        if protocol != published["benchmarks"][key] or file_sha256(path) != protocol["index_sha256"]:
-            raise ValueError(f"Different benchmark index: {key}")
         groups = Counter()
         matches, repeats = set(), set()
-        with path.open(encoding="utf-8") as stream:
-            for row in map(json.loads, stream):
-                if row["origin_split"] not in ("val", "test", "holdout") and row["subset"] not in (
-                    "weather",
-                    "np",
-                ):
-                    continue
-                reserved_images.add(row["sha256"])
-                reserved_numbers.update(p["number"] for p in row["plates"] if p["number"])
-                if row["origin_split"] == protocol["origin_split"]:
-                    groups[row["subset"]] += 1
-                    if "v1_1_train_overlap_with_benchmarks" in results:
-                        if row["sha256"] in old_images:
-                            matches.add(row["sha256"])
-                        repeats.update(p["number"] for p in row["plates"] if p["number"] in old_numbers)
+        protocol = published["benchmarks"][key]
+        for row in held_out_rows(root, key, protocol):
+            reserved_images.add(row["sha256"])
+            reserved_numbers.update(p["number"] for p in row["plates"] if p["number"])
+            if row["origin_split"] == protocol["origin_split"]:
+                groups[row["subset"]] += 1
+                if "v1_1_train_overlap_with_benchmarks" in results:
+                    if row["sha256"] in old_images:
+                        matches.add(row["sha256"])
+                    repeats.update(p["number"] for p in row["plates"] if p["number"] in old_numbers)
         if "v1_1_train_overlap_with_benchmarks" in results:
             results["v1_1_train_overlap_with_benchmarks"][key] = dict(
                 distinct_file_hashes=len(matches), distinct_numbers=len(repeats)

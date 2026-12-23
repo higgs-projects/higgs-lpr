@@ -1,6 +1,26 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#12322F" android:pathData="M12,0H36Q48,0 48,12V36Q48,48 36,48H12Q0,48 0,36V12Q0,0 12,0Z"/>
-    <path android:strokeColor="#69F1C1" android:strokeWidth="2.8" android:strokeLineCap="round" android:fillColor="@android:color/transparent" android:pathData="M8,17V13Q8,11 10,11H16 M32,11H38Q40,11 40,13V17 M8,31V35Q8,37 10,37H16 M32,37H38Q40,37 40,35V31"/>
-    <path android:fillColor="#69F1C1" android:pathData="M14,17H34Q36,17 36,19V29Q36,31 34,31H14Q12,31 12,29V19Q12,17 14,17Z"/>
-    <path android:strokeColor="#12322F" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M17,22V26 M22,22V26 M27,22V26 M31,22V26"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="72dp" android:height="72dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <path
+        android:strokeColor="#F1FAFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M19,16 H15 C12.24,16 10,18.24 10,21 V24
+            M53,16 H57 C59.76,16 62,18.24 62,21 V24
+            M10,48 V51 C10,53.76 12.24,56 15,56 H19
+            M62,48 V51 C62,53.76 59.76,56 57,56 H53" />
+
+    <!-- Cut out the H·LPR lettering so the themed icon can use the same alpha mask. -->
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M16.75,25.5 H55.25 Q59.75,25.5 59.75,30 V42 Q59.75,46.5 55.25,46.5 H16.75 Q12.25,46.5 12.25,42 V30 Q12.25,25.5 16.75,25.5 Z
+            M16.8,30 H19.6 V34.6 H22.4 V30 H25.2 V42 H22.4 V37.3 H19.6 V42 H16.8 Z
+            M26.7,36 A1.35,1.35 0,1 1,29.4 36 A1.35,1.35 0,1 1,26.7 36 Z
+            M30.9,30 H33.7 V39.4 H37.3 V42 H30.9 Z
+            M38.9,30 H43.9 Q46.7,30 46.7,32.8 V35.4 Q46.7,38.2 43.9,38.2 H41.7 V42 H38.9 Z M41.7,32.5 V35.7 H43.2 Q44,35.7 44,34.9 V33.3 Q44,32.5 43.2,32.5 Z
+            M48.3,30 H53.5 Q56.2,30 56.2,32.7 V35 Q56.2,37.2 54.4,37.6 L56.7,42 H53.6 L51.5,37.9 H51.1 V42 H48.3 Z M51.1,32.5 V35.5 H52.7 Q53.5,35.5 53.5,34.7 V33.3 Q53.5,32.5 52.7,32.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="15" android:startY="24" android:endX="57" android:endY="48"
+                android:startColor="#B6FFE4" android:centerColor="#65F4C3" android:endColor="#28EAB6" />
+        </aapt:attr>
+    </path>
 </vector>

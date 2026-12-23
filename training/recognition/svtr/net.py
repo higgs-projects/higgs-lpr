@@ -7,7 +7,7 @@ from training import COLORS
 
 from ..layers.ctc import SYMBOLS
 from ..layers.transformer import Block
-from ..weights import VisionReader
+from ..weights import VisionRecognitionModel
 
 
 def local_mask(height, width):
@@ -36,7 +36,7 @@ class Stage(nn.Module):
         return tokens.transpose(1, 2).reshape_as(feature)
 
 
-class SVTR(VisionReader):
+class SVTR(VisionRecognitionModel):
     def __init__(self):
         super().__init__()
         self.stem = nn.Sequential(conv(3, 32, 2), conv(32, 64, 2))
@@ -64,6 +64,8 @@ class SVTR(VisionReader):
     def color_features(self, image):
         return self.sequence(image).mean(dim=1)
 
-    def forward(self, image):
-        sequence = self.sequence(image)
+    def readout(self, sequence):
         return self.text(sequence), self.color(sequence.mean(dim=1))
+
+    def forward(self, image):
+        return self.readout(self.sequence(image))

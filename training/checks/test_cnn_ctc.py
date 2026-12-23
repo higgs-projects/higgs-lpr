@@ -15,10 +15,11 @@ import torch
 
 from training import ALPHABET, COLORS, MODELS, file_sha256
 from training.__main__ import main
+from training.bundle import CTC_REFERENCE_PATH
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
-from training.inference import Reader, session
+from training.inference import RecognitionModel, session
 from training.recognition import CNN_CTC_WEIGHTS
 from training.recognition.cnn_ctc.net import CNNCTC
 from training.recognition.layers.ctc import ORIGINAL, SYMBOLS, decode, normalize, sequence_loss
@@ -45,7 +46,7 @@ class SequenceTests(unittest.TestCase):
     @torch.no_grad()
     def test_pretrained_matches_original_onnx(self):
         model = CNNCTC.restore(CNN_CTC_WEIGHTS)
-        original = session(MODELS / "reference/recog_cnn_ctc_ref.onnx")
+        original = session(MODELS / CTC_REFERENCE_PATH)
         bgr = np.random.default_rng(42).integers(0, 256, (48, 168, 3), dtype=np.uint8)
         x = normalize(bgr)[None]
         np.testing.assert_allclose(x[0, :, 0, 0], (bgr[0, 0] / 255 - 0.588) / 0.193, atol=1e-6)
@@ -127,13 +128,13 @@ class TrainingTests(unittest.TestCase):
             json.loads((run / "run.json").read_bytes())["initial"]["recognition"],
             file_sha256(CNN_CTC_WEIGHTS),
         )
-        reader = Reader(run / "models")
-        self.assertEqual(reader.size, (168, 48))
+        recognition = RecognitionModel(run / "models")
+        self.assertEqual(recognition.size, (168, 48))
         image = np.zeros((64, 160, 3), dtype=np.uint8)
         with torch.no_grad():
             logits, colors = after(torch.from_numpy(normalize(image)[None]))
         self.assertEqual(
-            reader.read(image)[:2], (decode(logits[0].argmax(-1).numpy()), COLORS[colors.argmax()])
+            recognition.read(image)[:2], (decode(logits[0].argmax(-1).numpy()), COLORS[colors.argmax()])
         )
         with redirect_stdout(io.StringIO()):
             main(["evaluate", "--run", "unit", "--data", self.data])

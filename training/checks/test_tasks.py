@@ -18,6 +18,7 @@ from training.cli import parse_args
 from training.data.color import prepare
 from training.data.commands import check_data
 from training.data.library import ARCHIVES
+from training.data.library.__main__ import describe
 from training.data.library.mixed import convert
 from training.data.manifest import SPLITS, audit, load, number_id, record, records, write_line
 from training.data.paths import settings
@@ -205,7 +206,21 @@ class TaskTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "colour source"):
             check_tasks(self.tasks, published=False)
 
-    def test_published_reader_dataset_and_checkpoint_remain_usable(self):
+    def test_release_uses_recognition_even_with_legacy_counts(self):
+        counts = {"reader/train/crpd": 2, "detector/train/crpd": 2}
+        mixed = self.root / "metadata/mixed.json"
+        mixed.parent.mkdir(exist_ok=True)
+        mixed.write_text(json.dumps(dict(counts=counts)))
+        with patch("training.data.library.__main__.PROTOCOLS", {}):
+            describe(self.root)
+        release = json.loads((self.root / "metadata/release.json").read_bytes())
+        dataset = json.loads((self.tasks["recognition"] / "metadata/dataset.json").read_bytes())
+        self.assertEqual(dataset["task"], "recognition")
+        self.assertEqual(release["tasks"]["recognition"], dataset["splits"])
+        self.assertEqual(release["mixed"]["counts"], {"recognition/train/crpd": 2, "detector/train/crpd": 2})
+        self.assertEqual(json.loads(mixed.read_bytes())["counts"], counts)
+
+    def test_legacy_recognition_metadata_is_read_only(self):
         folder = self.tasks["recognition"]
         path = folder / "metadata/dataset.json"
         previous = json.loads(path.read_bytes())
@@ -220,13 +235,14 @@ class TaskTests(unittest.TestCase):
             args = parse_args(["evaluate", "--run", "previous"])
         self.assertEqual(args.tasks, {"recognition": folder})
         data = check_tasks(args.tasks)
-        with patch("training.evaluate.Reader") as model, redirect_stdout(StringIO()):
+        with patch("training.evaluate.RecognitionModel") as model, redirect_stdout(StringIO()):
             model.return_value.recognizer = "spatial_attention"
             model.return_value.read.return_value = ("京C11112", "蓝", 1.0)
             evaluate(run, None, data, tasks=args.tasks)
         report = json.loads((run / "test.json").read_bytes())
         self.assertIn("recognition_accuracy", report["metrics"])
         self.assertEqual(report["counts"]["rectified"], 2)
+        self.assertEqual(json.loads(path.read_bytes()), previous)
         self.assertEqual(json.loads((run / "run.json").read_bytes()), meta)
 
     def test_pair_scored_once(self):
@@ -236,17 +252,17 @@ class TaskTests(unittest.TestCase):
         data = {k: self.report[k] for k in tasks}
         (run / "run.json").write_text(json.dumps(dict(data=data, artifacts={}, checkpoints=list(tasks))))
         with (
-            patch("training.evaluate.Reader") as reader,
+            patch("training.evaluate.RecognitionModel") as recognition,
             patch("training.evaluate.Detector") as detector,
             redirect_stdout(StringIO()),
         ):
             detector.return_value.detect.return_value = []
-            reader.return_value.recognizer = "spatial_attention"
-            reader.return_value.read.return_value = ("京C11112", "蓝", 1.0)
+            recognition.return_value.recognizer = "spatial_attention"
+            recognition.return_value.read.return_value = ("京C11112", "蓝", 1.0)
             evaluate(run, None, data, tasks=tasks)
         report = json.loads((run / "test.json").read_bytes())
         self.assertEqual(report["counts"]["rectified"], 2)
         self.assertEqual(report["counts"]["crops"], 1)
         self.assertEqual(report["metrics"]["crop_accuracy"], 1.0)
-        self.assertEqual(reader.return_value.read.call_count, 3)
+        self.assertEqual(recognition.return_value.read.call_count, 3)
         self.assertEqual(detector.return_value.detect.call_count, 2)

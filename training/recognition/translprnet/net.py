@@ -7,7 +7,7 @@ from torch.nn import functional as F
 from training import ALPHABET, COLORS
 
 from ..layers.transformer import Block
-from ..weights import VisionReader
+from ..weights import VisionRecognitionModel
 
 SOS = len(ALPHABET)
 EOS = 0
@@ -133,7 +133,7 @@ def text_loss(scores, labels):
     return F.cross_entropy(scores.flatten(0, 1), targets.masked_fill(after_end, -100).flatten())
 
 
-class TransLPRNet(VisionReader):
+class TransLPRNet(VisionRecognitionModel):
     def __init__(self):
         super().__init__()
         self.encoder = encoder()

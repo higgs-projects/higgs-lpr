@@ -160,11 +160,9 @@ def mixed(dest, originals, workers=6):
                 crop_ids.update(hashes)
                 write_line(outputs["detector", split], scene)
                 counts["detector/" + split + "/" + row["source"]] += 1
-                for crop, raw in crops:
-                    path = tasks["recognition"] / split / crop["image"]
-                    if not path.parent.exists():
-                        path.parent.mkdir(exist_ok=True, parents=True)
-                    path.write_bytes(raw)
+                # Keep the deterministic PNG identity for deduplication and old split
+                # fingerprints. Linked pixels are reconstructed from the ZIP on demand.
+                for crop, _ in crops:
                     write_line(outputs["recognition", split], crop)
                     counts["recognition/" + split + "/" + row["source"]] += 1
                 total += 1

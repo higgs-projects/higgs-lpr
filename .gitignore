@@ -57,7 +57,9 @@ cache/
 !training/pretrained/recog_cnn_ctc.pt
 !models/detector/pose26.onnx
 !models/recognition/*/recog_*.onnx
-!models/reference/recog_cnn_ctc_ref.onnx
+!models/experimental/*/recog_*.onnx
+!models/reference/we0091234/recog_cnn_ctc_ref.onnx
+!models/reference/SunlifeV/recog_clearlpr.onnx
 
 # Android, iOS and desktop test builds
 build/

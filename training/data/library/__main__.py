@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from training import file_sha256
 
-from ..paths import SPLITS, settings
+from ..paths import SPLITS, settings, task_keys
 from . import ARCHIVES
 from .catalog import catalog
 from .mixed import mixed
@@ -88,7 +88,9 @@ def describe(dest):
         counts = {s: fingerprint(folder / s / "labels.jsonl") for s in SPLITS}
         save(folder / "metadata/dataset.json", dict(task=task, schema="plate/v1", splits=counts))
         summary["tasks"][task] = counts
-    summary["mixed"] = json.loads((dest / "metadata/mixed.json").read_bytes())
+    stats = json.loads((dest / "metadata/mixed.json").read_bytes())
+    stats["counts"] = task_keys(stats["counts"])
+    summary["mixed"] = stats
     save(dest / "metadata/release.json", summary)
     return summary
 

@@ -1,30 +1,38 @@
 # 车牌数据与划分
 
-[配置文件](../datasets.toml)默认指向 `~/Documents/data/datasets/lpr`。五个来源各自保留原始 ZIP 和索引，训练任务通过清单引用图片。整车图按需从 ZIP 读取，校正后的车牌图存为 160 × 64 PNG，多个项目可共享同一份数据。
+[datasets.toml](../datasets.toml) 默认指向 `~/Documents/data/datasets/lpr`。这里管理原图、标注与划分。[训练配方](../recipes/README.md)选择训练样本，[实验表](../../experiments/ocr/study.toml)组合对照组。
 
 ## 数据流
 
 ```text
-originals/  原始 ZIP
-    ↓
-datasets/   按来源索引图片、标注、原始划分和文件摘要
-    ├── manifests/    按任务组织 train、val、test
-    └── benchmarks/   按来源保留评测划分和子集
-metadata/   数据版本、排重依据和排除记录
+lpr/
+├── originals/    原始 ZIP、tar.gz 和配套标签
+├── datasets/     各来源索引、标注、原始划分和自有数据
+├── manifests/    按任务组织 train、val、test
+├── benchmarks/   按来源保留评测划分和子集
+└── metadata/     数据版本、排重依据和排除记录
 ```
 
-每个任务的 `<split>/labels.jsonl` 每行描述一张图。一张整车图可产生多张车牌裁图，裁图用 `scene_sha256` 和 `plate_index` 关联原图与车牌。字段定义见 [plate/v1](FORMAT.md)。
+下表为本机数据快照。每个任务的 `<split>/labels.jsonl` 每行描述一张图。一张整车图可对应多条识别记录。字段定义见 [plate/v1](FORMAT.md)。
 
 | 路径 | 用途 | train | val | test |
 | --- | --- | ---: | ---: | ---: |
-| `manifests/detection` | 整车图，定位和双分辨率教师共用 | 166,135 | 21,108 | 104,688 |
-| `manifests/recognition` | 校正后的单牌图，供 四种单尺度识别器 训练 | 171,510 | 22,438 | 106,492 |
+| `manifests/detection` | 整车原图和四角，供定位与识别共用 | 166,135 | 21,108 | 104,688 |
+| `manifests/recognition` | 单牌清单、标签和父图索引 | 171,510 | 22,438 | 106,492 |
 | `manifests/color` | 仅有底色标注的裁图 | 14,843 | 719 | — |
 | `datasets/cblprd/crops` | 可选合成裁图 | 325,005 | 17,105 | — |
 
+## 从整车图生成识别输入
+
+默认 `--rectification scene`。识别清单通过 `scene_sha256` 和从 0 开始的 `plate_index` 找到同一划分的整车图及目标牌。读取时校验来源、号码和图像摘要，再按标注四角一步校正到[模型输入尺寸](../recognition/README.md)。独立裁图直接缩放。
+
+`train` 和 `sample` 可用 `--rectification crop` 对照先投影到 160 × 64 再缩放的效果。内部评测沿用 `run.json` 中的设置，旧实验缺失该字段时按两步取图。两种模式都在内存中处理，无需保存 `images/rectified`。
+
+`check --source recognition` 同时校验父图。独立 `--data` 识别库在相邻的 `detection/<split>` 查找整车清单。搬迁时保留原始压缩包、标签、独立裁图和元数据。
+
 ## 配置与校验
 
-在项目根目录执行。`PLATE_ROOT` 或 `--root` 设置共享根目录，`PLATE_CONFIG` 或 `--config` 指定其他配置。独立数据集用 `--data` 指定，再用 `--train-dir`、`--val-dir`、`--test-dir` 分别覆盖路径。单独检查某项任务时，在 `paths` 或 `check` 后加 `--source detection`、`recognition`、`color` 或 `cblprd`。
+在项目根目录执行。`PLATE_ROOT` 或 `--root` 设置共享根目录，`PLATE_CONFIG` 或 `--config` 指定其他配置。独立数据集用 `--data` 指定，再用 `--train-dir`、`--val-dir`、`--test-dir` 分别覆盖路径。单独检查某项任务时，在 `paths` 或 `check` 后加 `--source`，可选 `detection`、`recognition`、`color`、`cblprd`、`clpr`、`glpd` 或 `custom`。
 
 ```bash
 uv run --locked --no-group train -m training paths
@@ -36,33 +44,84 @@ uv run --locked --no-group train -m training.data.library.audit
 
 **CCPD2019 Base** 的官方训练、验证文件名与本地原包未匹配。项目按完整号码分组，取 `SHA256("842:" + 号码)` 前八字节的大端整数模 100，低于 10 分给验证组。论文需注明这是自定义训练划分。
 
+### CLPR 与 GLPD
+
+| 来源 | `originals/` 下的文件 | 本机原包与用途 |
+| --- | --- | --- |
+| [CLPR](https://huggingface.co/datasets/richjjj/chinese_license_plate_rec/tree/eaae10b211c604230a4e7b8fb3ba6fb5aa9e629f/plate_labels) | `clpr_images.tar.gz` 和 `clpr_labels/{train,val,double_train,double_val}.txt` | 277,250 张 JPG。按标签和目录同时筛选，只取 `base`、`modelscope/train` 中的训练图 |
+| [GLPD](https://github.com/ICIG2021-187/GLPD) | `GLPD_1000_31.zip` 和 `GLPD_1000_31_label.txt` | 31,000 张合成 PNG，每个省级简称 1,000 张。仅在配方的 `[synthetic]` 中启用 |
+
+新建共享库时，放好原包及标签，按需运行前两条命令，各生成 `datasets/<来源>/{index.jsonl,dataset.json}`，已有目录会受到保护。后两条命令在临时目录重建并比对索引。
+
+```bash
+uv run --locked --no-sync -m training.data.clpr
+uv run --locked --no-sync -m training.data.glpd
+uv run --locked --no-sync -m training check --source clpr
+uv run --locked --no-sync -m training check --source glpd
+```
+
+CLPR 的验证标签和 `modelscope/val` 目录取并集，共留出 55,803 张，其中 14,214 张在上游 `train.txt` 中。另排除 22,367 张双层合成训练图。所有识别配方都过滤与 CLPR 留出组冲突的号码和文件。入选的 JPEG 在启动时顺序读入内存，按批解码。GLPD 通过 ZIP 按需读图。两者均不增加公开评测项，CLPR 的拍摄来源和使用范围仍需核实。
+
+`datasets/clpr/subsets/non_wan/` 只保留旧裁图供复核，训练统一从原包读取。`datasets/crpd/crops/{val,test}` 中的裁图只用于查重。
+
+### custom
+
+自采样本默认用于独立测试。Mac [复核并导入](../../docs/collection.md)后，整车图与四角标注按批次写入。手动添加单牌裁图时，用完整号码命名，例如 `京A12345_01.jpg`。
+
+| 相对 `datasets/custom/` 的路径 | 用途 |
+| --- | --- |
+| `test/` | 测试裁图。存在 `labels.jsonl` 时只按清单读取 |
+| `batches/<ID>/{macos,mobile}/test/` | Mac 和手机复核后的整车图及 [plate/v1](FORMAT.md) 标注 |
+| `<来源>/test/labels.jsonl` | 手工整理的整车图或已标注裁图 |
+| `train/` 或 `<来源>/train/` | 明确用于训练的样本，需配方选中 `custom` |
+
+```bash
+uv run --locked -m training check --source custom
+uv run --locked -m training.benchmark custom --by-province --output training/output/custom-test
+```
+
+同图同标注只计一次，标注冲突时停止评测。整车图按人工四角校正，报告统计单模型整牌识别率和首字表现，独立于五个公开来源的 `all` 结果。未带标注的整车目录不会自动入库。新训练隔离测试号码和图像，旧实验使用[冻结版本](../recipes/README.md#固定自有数据版本)，评测旧模型前仍需检查训练重叠。
+
+恢复的整车标注放在 `scene/test/labels.jsonl`，图片路径相对该目录。`split` 记录当前划分，`origin_split` 保留历史划分。已知与训练或开发组重叠的有牌图标为 `ocr_role="diagnostic"`，同号图片一起隔离。用 `uv run --locked -m training.benchmark custom --diagnostic` 单独检查这批图。无牌图保留 `plates: []`，只用于定位误检分析。核验命令的 `ocr_roles` 分列独立测试、诊断和无牌数量。
+
+### 评测隔离
+
+所有识别配方先保护五个官方来源的留出组、CLPR 留出组、CRPD 复核裁图、本地验证与测试组及颜色验证组，再筛选训练来源。即使某来源不参加训练，也使用其已登记的评测清单。主清单自身跨组重复会报错。补充来源还避开主库所有划分和此前已选样本。
+
+按完整号码、号码摘要、文件及父图摘要匹配。多牌图有任一成员命中留出组时，主训练池整张父图退出。颜色补训过滤已知的评测冲突。无号码关联的图片只能按文件排重，重编码图片、近似帧和上游预训练重叠无法靠此规则完全排除。
+
+`metadata/local.json` 登记本地来源版本，公开库的 `metadata/release.json` 独立保存。旧队列继续使用已核验的旧清单、采样顺序和缓存，迁移不会追溯改变旧实验的隔离口径。
+
 ### 省份分布
 
-训练组有 128,205 个不同号码，皖牌占裁图的 81.20%。四种单尺度识别器 可用 `--recognition-prefix-cap 5000 --seed 3912` 按首字无放回抽样，保留 31,077 张。只改变主训练组，比较时同时报告训练步数与各省份表现。
+主训练组有 128,205 个不同号码，皖牌占裁图的 81.20%。建议用 [`--recipe mixed`](../recipes/README.md) 扩充独立号码，限制单省每轮最多占 30%。用 `--recipe mixed_glpd` 比较同等训练步数下加入合成图的影响。验证和测试划分保持固定。
+
+需要缩小数据量时可单独用 `--recognition-prefix-cap 5000 --seed 3912` 按首字无放回抽样，保留 31,077 张。比较时同时报告训练步数与各省份表现。
 
 ### 颜色辅助训练
 
 主训练组中 28,010 块牌有底色标注，含蓝 23,088、黄 4,524、白 398。主验证组有颜色标注的 6,248 块也只覆盖这三类。其余样本仍参与读号训练。
 
-五种识别器 均可追加 `--color`，冻结读号参数并在所选训练设备上[微调五色分类层](../recognition/color.py)。默认 15 轮，按颜色验证集宏平均召回率选轮，包含第 0 轮。独立库覆盖黑、蓝、绿、白、黄，其中 7,593 张缺少号码关联，无法完全验证号码级隔离。补训效果需另用独立五色测试集确认。
+四种识别器均可追加 `--color`，冻结读号参数并在所选训练设备上[微调五色分类层](../recognition/color.py)。默认 15 轮，按颜色验证集宏平均召回率选轮，包含第 0 轮。独立库覆盖黑、蓝、绿、白、黄，其中 7,593 张缺少号码关联，无法完全验证号码级隔离。补训效果需另用独立五色测试集确认。
 
 ### 可选的 CBLPRD-330k 识别训练补充
 
-四种单尺度识别器 的 `--cblprd` 从合成训练组按类别抽样，每类默认最多 200 张。训练前过滤已知主库号码和合成验证号码。启用时另核对外部留出组，分开报告合成数据与道路数据。
+单独使用 `--cblprd` 时从合成训练组按类别抽样，每类默认最多 200 张。使用 `--recipe synthetic` 或 `--recipe hard_examples` 时改由方案指定总配额和分配规则。合成数据与道路数据应分开评测。
 
 ## 分来源评测
 
 ```bash
 uv run --locked --no-group train -m training.benchmark crpd --models training/output/exp01/models
+uv run --locked --no-group train -m training.benchmark crpd --by-province --models training/output/exp01/models
 uv run --locked --no-group train -m training.benchmark all --models training/output/exp01/models \
   --workers 4 --output training/output/exp01/benchmarks
-uv run --locked -m training.benchmark all --teacher training/output/dual_scale01/recognition \
-  --device mps --batch 64 --workers 4 --output training/output/dual_scale01/benchmarks
 ```
 
 [评测器](../benchmark.py)按来源清单计数，保留跨子集重复项。下面是本地构建的 lpr/v2 评测范围，实际数量以共享库中的 `metadata/release.json` 为准。命令中可替换来源名，省略 `--models` 时使用[公共模型](../../models/README.md)，可用 `--recognizer cnn_ctc` 覆盖默认选择。
 
-`all` 逐一评测五个来源，`--output` 为每个来源保存一份 JSON。端侧模型用 ONNX Runtime 在 CPU 上运行。教师用 `--teacher` 加载选中的权重，从同一组四角裁出两路视图，只使用主读号输出。两者都不运行检测器、格式修正或模型融合。使用 `--limit` 时只检查前若干张，结果文件名带 `.limited`。
+`all` 逐一评测五个来源，`--output` 为每个来源保存一份 JSON。文件名的 `.annotated` 或 `.raw` 标明[版式口径](../../docs/research.md#评测协议)。评测使用 ONNX Runtime 在 CPU 上运行，跳过检测器、格式修正或模型融合。使用 `--limit` 时只检查前若干张，结果文件名带 `.limited`。
+
+`--by-province` 另存带 `.province` 的报告，列出各省样本量、首字准确率、整牌全对率、两种省份宏平均和首字混淆矩阵。能确定省份的无效四角和解码失败计入该省分母。缺号及特殊首字仅计入总体分母。
 
 | 来源 | 评测划分 | 图像条目 | 不同文件内容 |
 | --- | --- | ---: | ---: |
@@ -72,9 +131,9 @@ uv run --locked -m training.benchmark all --teacher training/output/dual_scale01
 | [clpd](https://github.com/wangpengnorman/CLPD_dataset) | 项目整库留出 | 1,200 | 1,180 |
 | [cblprd](https://github.com/SunlifeV/CBLPRD-330k) | 合成 val | 17,105 | 17,105 |
 
-`exact_per_plate` 按车牌标注逐块计分。整车图使用真实四角，合成图直接读裁图。CRPD 的 2,507 张测试图包含 4,364 块牌，缺号、无效四角和解码失败仍计入分母。与论文比较时需对齐训练来源、重复项和计分规则。使用[隔离检查](library/audit.py)核对来源重叠。
+`exact_per_plate` 按车牌标注逐块计分。实拍图按标注四角裁正，合成图直接读取。与论文对比时核对训练来源、跨子集重复和[计分分母](../../docs/research.md#指标与分母)。[推理回放](../../experiments/inference/README.md)另行抽样。
 
-对每个来源或子集，`required_995` 是达到 99.5% 所需的最少正确数，即总牌数减去总牌数整除 200 的商。`additional_exact` 表示还需净增的正确数，`gap_pp` 是目标减去实测全对率的百分点差，负数表示已超过目标。判定使用原始计数。
+`required_995` 是达标所需正确数，`additional_exact` 是还需读对的块数，`gap_pp` 是目标减实测的百分点差。见[99.5% 的判定方法](../../docs/research.md#判断是否达标)。
 
 错误按互斥类别统计。先记录缺号、解码失败与无效四角。参与推理的标注若含字表外字符，计入 `outside_vocabulary`。其余错误按长度不符、仅首字符错误、仅其他一位错误、同长度多位错误分别计入 `wrong_length`、`wrong_prefix`、`wrong_single`、`wrong_multiple`。没有出现的错误项按零处理。
 

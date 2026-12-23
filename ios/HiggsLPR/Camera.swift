@@ -3,6 +3,7 @@ import CoreImage
 import ImageIO
 import SwiftUI
 
+#if os(iOS)
 final class Preview: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var video: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
@@ -18,6 +19,36 @@ struct CameraPreview: UIViewRepresentable {
     }
     func updateUIView(_ view: Preview, context: Context) {}
 }
+#endif
+
+struct Recognizer: Decodable, Identifiable {
+    let recognizer, name, file, alphabet: String
+    let weights_sha256: String?
+    let blank: Int
+    let color_order: [String]
+    var id: String { recognizer }
+}
+
+struct RecognizerCatalog: Decodable {
+    let `default`: String
+    let recognizers: [Recognizer]
+
+    static let bundled: RecognizerCatalog? = {
+        guard let url = Bundle.main.url(forResource: "recognizers", withExtension: "json", subdirectory: "models"),
+              let data = try? Data(contentsOf: url),
+              let catalog = try? JSONDecoder().decode(RecognizerCatalog.self, from: data),
+              catalog.recognizers.allSatisfy({
+                  $0.blank == 0 && $0.color_order == ($0.id == "clearlpr" ? [] : ["黑","蓝","绿","白","黄"])
+              })
+        else { return nil }
+        return catalog
+    }()
+
+    var initial: Recognizer? {
+        let saved = UserDefaults.standard.string(forKey: "recognizer")
+        return recognizers.first { $0.id == saved } ?? recognizers.first { $0.id == self.default }
+    }
+}
 
 struct Scan {
     let image: CGImage
@@ -25,22 +56,75 @@ struct Scan {
     let duration: Int
 }
 
+enum PlateImages {
+    // Keep a small independent crop. A subimage alone can retain the entire camera buffer.
+    static func crop(_ image: CGImage, around plate: PLReading) -> CGImage? {
+#if os(macOS)
+        let points = plate.corners.map(\.pointValue)
+#else
+        let points = plate.corners.map(\.cgPointValue)
+#endif
+        guard points.count == 4, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let box = points.reduce(CGRect.null) { rect, point in
+            rect.union(CGRect(x: point.x * bounds.width, y: point.y * bounds.height, width: 1, height: 1))
+        }
+        let rect = box.insetBy(dx: -0.07 * box.width, dy: -0.15 * box.height).integral.intersection(bounds)
+        guard !rect.isEmpty, let region = image.cropping(to: rect) else { return nil }
+        return scaled(region, width: 384, height: 160)
+    }
+
+    static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        let scale = min(1, Double(width) / Double(image.width), Double(height) / Double(image.height))
+        let w = max(1, Int((Double(image.width) * scale).rounded()))
+        let h = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+}
+
+struct LiveProblem: View {
+    let image: CGImage
+    let message: String
+    let number: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(decorative: image, scale: 1).resizable().scaledToFit().frame(width: 96, height: 40)
+            VStack(alignment: .leading) {
+                Text(message).foregroundStyle(.orange)
+                if !number.isEmpty { Text(number).monospaced().foregroundStyle(.white) }
+            }.font(.caption.bold())
+        }.padding(8).background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 10))
+         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(10)
+         .allowsHitTesting(false)
+    }
+}
+
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "dev.higgs.lpr.inference", qos: .userInitiated)
-    private let scanner = PLScanner()
+    private var scanner = PLScanner()
+    private var loadedRecognizer: String?
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var callback: ((Result<Scan, Error>) -> Void)?
+    private var onVerified: ((Scan) -> Void)?
+    private var onPreview: ((LiveProblem?) -> Void)?
+    private var nextPreview: Int64 = 0
     private var automatic = true
     private var manual = false
-    private var last: Int64 = 0
+    private var nextFrame: Int64 = 0
     private var configured = false
 
     enum Failure: LocalizedError {
         case camera, image
         var errorDescription: String? {
             switch self {
-            case .camera: return "相机不可用，请检查权限或从相册选择照片。"
+            case .camera: return "相机不可用，请检查设备和相机权限。"
             case .image: return "图片无法解码，请换一张照片。"
             }
         }
@@ -50,13 +134,23 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         if configured { return }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+#if os(macOS)
+        let camera = AVCaptureDevice.default(for: .video)
+#else
+        let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+#endif
+        guard let device = camera,
               let input = try? AVCaptureDeviceInput(device: device),
               session.canAddInput(input) else { throw Failure.camera }
-        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
         session.addInput(input)
+        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
+#if os(iOS)
+        // The preview may be smaller than the source needed for distant plates.
+        output.automaticallyConfiguresOutputBufferDimensions = false
+        output.deliversPreviewSizedOutputBuffers = false
+#endif
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         output.setSampleBufferDelegate(self, queue: queue)
         guard session.canAddOutput(output) else {
@@ -64,6 +158,12 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             throw Failure.camera
         }
         session.addOutput(output)
+#if os(macOS)
+        if let link = output.connection(with: .video), link.isVideoMirroringSupported {
+            link.automaticallyAdjustsVideoMirroring = false
+            link.isVideoMirrored = false
+        }
+#else
         // iPhone portrait only, back lens. Normalize the delivered buffer before inference.
         guard let link = output.connection(with: .video), link.isVideoRotationAngleSupported(90) else {
             session.removeOutput(output)
@@ -71,15 +171,40 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             throw Failure.camera
         }
         link.videoRotationAngle = 90
+#endif
         configured = true
     }
 
-    func start(auto: Bool, result: @escaping (Result<Scan, Error>) -> Void) {
+    private func prepare(_ recognizer: Recognizer) throws {
+        if loadedRecognizer != recognizer.id {
+            try scanner.selectRecognitionModel(recognizer.file, alphabet: recognizer.alphabet)
+            loadedRecognizer = recognizer.id
+        }
+        scanner.configureRules(RuleSettings.values())
+    }
+
+    func select(_ recognizer: Recognizer, image: CGImage?, completion: @escaping (Result<Scan?, Error>) -> Void) {
+        queue.async {
+            self.clear()
+            let result = Result {
+                try self.prepare(recognizer)
+                return try image.map { try self.read($0, auto: false, ms: 0) }
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    func start(auto: Bool, recognizer: Recognizer, onPreview: ((LiveProblem?) -> Void)? = nil,
+               onVerified: ((Scan) -> Void)? = nil,
+               result: @escaping (Result<Scan, Error>) -> Void) {
         queue.async {
             self.clear()
             self.callback = result
+            self.onVerified = onVerified
+            self.onPreview = onPreview
             self.automatic = auto
             do {
+                try self.prepare(recognizer)
                 try self.configure()
                 self.session.startRunning()
                 if !self.session.isRunning { throw Failure.camera }
@@ -89,18 +214,32 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     private func clear() {
         callback = nil
+        onVerified = nil
+        onPreview = nil
+        nextPreview = 0
         if session.isRunning { session.stopRunning() }
         scanner.reset()
         manual = false
-        last = 0
+        nextFrame = 0
     }
 
     func stop() { queue.async { self.clear() } }
+#if os(macOS)
+    // SwiftUI may retain the view until process teardown. Release ORT sessions on their
+    // serial queue before the runtime starts destroying its process-wide state.
+    func shutdown() {
+        queue.sync {
+            clear()
+            scanner = PLScanner()
+            loadedRecognizer = nil
+        }
+    }
+#endif
     func shoot() { queue.async { self.manual = true } }
     func mode(_ auto: Bool) {
         queue.async {
             self.automatic = auto
-            self.scanner.reset()
+            self.scanner.configureRules(RuleSettings.values())
         }
     }
 
@@ -110,17 +249,24 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         DispatchQueue.main.async { completed?(result) }
     }
 
-    func photo(_ data: Data, result: @escaping (Result<Scan, Error>) -> Void) {
+    static func decode(_ source: CGImageSource?) throws -> CGImage {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920]
+        guard let source, let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { throw Failure.image }
+        return cg
+    }
+
+    func photo(_ data: Data, recognizer: Recognizer, result: @escaping (Result<Scan, Error>) -> Void) {
         queue.async {
             self.clear()
             self.callback = result
-            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920]
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            guard let cg = try? Self.decode(CGImageSourceCreateWithData(data as CFData, nil)) else {
                 self.finish(.failure(Failure.image))
                 return
             }
+            do { try self.prepare(recognizer) }
+            catch { self.finish(.failure(error)); return }
             self.analyze(cg, auto: false, ms: 0)
         }
     }
@@ -129,23 +275,58 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                        from connection: AVCaptureConnection) {
         guard callback != nil, manual || automatic else { return }
         let ms = Int64(ProcessInfo.processInfo.systemUptime * 1000)
-        guard manual || ms - last >= 300, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        last = ms
+        guard manual || ms >= nextFrame, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        nextFrame = ms + 300
+        switch ProcessInfo.processInfo.thermalState {
+        case .fair: nextFrame = ms + 500
+        case .serious, .critical: nextFrame = ms + 900
+        default: break
+        }
         let ci = CIImage(cvPixelBuffer: buffer)
         guard let cg = context.createCGImage(ci, from: ci.extent) else {
             finish(.failure(Failure.image))
             return
         }
         analyze(cg, auto: !manual, ms: ms)
+        if callback != nil {
+            let done = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+            nextFrame = max(nextFrame, done + min(180, (done - ms) / 3))
+        }
+    }
+
+    private func read(_ cg: CGImage, auto: Bool, ms: Int64) throws -> Scan {
+        let begin = ProcessInfo.processInfo.systemUptime
+        let plates = try scanner.scan(cg, automatic: auto, milliseconds: ms)
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - begin) * 1000)
+        return Scan(image: cg, plates: plates, duration: elapsed)
     }
 
     private func analyze(_ cg: CGImage, auto: Bool, ms: Int64) {
         do {
-            let begin = ProcessInfo.processInfo.systemUptime
-            let plates = try scanner.scan(cg, automatic: auto, milliseconds: ms)
-            let elapsed = Int((ProcessInfo.processInfo.systemUptime - begin) * 1000)
-            if auto && plates.isEmpty { return }
-            finish(.success(Scan(image: cg, plates: plates, duration: elapsed)))
+            let result = try read(cg, auto: auto, ms: ms)
+            if auto {
+                // Rejected readings never reach confirmation, history or automatic capture.
+                if let plate = result.plates.first, let problem = plate.problem {
+                    if let onPreview, ms >= nextPreview, let crop = PlateImages.crop(cg, around: plate) {
+                        nextPreview = ms + 900
+                        let preview = LiveProblem(image: crop, message: problem, number: plate.number)
+                        DispatchQueue.main.async { onPreview(preview) }
+                    }
+                    return
+                }
+                if let onPreview, nextPreview > 0, ms >= nextPreview || !result.plates.isEmpty {
+                    nextPreview = 0
+                    DispatchQueue.main.async { onPreview(nil) }
+                }
+                guard !result.plates.isEmpty else { return }
+                if let onVerified {
+                    // Only the first plate passed both the temporal and full-size checks.
+                    // The desktop camera keeps its single-capture completion path.
+                    DispatchQueue.main.async { onVerified(result) }
+                    return
+                }
+            }
+            finish(.success(result))
         } catch { finish(.failure(error)) }
     }
 }

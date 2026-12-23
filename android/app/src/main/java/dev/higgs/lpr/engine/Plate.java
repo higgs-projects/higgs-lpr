@@ -5,37 +5,120 @@ import java.util.regex.Pattern;
 
 /** All positions are in upright image pixels, ordered TL, TR, BR, BL. */
 public final class Plate {
-    public final String number, color;
+    enum Fallback { NONE, GLARE, SINGLE_ROW, POLICE, FORMAT }
+    private final Fallback fallback;
+    final Rules rules;
+    public final String number, rawNumber, color;
     public final float[] corners;
     public final float detection, mean, weakest;
-    public final boolean doubleRow;
+    public final boolean doubleRow, ctcFallback;
 
     public Plate(String number, String color, float[] corners, float detection, float mean, float weakest, boolean doubleRow) {
-        this.number = number;
+        this(number,color,corners,detection,mean,weakest,doubleRow,Fallback.NONE,Rules.DEFAULT);
+    }
+    Plate(String number, String color, float[] corners, float detection, float mean, float weakest,
+                  boolean doubleRow, Fallback fallback, Rules rules) {
+        this.rules = rules;
+        this.rawNumber = number;
+        this.number = rules.correctZero ? normalizeRegion(number) : number;
         this.color = color;
         this.corners = corners.clone();
         this.detection = detection;
         this.mean = mean;
         this.weakest = weakest;
         this.doubleRow = doubleRow;
+        this.fallback = fallback;
+        this.ctcFallback = fallback!=Fallback.NONE;
+    }
+    Plate asCtcFallback(String rgbColor,float[] originalCorners) {
+        return new Plate(rawNumber,rgbColor,originalCorners,detection,mean,weakest,doubleRow,Fallback.GLARE,rules);
+    }
+    public String fallbackNote() {
+        return switch(fallback) {
+            case SINGLE_ROW -> "原版 CNN + CTC 单行补读";
+            case FORMAT -> "原版 CNN + CTC 格式补读";
+            case POLICE -> "原版 CNN + CTC 警牌补读";
+            case GLARE -> "CNN + CTC 强光补读";
+            case NONE -> "";
+        };
     }
 
-    private static final String PREFIX = "[京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新][A-HJ-NP-Z]";
+    private static final String PROVINCE = "[京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新]";
+    private static final String PREFIX = PROVINCE + "[A-HJ-Z]";
     private static final Pattern ORDINARY = Pattern.compile(PREFIX + "[A-HJ-NP-Z0-9]{5}");
     private static final Pattern ELECTRIC = Pattern.compile(PREFIX + "(?:[A-HJ-K][A-HJ-NP-Z0-9][0-9]{4}|[0-9]{5}[A-HJ-K])");
     private static final Pattern OTHER = Pattern.compile("(?:"+PREFIX+"[A-HJ-NP-Z0-9]{4}[学警港澳挂领使]|WJ[A-Z0-9]{6,7}|[使领][0-9]{6}|民航[A-Z0-9]{5})");
+    private static final Pattern DOUBLE_DIGITS = Pattern.compile(PROVINCE + "[0-9]{7}");
+
+    // Apply after CTC collapse. Only change a zero if the resulting regional plate is valid.
+    private static String normalizeRegion(String raw) {
+        if ((raw.length()!=7 && raw.length()!=8) || raw.charAt(1)!='0') return raw;
+        String candidate = raw.charAt(0)+"O"+raw.substring(2);
+        return ORDINARY.matcher(candidate).matches() || ELECTRIC.matcher(candidate).matches()
+                || OTHER.matcher(candidate).matches() ? candidate : raw;
+    }
+    boolean validFormat() {
+        return common() || OTHER.matcher(number).matches() || (doubleRow && DOUBLE_DIGITS.matcher(number).matches());
+    }
     public boolean plausible() {
-        return detection >= .40f && mean >= .65f && (ORDINARY.matcher(number).matches()
-                || ELECTRIC.matcher(number).matches() || OTHER.matcher(number).matches()
-                || (doubleRow && number.matches("[京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新][0-9]{7}")));
+        return detection>=rules.minDetection && mean>=rules.minMean && validFormat();
+    }
+    public String status() {
+        if(detection<rules.minDetection) return "定位置信度低";
+        if(number.isEmpty()) return "识别失败";
+        if(!validFormat()) return "识别格式错误";
+        return mean>=rules.minMean ? "识别正常" : "识别置信度低";
     }
     public static String clean(String s) {
         return s.toUpperCase(Locale.ROOT).replaceAll("[\\s·•.\\-　]", "");
     }
-    // Only common layouts may pause the live scanner. Other readings remain available on demand.
+    private boolean police() {
+        return number.length()==7 && number.endsWith("警") && OTHER.matcher(number).matches();
+    }
+    boolean common() {
+        return ORDINARY.matcher(number).matches() || ELECTRIC.matcher(number).matches();
+    }
     public boolean stableCandidate() {
-        boolean layout = ORDINARY.matcher(number).matches() || ELECTRIC.matcher(number).matches();
-        return layout && detection >= 0.53f && mean >= 0.88f && weakest >= 0.58f;
+        return detection >= rules.stableDetection && mean >= rules.stableMean && weakest >= rules.stableWeak && (common() || police());
+    }
+    Fallback referenceRetry() {
+        if(detection<rules.minDetection)return Fallback.NONE;
+        if(rules.formatRetry && !validFormat() && detection>=rules.formatDetection &&
+                (!doubleRow || detection>=rules.doubleLimit))return Fallback.FORMAT;
+        if(plausible()) {
+            if(police()) {
+                if(doubleRow || (mean>=rules.overrideMean && weakest>=rules.overrideWeak))return Fallback.NONE;
+            } else if(!common())return Fallback.NONE;
+            else if(mean>=rules.stableMean && weakest>=rules.stableWeak) {
+                float[] q=corners;
+                if(!doubleRow || detection>=rules.stableDetection ||
+                        Math.hypot(q[2]-q[0],q[3]-q[1])<rules.wideRatio*Math.hypot(q[6]-q[0],q[7]-q[1]))
+                    return Fallback.NONE;
+            }
+        }
+        if(doubleRow)return detection<rules.doubleLimit ? Fallback.SINGLE_ROW : Fallback.NONE;
+        return detection>=rules.stableDetection ? Fallback.POLICE : Fallback.NONE;
+    }
+    Plate asReferenceFallback(Fallback reason) {
+        if(!(detection>=rules.minDetection && mean>=rules.retryMean && weakest>=rules.retryWeak))return null;
+        if(reason==Fallback.FORMAT) {
+            if(!plausible() || (police() && (!rules.policeRetry || !"白牌".equals(color))))return null;
+            return new Plate(rawNumber,color,corners,detection,mean,weakest,doubleRow,reason,rules);
+        }
+        if(doubleRow)return null;
+        boolean accepted=reason==Fallback.POLICE ? "白牌".equals(color) && police()
+                : reason==Fallback.SINGLE_ROW && common();
+        if(!accepted)return null;
+        return new Plate(rawNumber,color,corners,detection,mean,weakest,false,reason,rules);
+    }
+    boolean sameLocation(Plate other) {
+        for(int axis=0;axis<2;axis++){
+            float lo=corners[axis],hi=lo;
+            for(int i=axis+2;i<8;i+=2){lo=Math.min(lo,corners[i]);hi=Math.max(hi,corners[i]);}
+            float delta=axis==0 ? centerX()-other.centerX() : centerY()-other.centerY();
+            if(Math.abs(delta)>.4f*(hi-lo))return false;
+        }
+        return true;
     }
     public float centerX() { return (corners[0]+corners[2]+corners[4]+corners[6])*.25f; }
     public float centerY() { return (corners[1]+corners[3]+corners[5]+corners[7])*.25f; }

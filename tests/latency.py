@@ -12,32 +12,32 @@ import onnxruntime as ort
 
 from tests import SAMPLE
 from training import MODELS, file_sha256
-from training.inference import Detector, Reader, rectify
-from training.recognition import INPUTS
+from training.inference import Detector, RecognitionModel, rectify
+from training.recognition import ONNX_RECOGNIZERS
 
 
 def measure(models, image, threads, repeats, warmup=5, *, recognizer=None):
     cv2.setNumThreads(1)
     detector = Detector(models, threads=threads)
-    reader = Reader(models, threads=threads, recognizer=recognizer)
+    recognition = RecognitionModel(models, threads=threads, recognizer=recognizer)
     timings = []
     for i in range(repeats + warmup):
         start = perf_counter_ns()
         boxes = detector.detect(image)
         if not boxes:
             raise ValueError("No detection. Use a vehicle photo with a visible plate.")
-        quad = max(boxes, key=lambda box: box[1])[0]
+        quad, _, double = max(boxes, key=lambda box: box[1])
         located = perf_counter_ns()
-        plate = rectify(image, quad, reader.size)
+        plate = rectify(image, quad, recognition.size)
         cropped = perf_counter_ns()
-        reader.read(plate)
+        recognition.read(plate, double_row=double)
         end = perf_counter_ns()
         if i >= warmup:
             timings.append((located - start, cropped - located, end - cropped, end - start))
     latencies = np.percentile(np.asarray(timings) * 1e-6, [50, 95], axis=0)
     stages = ("detect", "rectify", "read", "total")
     weights = {}
-    for path in (detector.path, reader.path):
+    for path in (detector.path, recognition.path):
         weights[path.name] = dict(bytes=path.stat().st_size, sha256=file_sha256(path))
     return dict(
         platform=platform.system(),
@@ -48,7 +48,7 @@ def measure(models, image, threads, repeats, warmup=5, *, recognizer=None):
         repeats=repeats,
         warmup=warmup,
         image=list(image.shape),
-        recognizer=reader.recognizer,
+        recognizer=recognition.recognizer,
         models=weights,
         ms={
             stage: dict(p50=round(p50, 3), p95=round(p95, 3))
@@ -61,7 +61,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", nargs="?", type=Path, default=SAMPLE)
     parser.add_argument("--models", type=Path, default=MODELS)
-    parser.add_argument("--recognizer", choices=INPUTS, help="override the shared model selection")
+    parser.add_argument("--recognizer", choices=ONNX_RECOGNIZERS, help="override the shared model selection")
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=50)
     args = parser.parse_args()

@@ -52,7 +52,7 @@ uv run --locked -m training.benchmark all --models training/output/cnn_ctc01/mod
   --output training/output/cnn_ctc01/benchmarks
 ```
 
-[训练器](../train.py)每轮打乱训练清单并完整遍历，更新所有可训练参数。AdamW 微调初始学习率为 0.0001，随机初始化时为 0.001，余弦退火至初值的十分之一。总损失为 CTC 加 0.2 倍[加权底色交叉熵](../layers/color.py)。无颜色标注的样本只监督号码。MPS 上网络前向和参数更新在 GPU，CTC 损失在 CPU 计算，梯度回传到 GPU。
+[训练器](../train.py)默认每轮打乱并遍历训练清单。指定 `--recipe` 后按配方采样。全网参与训练。AdamW 微调初始学习率为 0.0001，随机初始化时为 0.001，余弦退火至初值的十分之一。总损失为 CTC 加 0.2 倍[加权底色交叉熵](../layers/color.py)。无颜色标注的样本只监督号码。MPS 上网络前向和参数更新在 GPU，CTC 损失在 CPU 计算，梯度回传到 GPU。
 
 按验证集整牌正确数选模，平分时比较底色正确数。`--color` 可在选模后冻结号码部分，使用独立五色数据补训颜色头。
 
@@ -60,6 +60,6 @@ uv run --locked -m training.benchmark all --models training/output/cnn_ctc01/mod
 
 `training/output/cnn_ctc01/recognition/` 下的 `recog_cnn_ctc.pt` 是最佳权重，`validation.json` 记录轮次、损失与验证计数。`models/recog_cnn_ctc.onnx` 输出 `characters [1,21,86]`、`colors [1,5]`。推理需同时保留 `interface.json`。
 
-`test.json` 是项目留出集结果。分来源结果在 `benchmarks/`。整车标注评测直接从原图校正到 168 × 48，共享识别清单中的现成裁图会被缩放，比较时要注明取样方式。
+`test.json` 是项目留出集结果。分来源结果在 `benchmarks/`。训练、验证和整车标注评测默认都从原图直接校正到 168 × 48。用 `--rectification crop` 可对照先校正到 160 × 64 再缩放的效果。
 
-[模型总览](../README.md) · [CTC 回归测试](../../checks/test_cnn_ctc.py) · [对照模型 SVTR](../svtr/README.md)
+[三模型训练消融](../../../experiments/ocr/README.md) · [原版补读条件](../../../docs/architecture.md#原版-cnn--ctc-补读) · [模型总览](../README.md) · [CTC 回归测试](../../checks/test_cnn_ctc.py) · [对照模型 SVTR](../svtr/README.md)

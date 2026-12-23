@@ -8,11 +8,21 @@ from .data.commands import check_data, dataset_paths
 
 
 def main(argv=None):
-    args = parse_args(argv)
+    args = parse_args(argv, output=OUTPUT)
+    if args.action in ("formal", "accept"):
+        from .formal import run
+
+        run(args, OUTPUT)
+        return
+    if args.action == "sample":
+        from .recipes.sampling import preview
+
+        print(json.dumps(preview(args), ensure_ascii=False, indent=2))
+        return
     if args.action == "publish":
         from .publish import publish
 
-        publish(OUTPUT / args.run, target=args.target)
+        publish(OUTPUT / args.run, target=args.target, confirm=args.confirm)
         return
     summary = None
     if args.action != "export":
@@ -25,7 +35,7 @@ def main(argv=None):
     if args.action == "evaluate":
         from .evaluate import evaluate
 
-        evaluate(OUTPUT / args.run, args.data, summary, tasks=args.tasks)
+        evaluate(OUTPUT / args.run, args.data, summary, tasks=args.tasks, scenes=args.scenes)
     elif args.action in ("train", "export"):
         from .pipeline import run_pipeline
 

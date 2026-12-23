@@ -1,4 +1,4 @@
-"""Store trainable vision readers with the ordered labels used for supervision."""
+"""Store trainable vision recognizers with the ordered labels used for supervision."""
 
 import torch
 from torch import nn
@@ -8,7 +8,7 @@ from training import COLORS
 from . import INPUTS, cpu_state
 
 
-class VisionReader(nn.Module):
+class VisionRecognitionModel(nn.Module):
     @classmethod
     def metadata(cls):
         name = cls.__name__.lower()

@@ -10,12 +10,13 @@ from training import OUTPUT, ROOT
 
 SPLITS = ("train", "val", "test")
 DEFAULT_CONFIG = ROOT / "datasets.toml"
-TASKS = {"detector", "recognition", "color", "cblprd"}
+TASKS = {"detector", "recognition", "color", "cblprd", "clpr", "glpd", "custom"}
 
 
 def task_name(name):
-    """Map pre-existing library metadata and run logs to the current recognition task."""
-    return "recognition" if name == "reader" else name
+    """Normalize legacy task names and task/split/source keys when reading metadata."""
+    task, separator, rest = name.partition("/")
+    return "recognition" + separator + rest if task == "reader" else name
 
 
 def task_keys(mapping):
@@ -62,7 +63,7 @@ def settings(config=None, *, root=None, data=None, overrides=None):
         raise ValueError("Each task requires a separate dataset")
     if file == DEFAULT_CONFIG and (base / "metadata/release.json").is_file():
         # A fresh build from the five official ZIPs may lack local supplements.
-        for key in ("color", "cblprd"):
+        for key in ("color", "cblprd", "clpr", "glpd", "custom"):
             if key in tasks and not tasks[key].exists():
                 del tasks[key]
 
@@ -86,6 +87,14 @@ def split_dir(data, split):
     return data[split] if isinstance(data, dict) else Path(data) / split
 
 
+def scene_folders(data, detector=None):
+    """Resolve matching scene splits without adding a detector training target."""
+    if detector is not None:
+        return {s: split_dir(detector, s) for s in SPLITS}
+    splits = data.keys() if isinstance(data, dict) else SPLITS
+    return {s: split_dir(data, s).parent.parent / "detection" / s for s in splits}
+
+
 def add_options(p, command):
     p.add_argument("--config", type=Path, help="TOML paths file (default: training/datasets.toml)")
     p.add_argument("--root", type=Path, help="shared library root")
@@ -93,18 +102,21 @@ def add_options(p, command):
     for split in SPLITS:
         p.add_argument(f"--{split}-dir", type=Path, help=f"override {split} directory")
     if command in ("paths", "check"):
-        p.add_argument("--source", choices=("detection", "recognition", "color", "cblprd"))
+        p.add_argument(
+            "--source", choices=("detection", "recognition", "color", "cblprd", "clpr", "glpd", "custom")
+        )
 
 
-def configure(args, parser):
+def configure(args, parser, *, output=None):
     opts = vars(args)
     changes = {s: opts.pop(f"{s}_dir") for s in SPLITS}
     paths = settings(opts.pop("config"), root=opts.pop("root"), data=args.data, overrides=changes)
     source = getattr(args, "source", None)
     if args.action in ("paths", "check"):
         args.paths = paths
-    if args.action == "train":
-        for key in ("color", "cblprd"):
+    if args.action in ("train", "sample"):
+        supplements = ("color", "cblprd") if args.action == "train" else ("cblprd",)
+        for key in supplements:
             value = getattr(args, key)
             if value is True or (key == "color" and args.color_only and not value):
                 if key not in paths.tasks:
@@ -114,23 +126,58 @@ def configure(args, parser):
                 setattr(args, key, value.expanduser().resolve())
 
     args.tasks = {}
-    standalone = args.data or not paths.tasks or any(changes.values()) or any(
-        os.getenv(f"PLATE_{s.upper()}_DIR") for s in SPLITS
+    standalone = (
+        args.data
+        or not paths.tasks
+        or any(changes.values())
+        or any(os.getenv(f"PLATE_{s.upper()}_DIR") for s in SPLITS)
     )
     args.data = paths.splits
+    if args.action == "evaluate":
+        meta = json.loads(((output or OUTPUT) / args.run / "run.json").read_bytes())
+        # Jobs predating this field projected to 160 x 64 before resizing.
+        args.rectification = meta.get("rectification", {}).get("mode", "crop")
+        standalone = standalone or "train" in (meta["data"] or {})
+    if args.action in ("check", "train", "sample", "evaluate"):
+        args.scenes = None
+        if getattr(args, "target", None) != "detector" and source in (None, "recognition"):
+            args.scenes = scene_folders(args.data, None if standalone else paths.tasks["detector"])
     if standalone:
         if source:
             parser.error("--source selects a configured task and cannot override standalone splits")
+        if getattr(args, "recipe", None) and args.recipe.get("synthetic", {}).get("source") == "glpd":
+            parser.error("Use --root for the GLPD archive and index")
         return
 
+    if args.action == "train" and (not args.recipe or args.target != "recognition"):
+        if "custom" in paths.tasks and paths.tasks["custom"].is_dir():
+            args.custom_tests = paths.tasks["custom"]
+
+    if args.action in ("train", "sample") and args.recipe:
+        selected = set(args.recipe["dataset"].get("sources", []))
+        if args.recipe.get("synthetic", {}).get("source") == "glpd":
+            selected.add("glpd")
+        args.library_root = paths.root
+        args.color_data = paths.tasks.get("color")
+        args.holdouts = {
+            key: path
+            for key, path in paths.tasks.items()
+            if key in ("clpr", "custom", "cblprd") and path.is_dir()
+        }
+        for name in ("clpr", "custom", "glpd"):
+            if name not in selected:
+                continue
+            if name not in paths.tasks:
+                parser.error(f"Set tasks.{name} to the {name} dataset directory")
+            setattr(args, name, paths.tasks[name])
+
     keys = ("detector", "recognition")
-    if args.action == "train":
+    if args.action == "sample":
+        keys = ("recognition",)
+    elif args.action == "train":
         if args.target != "both":
             keys = (args.target,)
     elif args.action == "evaluate":
-        meta = json.loads((OUTPUT / args.run / "run.json").read_bytes())
-        if "train" in (meta["data"] or {}):
-            return
         keys = tuple(task_name(k) for k in meta["checkpoints"])
     else:
         if source:

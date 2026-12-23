@@ -2,22 +2,39 @@ plugins { id 'com.android.application' }
 
 def library = rootProject.file('../models')
 def generated = layout.buildDirectory.dir('generated/plateAssets')
-def reader = providers.gradleProperty('LPR_RECOGNIZER').getOrElse('')
+def recognizer = providers.gradleProperty('LPR_RECOGNIZER').getOrElse('')
+def candidate = providers.gradleProperty('LPR_CANDIDATE').getOrElse('')
 def reference = providers.gradleProperty('LPR_REFERENCE').getOrElse('false').toBoolean()
+
+def checkRules = tasks.register('checkInferenceRules', Exec) {
+    workingDir rootProject.file('..')
+    commandLine providers.gradleProperty('PYTHON').getOrElse('python3'), '-B', 'inference/rules.py', '--check'
+}
+tasks.withType(Test).configureEach { dependsOn checkRules }
+if (candidate) {
+    tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+        doFirst { throw new GradleException('Remove LPR_CANDIDATE for release builds') }
+    }
+}
 
 def stageModels = tasks.register('stageModels', Exec) {
     workingDir rootProject.file('..')
     inputs.dir(library)
     inputs.files(['bundle.py', '__init__.py', 'recognition/__init__.py', 'recognition/layers/ctc.py']
                  .collect { rootProject.file("../training/$it") })
-    inputs.property('recognizer', reader)
-    inputs.property('reference', reference)
+    inputs.property('recognizer', recognizer)
+    inputs.property('candidate', candidate)
+    if (candidate) {
+        inputs.file(new File(candidate, 'run.json'))
+        inputs.dir(new File(candidate, 'models'))
+        inputs.files(fileTree(candidate) { include 'acceptance.json' })
+    }
     def destination = generated.get().dir('models').asFile
     outputs.dir(destination)
     commandLine providers.gradleProperty('PYTHON').getOrElse('python3'), '-B', '-m',
-                'training.bundle', '--output', destination
-    if (reader) args '--recognizer', reader
-    if (reference) args '--reference'
+                'training.bundle', '--mobile', '--output', destination
+    if (recognizer) args '--recognizer', recognizer
+    if (candidate) args '--candidate', candidate
 }
 def stageLicenses = tasks.register('stageLicenses', Sync) {
     from new File(library, 'licenses')

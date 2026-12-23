@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from training.benchmark import measure, metrics, score_teacher, targets
+from training.benchmark import measure, metrics, targets
 from training.data.library import ARCHIVES
 from training.data.library.catalog import normalize_corners, road_labels
 from training.data.library.mixed import exclusion, reserve, role
@@ -53,7 +53,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(plate["original_corners"], original)
         self.assertTrue(plate["double_row"])
 
-    def test_archive_reader_and_optional_supplements(self):
+    def test_archive_access_and_optional_supplements(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", clear=True):
             root = Path(folder).resolve()
             (root / "originals").mkdir()
@@ -106,9 +106,9 @@ class LibraryTests(unittest.TestCase):
                 dict(number="京B12345", corners=quad[::-1]),
             ],
         )
-        reader = Mock(size=(160, 64), alphabet="#京AB12345")
-        reader.read.return_value = ("京A12345", "蓝", 0.7)
-        counts = measure(row, np.zeros((16, 32, 3), dtype=np.uint8), reader)
+        recognition = Mock(size=(160, 64), alphabet="#京AB12345")
+        recognition.read.return_value = ("京A12345", "蓝", 0.7)
+        counts = measure(row, np.zeros((16, 32, 3), dtype=np.uint8), recognition)
         self.assertEqual(counts["evaluated"], 1)
         self.assertEqual(counts["missing_number"], 1)
         self.assertEqual(counts["invalid_corners"], 1)
@@ -119,39 +119,47 @@ class LibraryTests(unittest.TestCase):
 
     def test_out_of_vocabulary_is_still_a_miss(self):
         row = dict(source="cblprd", plates=[dict(number="字A12345"), dict(number="京A12345")])
-        reader = Mock(size=(160, 64), alphabet="#京A123456")
-        reader.read.return_value = ("京A12346", "蓝", 0.7)
-        counts = measure(row, np.zeros((16, 32, 3), dtype=np.uint8), reader)
+        recognition = Mock(size=(160, 64), alphabet="#京A123456")
+        recognition.read.return_value = ("京A12346", "蓝", 0.7)
+        counts = measure(row, np.zeros((16, 32, 3), dtype=np.uint8), recognition)
         self.assertEqual((counts["plates"], counts["evaluated"], counts["exact"]), (2, 2, 0))
         self.assertEqual((counts["outside_vocabulary"], counts["wrong_single"]), (1, 1))
 
-    def test_teacher_benchmark_preserves_mixed_subsets_and_invalid_labels(self):
-        import torch
-
-        from training import ALPHABET
-        from training.recognition.dual_scale_transformer.data import views
-        from training.recognition.labels import targets as encode
-
+    def test_cblprd_crops_preserve_missing_labels_in_denominator(self):
         image = np.zeros((50, 120, 3), dtype=np.uint8)
         labels = ["京A11223", "苏A11111", "鲁AD12345"]
         row = dict(source="cblprd", plates=[dict(number=n) for n in labels] + [dict(number=None)])
         counts, valid = targets(row, image)
         self.assertEqual((counts["plates"], counts["missing_number"]), (4, 1))
-        self.assertTrue(all(quad is None for _, quad in valid))
-        examples = [
-            (name, number, *views(image, quad))
-            for name, (number, quad) in zip(("blue", "blue", "green"), valid, strict=True)
-        ]
-        groups = {"blue": counts.copy(), "green": counts.copy()}
-        outputs = [labels[:2], ["京AD12345"]]
+        self.assertEqual(valid, [(number, None) for number in labels])
 
-        def model(small, large):
-            self.assertEqual(tuple(small.shape[1:]), (3, 64, 160))
-            self.assertEqual(tuple(large.shape[1:]), (3, 128, 320))
-            scores = torch.nn.functional.one_hot(encode(outputs.pop(0)), len(ALPHABET))
-            return Mock(characters=scores)
+    def test_reference_reads_double_rows_once_per_protocol(self):
+        from training.evaluation import REVIEW, excluded, review
+        from training.evaluation.metrics import PrefixMetrics
 
-        score_teacher(model, examples, groups, batch=2, device="cpu")
-        self.assertEqual((groups["blue"]["evaluated"], groups["blue"]["exact"]), (2, 2))
-        self.assertEqual((groups["green"]["evaluated"], groups["green"]["exact"]), (1, 0))
-        self.assertEqual(groups["green"]["wrong_prefix"], 1)
+        audit = json.loads(REVIEW.read_bytes())
+        rows = review("crpd", dict(index_sha256=audit["index_sha256"], split="test"))
+        self.assertEqual(len(rows), 34)
+        self.assertFalse(review("crpd", dict(index_sha256="other", split="test")))
+        r = audit["unresolved"][0]
+        sample = dict(member=r["member"], sha256=r["sha256"], plates=[dict(number=r["original"])] * 2)
+        self.assertTrue(excluded(sample, r["plate_index"], rows))
+        with self.assertRaises(ValueError):
+            excluded(dict(sample, sha256="other"), r["plate_index"], rows)
+        im = np.zeros((32, 100, 3), np.uint8)
+        model = Mock(recognizer="cnn_ctc_ref", size=(100, 32), alphabet="#京A12345")
+        model.read.side_effect = lambda image, double_row=False: (
+            "京A12345" if double_row else "京A1234",
+            None,
+            0,
+        )
+        row = dict(source="cblprd", plates=[dict(number="京A12345", double_row=True)])
+        meter = PrefixMetrics()
+        stats = metrics(measure(row, im, model, provinces=meter))
+        self.assertEqual((stats["exact"], stats["raw_crop"]["exact"], model.read.call_count), (1, 0, 2))
+        self.assertEqual(meter.report()["prefix_macro_accuracy"], 1)
+        self.assertEqual(measure(row, im, model, layout="raw")["exact"], 0)
+        model.recognizer = "spatial_attention"
+        model.read.reset_mock()
+        measure(row, im, model)
+        self.assertEqual(model.read.call_count, 1)

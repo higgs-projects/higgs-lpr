@@ -17,13 +17,18 @@ from .spatial_attention.net import SpatialAttention
 from .svtr.net import SVTR
 from .translprnet.net import TransLPRNet
 
-READERS = {"spatial_attention": SpatialAttention, "cnn_ctc": CNNCTC, "svtr": SVTR, "translprnet": TransLPRNet}
+RECOGNITION_MODELS = {
+    "spatial_attention": SpatialAttention,
+    "cnn_ctc": CNNCTC,
+    "svtr": SVTR,
+    "translprnet": TransLPRNet,
+}
 
 
 def convert(model, sample, path):
     torch.onnx.export(
         model,
-        sample[:1],
+        (sample[:1],),
         str(path),
         opset_version=17,
         input_names=["image"],
@@ -34,7 +39,7 @@ def convert(model, sample, path):
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 1
     sess = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
-    outputs = [sess.run(None, {"image": x[None].numpy()}) for x in sample]
+    outputs = [sess.run(None, {"image": sample[i : i + 1].numpy()}) for i in range(len(sample))]
     expected = model(sample)
     for j, tensor in enumerate(expected):
         a = np.concatenate([r[j] for r in outputs])
@@ -48,9 +53,12 @@ def convert(model, sample, path):
 
 @torch.no_grad()
 def export(checkpoint, models, *, recognizer):
-    if recognizer not in READERS:
+    if recognizer not in RECOGNITION_MODELS:
         raise ValueError(f"Unknown recognizer: {recognizer}")
-    model = READERS[recognizer].restore(checkpoint)
+    if recognizer == "spatial_attention":
+        model = SpatialAttention.restore(checkpoint, require_color=True)
+    else:
+        model = RECOGNITION_MODELS[recognizer].restore(checkpoint)
 
     rng = np.random.default_rng(3912)
     spec = INPUTS[recognizer]

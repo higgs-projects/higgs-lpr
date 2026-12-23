@@ -1,12 +1,14 @@
 # Python 识别 Demo
 
-在项目根目录运行，使用 Python 3.12 和 ONNX Runtime。无需 JDK、Android SDK 或 Xcode。
+用 Python 3.12 和 ONNX Runtime 在仓库根目录试跑识别或测速，无需 JDK、Android SDK 或 Xcode。要测准确率，用[分来源单模型评测](../training/data/README.md#分来源评测)或[应用端到端回放](../experiments/inference/README.md)。
 
 ## 单张、批量与裁图
 
 ```bash
 uv run --locked --no-group train -m tests.demo
 uv run --locked --no-group train -m tests.demo /path/to/car.jpg --recognizer cnn_ctc
+uv run --locked --no-group train -m tests.demo --recognizer clearlpr
+uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc_ref
 uv run --locked --no-group train -m tests.demo /path/to/photos
 uv run --locked --no-group train -m tests.demo /path/to/plate.jpg --crop
 uv run --locked --no-group train -m tests.latency --repeats 50
@@ -14,7 +16,7 @@ uv run --locked --no-group train -m tests.latency --repeats 50
 
 已有项目环境时可直接运行 `python -m tests.demo`。传目录会按文件名顺序读取当前层的图片，整批复用同一组模型。终端会显示车牌号码，请使用已获授权的照片。
 
-默认读取[公共配置](../models/selection.json)。Demo 和测速都支持 `--recognizer spatial_attention` 或 `--recognizer cnn_ctc` 单次切换。整车照片先定位再读号，`--crop` 直接识别单牌裁图，`--retry` 在整车首轮未检出时换尺寸重试。
+默认读取[公共配置](../models/selection.json)。Demo 和测速都支持 `--recognizer spatial_attention`、`--recognizer cnn_ctc`、`--recognizer cnn_ctc_ref` 或 `--recognizer clearlpr` 单次切换。原版 CNN + CTC 对检测为双层的车牌拆行并横向拼接。原版 ClearLPR 只读号码，结果显示「未提供底色」。整车照片先定位再读号，`--crop` 直接识别单牌裁图，`--retry` 在整车首轮未检出时换尺寸重试。
 
 ## 实拍样本
 
@@ -24,7 +26,7 @@ uv run --locked --no-group train -m tests.latency --repeats 50
 - **SHA-256**　`2113cb567dc169cae50eba6632e060616c9b09eaa8cf7133cef48fda6473b111`
 - **预期结果**　`皖AD45889`，绿牌，单层。此图用于演示，单张分数不能代表数据集准确率。
 
-省略图片路径时，整车 Demo、教师 Demo 和测速都读取这张照片。默认由检测器预测四角。仅在省略图片且显式指定 `--crop` 时，使用原图标注四角模拟裁好的输入。封面蓝牌是另一个[合成示例](../docs/demo.png)，可用 `uv run --locked --no-group train -m tests.demo docs/demo.png` 识别。
+省略图片路径时，整车 Demo 和测速都读取这张照片。默认由检测器预测四角。仅在省略图片且显式指定 `--crop` 时，使用原图标注四角模拟裁好的输入。封面蓝牌是另一个[合成示例](../docs/demo.png)，可用 `uv run --locked --no-group train -m tests.demo docs/demo.png` 识别。
 
 ## 试用端侧实验模型
 
@@ -43,12 +45,3 @@ uv run --locked --no-group train -m tests.demo /path/to/car.jpg \
   --models training/output/trans01/models --detector-models models \
   --ptn training/output/ptn01/models/ptn.onnx
 ```
-
-## 试用千万参数教师
-
-```bash
-uv run -m tests.dual_scale_transformer /path/to/car.jpg --folder training/output/dual_scale01/recognition
-uv run -m tests.dual_scale_transformer /path/to/plate.jpg --crop --folder training/output/dual_scale01/recognition
-```
-
-[教师模型](../training/recognition/dual_scale_transformer/README.md)需要 PyTorch。联合训练权重显示号码和底色，纯读号权重只显示号码。`--layout` 使用训练组字符格式统计，`--joint` 另需本地实验权重 `training/output/fusion/models/recog_fusion.onnx`，仅融合号码分数。

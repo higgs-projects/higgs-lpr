@@ -73,6 +73,6 @@ uv run --locked -m tests.demo /path/to/car.jpg --models "$models" \
 
 [TransLPRNet](../recognition/translprnet/README.md) 的 `trans01` 可替换为其他已导出的识别器。`training/output/ptn01/geometry/` 下的 `view.pt` 是分类器，`ptn.pt` 是校正网络，`fit.json` 保存数据摘要、每轮指标和权重摘要。`models/ptn.onnx` 只导出角点回归器，输出 `corners [1,4,2]`。推理时[将粗框坐标还原到原图](crop.py)，再从原图一次性采样识别所需分辨率。
 
-三组结果分别写入 `<来源>.json`、`<来源>.box.json`、`<来源>.ptn.json`。在有四角的来源上，前者用标注四角，后两者从同一标注外接矩形开始。比较后两者才能隔离 PTN 的贡献。只有独立裁图的 CBLPRD 跳过几何校正，记录为 `original_crop`。Demo 用检测四角的外接矩形，真实漏检必须在整车评测中另计。
+三组结果分别写入 `<来源>.annotated.json`、`<来源>.box.annotated.json`、`<来源>.ptn.annotated.json`。在有四角的来源上，前者用标注四角，后两者从同一标注外接矩形开始。比较后两者才能隔离 PTN 的贡献。只有独立裁图的 CBLPRD 跳过几何校正，记录为 `original_crop`。Demo 用检测四角的外接矩形，真实漏检必须在整车评测中另计。
 
 [检测器](../detector/README.md) · [识别模型](../recognition/README.md) · [评测入口](../benchmark.py)

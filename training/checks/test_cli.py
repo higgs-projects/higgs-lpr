@@ -66,6 +66,8 @@ class CommandTests(unittest.TestCase):
             ["--detector-size", "100"],
             ["--recognition-batch", "0"],
             ["--target", "recognition", "--parallel"],
+            ["--recognizer", "translprnet", "--svtr-guidance"],
+            ["--recognizer", "svtr", "--target", "recognition", "--color-only", "--svtr-guidance"],
             ["--run", "../outside"],
         ):
             with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

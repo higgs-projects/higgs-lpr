@@ -10,8 +10,8 @@ import numpy as np
 import yaml
 from PIL import Image
 
-from training import PRETRAINED
-from training.data.manifest import load, rows
+from training import PRETRAINED, file_sha256
+from training.data.manifest import load, records
 
 
 def pose_label(plate, width, height):
@@ -36,12 +36,24 @@ def stage_image(source, target):
     return image.shape[1], image.shape[0]
 
 
-def dataset(root, folder):
+def dataset(root, folder, *, holdout=None):
     for split in ("train", "val"):
         images, labels = folder / "images" / split, folder / "labels" / split
         images.mkdir(parents=True)
         labels.mkdir(parents=True)
-        for i, (source, plates) in enumerate(rows(root, split)):
+        for i, (source, row) in enumerate(records(root, split)):
+            if row.get("kind", "scene") != "scene":
+                continue
+            plates = row["plates"]
+            if (
+                holdout
+                and split == "train"
+                and (
+                    (row.get("sha256") or file_sha256(source)) in holdout[1]
+                    or any(p.get("number") in holdout[0] for p in plates)
+                )
+            ):
+                continue
             w, h = stage_image(source, images / str(i))
             lines = [pose_label(p, w, h) for p in plates]
             (labels / f"{i}.txt").write_text("\n".join(lines))
@@ -66,7 +78,7 @@ def train(args, folder):
 
     model = YOLO(str(PRETRAINED / "detector.pt"), task="pose")
     with TemporaryDirectory(prefix="data-", dir=folder) as temp:
-        spec = dataset(args.data, Path(temp))
+        spec = dataset(args.data, Path(temp), holdout=getattr(args, "_test_holdout", None))
         model.train(
             data=str(spec),
             project=str(folder),

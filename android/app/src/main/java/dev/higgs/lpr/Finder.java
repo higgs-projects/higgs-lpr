@@ -2,6 +2,9 @@ package dev.higgs.lpr;
 
 import android.content.Context;
 import android.graphics.*;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import dev.higgs.lpr.engine.Plate;
 import java.util.*;
@@ -10,12 +13,84 @@ final class Finder extends View {
     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float d=getResources().getDisplayMetrics().density;
     private List<Plate> items=Collections.emptyList();
-    private int photoW,photoH,selected;
+    private final PhotoViewport viewport=new PhotoViewport();
+    private final RectF bounds=new RectF();
+    private final Paint bitmapPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final GestureDetector gestures;
+    private final ScaleGestureDetector pinch;
+    private Bitmap photo;
+    private int selected;
     private boolean guide;
-    Finder(Context context){super(context);}
-    void live(boolean enabled) {guide=enabled;items=Collections.emptyList();invalidate();}
-    void result(int w,int h,List<Plate> plates,int index) {
-        guide=false;photoW=w;photoH=h;items=plates;selected=index;invalidate();
+    Finder(Context context) {
+        super(context);
+        pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            private float x,y,initialZoom;
+            @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
+                initialZoom=viewport.zoom();
+                x=detector.getFocusX();y=detector.getFocusY();
+                return true;
+            }
+            @Override public boolean onScale(ScaleGestureDetector detector) {
+                float nextX=detector.getFocusX(),nextY=detector.getFocusY();
+                viewport.pinch(detector.getScaleFactor(),x,y,nextX,nextY);
+                x=nextX;y=nextY;
+                invalidate();
+                return true;
+            }
+            @Override public void onScaleEnd(ScaleGestureDetector detector) {
+                viewport.finishPinch(initialZoom);
+                invalidate();
+            }
+        });
+        pinch.setQuickScaleEnabled(false);
+        gestures=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent event) {return true;}
+            @Override public boolean onScroll(MotionEvent start,MotionEvent event,float dx,float dy) {
+                if(event.getPointerCount()==1 && !pinch.isInProgress()) {
+                    viewport.pan(-dx,-dy);
+                    invalidate();
+                }
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent event) {
+                viewport.toggle(event.getX(),event.getY());
+                invalidate();
+                return true;
+            }
+        });
+        gestures.setIsLongpressEnabled(false);
+    }
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if(photo==null)return false; // Let CameraX handle tap-to-focus in live mode.
+        pinch.onTouchEvent(event);
+        gestures.onTouchEvent(event);
+        return true;
+    }
+    @Override public boolean performClick() {
+        if(photo==null)return super.performClick();
+        super.performClick();
+        viewport.toggle(getWidth()/2f,getHeight()/2f);
+        invalidate();
+        return true;
+    }
+    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
+        viewport.resize(w,h);
+    }
+    void live(boolean enabled) {
+        guide=enabled;photo=null;items=Collections.emptyList();
+        setClickable(false);setContentDescription(null);
+        invalidate();
+    }
+    void result(Bitmap bitmap,List<Plate> plates,int index) {
+        if(photo!=bitmap) {
+            photo=bitmap;
+            viewport.setPhoto(photo.getWidth(),photo.getHeight());
+            setClickable(true);setContentDescription("识别照片，放大或还原");
+        } else if(items==plates && selected!=index && !plates.isEmpty()) {
+            float[] q=plates.get(index).corners;
+            viewport.reveal((q[0]+q[2]+q[4]+q[6])/4,(q[1]+q[3]+q[5]+q[7])/4);
+        }
+        guide=false;items=plates;selected=index;invalidate();
     }
     @Override protected void onDraw(Canvas c) {
         int w=getWidth(),h=getHeight();
@@ -39,15 +114,18 @@ final class Finder extends View {
                 c.drawPath(corner,pen);c.restore();
             }
         }
-        if(items.isEmpty()) return;
-        float s=Math.min(w/(float)photoW,h/(float)photoH), dx=(w-photoW*s)/2,dy=(h-photoH*s)/2;
+        if(photo==null)return;
+        bounds.set(viewport.x(0),viewport.y(0),viewport.x(photo.getWidth()),viewport.y(photo.getHeight()));
+        c.drawBitmap(photo,null,bounds,bitmapPaint);
         for(int i=0;i<items.size();i++) {
             float[] q=items.get(i).corners;
             Path outline=new Path();
-            float x=dx+s*q[0],y=dy+s*q[1];
+            float x=viewport.x(q[0]),y=viewport.y(q[1]);
             outline.moveTo(x,y);
-            for(int k=2;k<8;k+=2)outline.lineTo(dx+s*q[k],dy+s*q[k+1]);
+            for(int k=2;k<8;k+=2)outline.lineTo(viewport.x(q[k]),viewport.y(q[k+1]));
             outline.close();
+            outline.computeBounds(bounds,true);
+            if(!bounds.intersects(0,0,w,h))continue;
             int color=i==selected ? MainActivity.MINT : 0xFFE2E9F2;
             pen.setStyle(Paint.Style.STROKE);pen.setStrokeJoin(Paint.Join.ROUND);
             pen.setColor(0xA0001010);pen.setStrokeWidth(4*d);c.drawPath(outline,pen);
