@@ -1,23 +1,28 @@
 package dev.higgs.lpr.engine;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 /** Call once for each processed image, on one thread. No wall-clock time dependency. */
 public final class Stability {
-    private final Set<String> confirmed = new HashSet<>();
+    private final Map<String,Long> confirmed = new HashMap<>();
     private String previous = "";
     private int hits,consecutive;
+    private boolean onlyVerified;
     private long last,nextCenter,nextDetail,lastGlare=-900;
     private float x, y;
-    public void clear() { confirmed.clear(); resetCandidate(); nextCenter=nextDetail=0; lastGlare=-900; }
+    public void clear() { confirmed.clear(); onlyVerified=false; resetCandidate(); nextCenter=nextDetail=0; lastGlare=-900; }
     public void resetCandidate() { previous = ""; hits = consecutive = 0; last = 0; }
-    public void confirm(String number) {
-        confirmed.add(number);
+    public void confirm(String number) { confirm(number,0); }
+    void confirm(String number,long keepUntil) {
+        confirmed.put(number,keepUntil);
         resetCandidate();
     }
     public int hits() { return hits; }
+    int confirmedCount() { return confirmed.size(); }
+    public boolean onlyVerified() { return onlyVerified; }
+    boolean newReading(Plate p) { return !confirmed.containsKey(p.number) && p.plausible(); }
     private boolean tracking(long ms) {
         return hits>0 && ms>last && ms-last<=1300;
     }
@@ -39,7 +44,7 @@ public final class Stability {
         return true;
     }
     boolean canTrack(Plate p,int width,int height) {
-        return !confirmed.contains(p.number) && Math.abs(p.centerX()/width-.5f)<.39f &&
+        return !confirmed.containsKey(p.number) && Math.abs(p.centerX()/width-.5f)<.39f &&
                 Math.abs(p.centerY()/height-.5f)<.18f && p.stableCandidate() && (p.rules.policeLive || p.common());
     }
     public int update(List<Plate> plates, int width, int height, long millis) {
@@ -48,12 +53,15 @@ public final class Stability {
     int update(List<Plate> plates,int width,int height,long millis,boolean searchedAllScales) {
         if(hits>0 && millis<=last)return -1;
         // A skipped detail pass cannot tell us whether a distant plate has left.
-        if(searchedAllScales)confirmed.removeIf(number -> plates.stream().noneMatch(p -> p.number.equals(number)));
+        if(searchedAllScales)confirmed.entrySet().removeIf(entry -> millis>=entry.getValue()
+                && plates.stream().noneMatch(p -> p.number.equals(entry.getKey())));
         int best = -1;
         double distance = 1;
         boolean active=tracking(millis);
+        onlyVerified=!plates.isEmpty();
         for (int i=0; i<plates.size(); i++) {
             Plate p = plates.get(i);
+            if(!confirmed.containsKey(p.number))onlyVerified=false;
             if (!canTrack(p,width,height)) continue;
             float dx = p.centerX()/width - .5f, dy = p.centerY()/height - .5f;
             if(active && previous.equals(p.number) && Math.hypot(p.centerX()/width-x,p.centerY()/height-y)<=.13) {

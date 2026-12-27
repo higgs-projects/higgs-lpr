@@ -272,6 +272,27 @@ func normalizedNumber(_ text: String) -> String {
 
 struct ScanDetail: View {
     let entry: PlateRecord
+    @ObservedObject var history: ScanHistory
+    let samples: SampleCollection
+    let model: Recognizer
+    var recentOnly = false
+    @State private var selectedID: UUID?
+
+    var body: some View {
+        let entries = recentOnly ? history.recent : history.entries
+        let index = entries.firstIndex { $0.id == (selectedID ?? entry.id) }
+        let current = index.map { entries[$0] } ?? entry
+        ScanDetailPage(entry: current, history: history, samples: samples, model: model,
+                       position: index.map { "\($0 + 1)/\(entries.count)" } ?? "") { direction, value in
+            guard let index, entries.indices.contains(index + direction) else { return }
+            if let value { history.edit(current.id, to: value) }
+            selectedID = entries[index + direction].id
+        }.id(current.id)
+    }
+}
+
+private struct ScanDetailPage: View {
+    let entry: PlateRecord
     let history: ScanHistory
     @ObservedObject var samples: SampleCollection
     let model: Recognizer
@@ -280,7 +301,13 @@ struct ScanDetail: View {
     @State private var scene: Scan?
     @State private var loaded = false
 
-    init(entry: PlateRecord, history: ScanHistory, samples: SampleCollection, model: Recognizer) {
+    let position: String
+    let move: (Int, String?) -> Void
+
+    init(entry: PlateRecord, history: ScanHistory, samples: SampleCollection, model: Recognizer,
+         position: String, move: @escaping (Int, String?) -> Void) {
+        self.position = position
+        self.move = move
         self.samples = samples
         self.model = model
         self.entry = entry
@@ -291,11 +318,15 @@ struct ScanDetail: View {
     var body: some View {
         let value = normalizedNumber(number)
         let valid = value.range(of: #"^[A-Z0-9一-龥]{5,10}$"#, options: .regularExpression) != nil
+        let page: (Int) -> Void = { direction in
+            guard number == entry.number || valid else { return }
+            move(direction, number == entry.number ? nil : value)
+        }
         VStack(spacing: 14) {
             HStack {
                 Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
                 Spacer()
-                Text("核对车牌").font(.headline)
+                Text("核对车牌  \(position)").font(.headline)
                 Spacer()
                 Button("完成") { history.edit(entry.id, to: value); dismiss() }.disabled(!valid)
             }
@@ -304,13 +335,22 @@ struct ScanDetail: View {
             ZStack {
                 Color(red: 0.1, green: 0.16, blue: 0.20)
                 if let scene {
-                    PhotoPreview(scan: scene, selected: 0)
+                    PhotoPreview(scan: scene, selected: 0, onPage: page)
                 } else if !loaded {
                     ProgressView()
                 } else if let image = entry.thumbnail {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                 } else {
                     Text("图片不可用")
+                }
+            }.overlay {
+                if scene == nil {
+                    Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 48).onEnded { drag in
+                        let delta = drag.translation
+                        if abs(delta.width) >= 48 && abs(delta.width) > 1.5 * abs(delta.height) {
+                            page(delta.width < 0 ? 1 : -1)
+                        }
+                    })
                 }
             }.clipShape(.rect(cornerRadius: 20))
             if let image = entry.thumbnail, scene != nil {

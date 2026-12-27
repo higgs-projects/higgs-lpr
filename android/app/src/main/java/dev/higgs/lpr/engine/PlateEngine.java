@@ -78,6 +78,29 @@ public final class PlateEngine implements AutoCloseable {
     }
     public record LiveScan(Plate plate,boolean mismatch,Plate preview) {}
 
+    /** Moving frames only stop the zoom. They never vote for a number. */
+    public boolean hasNewPlate(int[] argb,int w,int h,Stability stable) throws OrtException {
+        Pixels frame=new Pixels(argb,w,h);
+        List<Box> boxes=detect(frame,384,4);
+        distinctBoxes(boxes,rules.minDetection);
+        if(boxes.size()>stable.confirmedCount())return true;
+        // Ambiguous count: compare at most two crops without retries.
+        for(int i=0;i<Math.min(2,boxes.size());i++)
+            if(stable.newReading(read(frame,boxes.get(i),ocr,0,1)))return true;
+        return false;
+    }
+
+    static void distinctBoxes(List<Box> boxes,float threshold){
+        int kept=0;
+        for(Box box:boxes){
+            if(box.score<threshold)continue;
+            int i=0;
+            while(i<kept&&!Plate.sameLocation(boxes.get(i).points,box.points))i++;
+            if(i==kept)boxes.set(kept++,box);
+        }
+        while(boxes.size()>kept)boxes.remove(boxes.size()-1);
+    }
+
     public LiveScan scanLive(int[] argb,int w,int h,Stability stable,long time) throws OrtException {
         return scanLive(argb,w,h,stable,time,false);
     }
@@ -117,7 +140,8 @@ public final class PlateEngine implements AutoCloseable {
         for(Plate p:full) {
             if(p.stableCandidate() && p.number.equals(target.number) &&
                     Math.hypot((p.centerX()-target.centerX())/w,(p.centerY()-target.centerY())/h)<.1) {
-                stable.confirm(p.number);
+                // A verified plate can disappear temporarily as it shrinks on the way to 1×.
+                stable.confirm(p.number,time+8000);
                 return new LiveScan(p,false,null);
             }
         }
@@ -432,6 +456,6 @@ public final class PlateEngine implements AutoCloseable {
             sum+=score;
         }
         return new Plate(text.toString(),colors==null ? "" : COLORS[maxIndex(colors)],box.points,box.score,
-                sum/Math.max(1,text.length()),weakest,box.twoRows,Plate.Fallback.NONE,rules);
+                sum/Math.max(1,text.length()),weakest,box.twoRows,Plate.Fallback.NONE,rules,ctc && ORIGINAL_LABELS.equals(labels));
     }
 }

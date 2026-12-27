@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 // Input is upright, packed 0xAARRGGBB. Match Java Pixels, Plate and Stability.
@@ -399,27 +400,42 @@ inline Result decode(const float *chars, const float *tones, Box box, int steps=
         r.weakest=std::min(r.weakest,probability);
     }
     if (!r.number.empty()) r.mean/=r.number.size();
-    // Normalize only after CTC collapse. Preserve numeric double rows and non-regional plates.
-    if (rules.correctZero && (r.number.size()==7 || r.number.size()==8) && r.number[1]==U'0' && province(r.number[0])) {
+    // The reference CTC alphabet lacks O. Normalize after collapsing repeated emissions.
+    if (rules.correctZero && r.number.size()>=2 && r.number[1]==U'0' &&
+        (labels==referenceAlphabet || ((r.number.size()==7 || r.number.size()==8) && province(r.number[0])))) {
         r.number[1]=U'O';
-        r.correctedZero=r.common() || r.regionalSuffix();
+        r.correctedZero=labels==referenceAlphabet || r.common() || r.regionalSuffix();
         if (!r.correctedZero) r.number[1]=U'0';
     }
     return r;
 }
 
+// A second detector proposal for the same location isn't a second vehicle.
+inline void distinctBoxes(std::vector<Box> &boxes, float threshold) {
+    size_t kept=0;
+    for (const auto &box:boxes) {
+        if (box.score<threshold) continue;
+        size_t i=0;
+        while (i<kept && !boxes[i].sameLocation(box)) ++i;
+        if (i==kept) boxes[kept++]=box;
+    }
+    boxes.resize(kept);
+}
+
 struct Stability {
     std::u32string previous;
     // Skip a verified plate while it remains in view so a second plate can be tracked.
-    std::vector<std::u32string> confirmed;
+    std::unordered_map<std::u32string,int64_t> confirmed;
     int hits=0,consecutive=0;
+    bool onlyVerified=false;
     int64_t last=0,nextCenter=0,nextDetail=0,lastGlare=-900;
     float x=0, y=0;
     void resetCandidate() { previous.clear(); hits=consecutive=0; last=0; }
-    void confirm(const std::u32string &number) {
-        confirmed.push_back(number);
+    void confirm(const std::u32string &number, int64_t keepUntil=0) {
+        confirmed[number]=keepUntil;
         resetCandidate();
     }
+    bool newReading(const Result &p) const { return !confirmed.count(p.number) && p.plausible(); }
     bool tracking(int64_t ms) const { return hits>0 && ms>last && ms-last<=1300; }
     bool tryGlare(int64_t ms) {
         // A center-strip candidate must stay on the center path until confirmation.
@@ -439,21 +455,27 @@ struct Stability {
         return true;
     }
     bool canTrack(const Result &p, int w, int h) const {
-        return std::find(confirmed.begin(),confirmed.end(),p.number)==confirmed.end() &&
+        return !confirmed.count(p.number) &&
                std::abs(p.box.center(0)/w-.5f)<.39f && std::abs(p.box.center(1)/h-.5f)<.18f && p.stable() && (p.rules.policeLive || p.common());
     }
     int update(const std::vector<Result> &items, int w, int h, int64_t ms,
                bool searchedAllScales=true, bool mobile=true) {
         if (hits>0 && ms<=last) return -1;
         // A skipped detail pass cannot tell us whether a distant plate has left.
-        if (searchedAllScales) confirmed.erase(std::remove_if(confirmed.begin(),confirmed.end(),[&](const auto &number) {
-            return std::none_of(items.begin(),items.end(),[&](const Result &p){ return p.number==number; });
-        }),confirmed.end());
+        if (searchedAllScales) {
+            for (auto it=confirmed.begin(); it!=confirmed.end();) {
+                if (ms>=it->second && std::none_of(items.begin(),items.end(),
+                    [&](const Result &p){ return p.number==it->first; })) it=confirmed.erase(it);
+                else ++it;
+            }
+        }
         int best=-1;
         double distance=1;
         bool active=tracking(ms);
+        onlyVerified=!items.empty();
         for (size_t i=0; i<items.size(); ++i) {
             auto &p=items[i];
+            if (!confirmed.count(p.number)) onlyVerified=false;
             if (!canTrack(p,w,h)) continue;
             float dx=p.box.center(0)/w-.5f, dy=p.box.center(1)/h-.5f;
             if (mobile && active && previous==p.number &&

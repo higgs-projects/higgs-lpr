@@ -119,6 +119,132 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var manual = false
     private var nextFrame: Int64 = 0
     private var configured = false
+#if os(iOS)
+    private var device: AVCaptureDevice?
+    private var zoom = CameraZoom()
+    private var multiplier: CGFloat = 1
+    private var nativeFactors: [String: CGFloat] = [:]
+    private var nextLensCheck: Int64 = 0
+    private var settleUntil: Int64 = 0
+    private var onZoom: ((CameraZoom) -> Void)?
+
+    func observeZoom(_ handler: @escaping (CameraZoom) -> Void) {
+        queue.async {
+            guard self.session.isRunning else { return }
+            self.onZoom = handler
+            self.publishZoom()
+        }
+    }
+
+    private func publishZoom() {
+        guard let onZoom else { return }
+        let value = zoom
+        DispatchQueue.main.async { onZoom(value) }
+    }
+
+    private func configureZoom() {
+        guard let device else { return }
+        multiplier = 1
+        if #available(iOS 18, *) {
+            multiplier = device.displayVideoZoomFactorMultiplier
+        } else if let wide = device.constituentDevices.firstIndex(where: { $0.deviceType == .builtInWideAngleCamera }),
+                  wide > 0, wide <= device.virtualDeviceSwitchOverVideoZoomFactors.count {
+            // On a virtual camera the raw 1× lens can be the ultra-wide.
+            multiplier = 1 / CGFloat(truncating: device.virtualDeviceSwitchOverVideoZoomFactors[wide - 1])
+        }
+        // AVFoundation lists virtual constituents in the same order as the switch-over factors.
+        let lenses = device.isVirtualDevice ? device.constituentDevices : [device]
+        let factors = [CGFloat(1)] + device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        nativeFactors.removeAll()
+        var stops: [CGFloat] = []
+        for (lens, factor) in zip(lenses, factors) {
+            nativeFactors[lens.uniqueID] = factor
+            if lens.deviceType == .builtInTelephotoCamera { stops.append(factor * multiplier) }
+        }
+        zoom = CameraZoom(minimum: device.minAvailableVideoZoomFactor * multiplier,
+                          maximum: device.maxAvailableVideoZoomFactor * multiplier,
+                          initial: device.videoZoomFactor * multiplier, opticalStops: stops)
+        applyZoom(1, search: true)
+        zoom.pause()
+        nextLensCheck = 0
+    }
+
+    private func refreshLens(_ ms: Int64) {
+        guard ms >= nextLensCheck, let device else { return }
+        nextLensCheck = ms + (zoom.moving ? 100 : 250)
+        let active = device.isVirtualDevice ? device.activePrimaryConstituent : device
+        let name: String?
+        switch active?.deviceType {
+        case .builtInWideAngleCamera: name = "主摄"
+        case .builtInUltraWideCamera: name = "超广角"
+        case .builtInTelephotoCamera: name = "长焦"
+        default: name = nil
+        }
+        let previous = zoom.lensStatus
+        zoom.updateLens(name, native: active.flatMap { nativeFactors[$0.uniqueID] }, actual: device.videoZoomFactor)
+        if previous != zoom.lensStatus { publishZoom() }
+    }
+
+    func setZoom(_ value: CGFloat, search: Bool = false, smooth: Bool = true) {
+        queue.async {
+            guard self.session.isRunning, !self.manual else { return }
+            self.applyZoom(value, search: search, smooth: smooth)
+        }
+    }
+
+    private func stopRamp() {
+        guard zoom.moving, let device else { return }
+        applyZoom(device.videoZoomFactor * multiplier, search: zoom.automatic)
+    }
+
+    private func applyZoom(_ value: CGFloat, search: Bool, smooth: Bool = false) {
+        guard let device, value.isFinite else { return }
+        let target = zoom.clamp(value)
+        let now = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+        if zoom.moving || abs(device.videoZoomFactor * multiplier - target) > 0.001 {
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                let raw = min(device.maxAvailableVideoZoomFactor,
+                              max(device.minAvailableVideoZoomFactor, target / multiplier))
+                if smooth && abs(raw - device.videoZoomFactor) > 0.001 {
+                    zoom.beginRamp(to: target, search: search, now: now)
+                    device.ramp(toVideoZoomFactor: raw, withRate: zoom.rate)
+                    settleUntil = 0
+                    nextFrame = now + CameraZoom.probeInterval(ProcessInfo.processInfo.thermalState)
+                    nextLensCheck = 0
+                    scanner.resetCandidate()
+                    publishZoom()
+                    return
+                }
+                // A direct assignment also stops an in-flight ramp on the current view.
+                device.videoZoomFactor = raw
+            } catch {
+                zoom.set(device.videoZoomFactor * multiplier, search: false, now: now)
+                publishZoom()
+                return
+            }
+            scanner.resetCandidate()
+            settleUntil = now + 300
+        }
+        zoom.set(device.videoZoomFactor * multiplier, search: search, now: now)
+        nextLensCheck = 0
+        publishZoom()
+    }
+
+    private func updateRamp(_ ms: Int64, heat: ProcessInfo.ThermalState) {
+        guard zoom.moving, let device else { return }
+        let actual = device.videoZoomFactor * multiplier
+        if zoom.automatic && !zoom.afterRead && CameraZoom.pausesSearch(heat) {
+            stopRamp()
+        } else if !device.isRampingVideoZoom {
+            if !zoom.waitingForRamp(now: ms, actual: actual) { stopRamp() }
+        } else if ms >= nextLensCheck {
+            zoom.progress(actual)
+            publishZoom()
+        }
+    }
+#endif
 
     enum Failure: LocalizedError {
         case camera, image
@@ -137,7 +263,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 #if os(macOS)
         let camera = AVCaptureDevice.default(for: .video)
 #else
-        let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualCamera,
+                                                  .builtInDualWideCamera, .builtInWideAngleCamera]
+        let camera = types.lazy.compactMap { AVCaptureDevice.default($0, for: .video, position: .back) }.first
 #endif
         guard let device = camera,
               let input = try? AVCaptureDeviceInput(device: device),
@@ -171,6 +299,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             throw Failure.camera
         }
         link.videoRotationAngle = 90
+        self.device = device
 #endif
         configured = true
     }
@@ -206,6 +335,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             do {
                 try self.prepare(recognizer)
                 try self.configure()
+#if os(iOS)
+                self.configureZoom()
+#endif
                 self.session.startRunning()
                 if !self.session.isRunning { throw Failure.camera }
             } catch { self.finish(.failure(error)) }
@@ -213,6 +345,11 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     private func clear() {
+#if os(iOS)
+        onZoom = nil
+        stopRamp()
+        settleUntil = 0
+#endif
         callback = nil
         onVerified = nil
         onPreview = nil
@@ -235,9 +372,20 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
     }
 #endif
-    func shoot() { queue.async { self.manual = true } }
+    func shoot() {
+        queue.async {
+#if os(iOS)
+            self.stopRamp()
+#endif
+            self.manual = true
+        }
+    }
     func mode(_ auto: Bool) {
         queue.async {
+#if os(iOS)
+            if !auto { self.stopRamp() }
+            self.zoom.pause()
+#endif
             self.automatic = auto
             self.scanner.configureRules(RuleSettings.values())
         }
@@ -273,11 +421,20 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        guard callback != nil, manual || automatic else { return }
+        guard callback != nil else { return }
         let ms = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+        let heat = ProcessInfo.processInfo.thermalState
+#if os(iOS)
+        updateRamp(ms, heat: heat)
+        guard ms >= settleUntil else { return }
+        refreshLens(ms)
+        if zoom.moving && (!zoom.automatic || CameraZoom.pausesSearch(heat) ||
+                           device?.isRampingVideoZoom != true) { return }
+#endif
+        guard manual || automatic else { return }
         guard manual || ms >= nextFrame, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         nextFrame = ms + 300
-        switch ProcessInfo.processInfo.thermalState {
+        switch heat {
         case .fair: nextFrame = ms + 500
         case .serious, .critical: nextFrame = ms + 900
         default: break
@@ -287,10 +444,28 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             finish(.failure(Failure.image))
             return
         }
+#if os(iOS)
+        if zoom.moving {
+            do {
+                if try scanner.hasNewPlate(cg).boolValue { stopRamp() }
+                nextFrame = max(ms + CameraZoom.probeInterval(heat), Int64(ProcessInfo.processInfo.systemUptime * 1000) + 60)
+            } catch { finish(.failure(error)) }
+            return
+        }
+#endif
         analyze(cg, auto: !manual, ms: ms)
         if callback != nil {
             let done = Int64(ProcessInfo.processInfo.systemUptime * 1000)
             nextFrame = max(nextFrame, done + min(180, (done - ms) / 3))
+#if os(iOS)
+            if automatic && !manual && zoom.automatic {
+                let previous = zoom.searchStatus
+                let next = zoom.next(now: ms, tracking: scanner.hasCandidate,
+                                     onlyVerified: scanner.onlyVerified, heat: heat)
+                if next != zoom.ratio { applyZoom(next, search: true, smooth: true) }
+                else if previous != zoom.searchStatus { publishZoom() }
+            }
+#endif
         }
     }
 
@@ -323,6 +498,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                     // Only the first plate passed both the temporal and full-size checks.
                     // The desktop camera keeps its single-capture completion path.
                     DispatchQueue.main.async { onVerified(result) }
+#if os(iOS)
+                    if automatic && zoom.verified() { applyZoom(1, search: true, smooth: true) }
+#endif
                     return
                 }
             }

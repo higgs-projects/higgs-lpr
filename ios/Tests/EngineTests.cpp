@@ -216,6 +216,15 @@ int main(int argc,char **argv) {
         for (size_t i=0;i<path.size();++i)
             logits.at(i*referenceAlphabet.size()+referenceAlphabet.find(path[i]))=16;
         assert(decode(logits.data(),tones,box,21,referenceAlphabet).number==U"粤A11234");
+        std::fill(logits.begin(),logits.end(),0);
+        path=U"粤粤00#0#0";
+        for (size_t i=0;i<path.size();++i)
+            logits.at(i*referenceAlphabet.size()+referenceAlphabet.find(path[i]))=16;
+        auto normalized=decode(logits.data(),tones,box,21,referenceAlphabet);
+        assert(normalized.number==U"粤O00" && normalized.correctedZero);
+        Rules literal;
+        literal.correctZero=false;
+        assert(decode(logits.data(),tones,box,21,referenceAlphabet,literal).number==U"粤000");
         std::vector<uint32_t> rows(100*100,0);
         std::fill_n(rows.begin(),100*50,0xffffff);
         auto strip=Image{rows.data(),100,100}.rectify(quad,12,2,true,1,CropMode::stackRows);
@@ -223,6 +232,48 @@ int main(int argc,char **argv) {
     }
     Stability stability;
     auto a=read(U"苏A12345"), b=read(U"苏A12346");
+    {
+        Box second=a.box;
+        for (int i=0;i<8;i+=2) second.q[i]+=100;
+        second.score=.36f;
+        std::vector<Box> boxes{second,a.box,a.box};
+        distinctBoxes(boxes,.4f);
+        assert(boxes.size()==1);
+        second.score=.8f;
+        boxes.push_back(second);
+        distinctBoxes(boxes,.4f);
+        assert(boxes.size()==2);
+    }
+    {
+        Stability s;
+        s.confirm(a.number,9000);
+        assert(!s.newReading(a) && !s.newReading(read(U"")));
+        assert(s.newReading(b) && s.hits==0); // A probe never casts a vote.
+        s.update({},100,100,2000);
+        assert(!s.canTrack(a,100,100));
+        assert(s.update({a,b},100,100,2300)==-1);
+        assert(!s.onlyVerified);
+        assert(s.update({a,b},100,100,2600)==-1);
+        assert(s.update({a,b},100,100,2900)==1);
+        s.confirm(b.number,10900);
+        assert(!s.newReading(b));
+        s.update({a,b},100,100,9500);
+        assert(s.onlyVerified);
+        assert(!s.canTrack(a,100,100));
+        s.update({},100,100,9800);
+        assert(!s.onlyVerified);
+        assert(s.newReading(a) && !s.newReading(b));
+    }
+    {
+        Stability s;
+        s.confirm(a.number);
+        s.update({a,b},100,100,100);
+        s.update({a,b},100,100,400);
+        assert(s.hits==2);
+        s.resetCandidate(); // Switching zoom must restart confirmation without forgetting a.
+        assert(s.update({a,b},100,100,700)==-1 && s.hits==1);
+        assert(!s.canTrack(a,100,100));
+    }
     {
         Stability s;
         assert(s.tryGlare(0) && !s.tryGlare(300) && s.tryGlare(900));
@@ -335,6 +386,7 @@ int main(int argc,char **argv) {
     assert(std::isfinite(r.mean) && (numberOnly ? r.color==U'\0' : colors.find(r.color)!=colors.npos));
     std::fill(pixels.begin(),pixels.end(),0xff808080);
     assert(engine.scan(frame,true).empty() && engine.scan(frame,false).empty());
+    assert(!engine.hasNewPlate(frame) && !engine.hasCandidate());
     for (int ms : {300,600,900}) assert(engine.process(frame,true,ms).empty());
     std::cout << "OK: geometry, slots, filters, stability and both ONNX sessions" << std::endl;
 }

@@ -22,6 +22,8 @@ struct RecognitionView: View {
     @State private var recognizer: Recognizer
     @State private var pendingRecognizer: Recognizer?
     @State private var camera = Camera()
+    @State private var zoom = CameraZoom()
+    @State private var pinchBase: CGFloat?
     @State private var auto = true
     @State private var live = false
     @State private var busy = false
@@ -74,9 +76,25 @@ struct RecognitionView: View {
                     PhotoPreview(scan: scan, selected: index)
                 } else if live {
                     CameraPreview(session: camera.session)
+                        .gesture(MagnifyGesture().onChanged { gesture in
+                            guard !busy else { return }
+                            let base = pinchBase ?? zoom.ratio
+                            pinchBase = base
+                            camera.setZoom(base * gesture.magnification, smooth: false)
+                        }.onEnded { _ in pinchBase = nil })
                     RoundedRectangle(cornerRadius: 12).stroke(mint, style: StrokeStyle(lineWidth: 2, dash: [14, 7]))
                         .aspectRatio(3.2, contentMode: .fit).padding(.horizontal, 42)
+                        .allowsHitTesting(false)
                     if auto, let liveProblem { liveProblem }
+                    if auto && zoom.automatic && !busy {
+                        Text(zoom.searchStatus)
+                            .font(.caption.weight(.medium)).monospacedDigit()
+                            .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(.black.opacity(0.66), in: Capsule())
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                            .padding(12).allowsHitTesting(false)
+                    }
                     if historyVisible && !history.recent.isEmpty {
                         ScanRail(entries: history.recent) { selectedEntry = $0 }
                             .disabled(busy)
@@ -92,6 +110,9 @@ struct RecognitionView: View {
             }
             .frame(minHeight: 120, maxHeight: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 22))
+            if live && zoom.limits.upperBound > zoom.limits.lowerBound {
+                zoomControls.disabled(busy)
+            }
             if let scan, scan.plates.indices.contains(index),
                edits.indices.contains(index), edits[index] == scan.plates[index].number, !busy {
                 let plate = scan.plates[index]
@@ -155,7 +176,7 @@ struct RecognitionView: View {
         .padding(18).tint(mint)
         .background(Color(red: 0.05, green: 0.09, blue: 0.12).ignoresSafeArea())
         .fullScreenCover(item: $selectedEntry) { item in
-            ScanDetail(entry: item, history: history, samples: samples, model: recognizer).preferredColorScheme(.dark)
+            ScanDetail(entry: item, history: history, samples: samples, model: recognizer, recentOnly: true).preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showRules) {
             RuleSettings().tint(mint).preferredColorScheme(.dark)
@@ -205,8 +226,38 @@ struct RecognitionView: View {
         .alert("使用说明", isPresented: $help) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("默认四帧内三次读到同一号码后自动复核，成功后继续扫描。远处车牌请对准画面中央，设备发热时会自动降低扫描频率。右下方可滚动查看最近 50 块不同车牌，点缩略图核对、修正或复制。点已扫可收起列表。\n\n拍照或选相册可查看大图，双指或双击缩放，单指拖动。点顶部模型名可切换模型并重读照片，也可进入识别设置。\n\n点顶部时钟查看记录或进入样本采集，默认在本机采集相册选图、拍照和实时复核通过的车牌，可在采集页关闭。本机保留最近 200 条记录和压缩照片，点记录可看大图，左滑删除或全部清空。系统可能从 iCloud 取图，复制会写入本机剪贴板。\n\nYOLO26 · 离线识别 · ONNX Runtime 1.22.0")
+            Text("默认四帧内三次读到同一号码后自动复核，成功后继续扫描。远处车牌请对准画面中央。自动变焦会逐渐放大寻找车牌，复核成功后平滑缩回 1×。途中发现新车牌会停下复核。倍率下方显示当前镜头和变焦方式，弱光下系统可能改用主摄裁切。双指缩放或点倍率可锁定，点「手动变焦」恢复自动。设备发热时会降低扫描频率。右下方可滚动查看最近 50 块不同车牌，点缩略图核对、修正或复制。点已扫可收起列表。\n\n拍照或选相册可查看大图，双指或双击缩放，单指拖动。点顶部模型名可切换模型并重读照片，也可进入识别设置。\n\n点顶部时钟查看记录或进入样本采集，默认在本机采集相册选图、拍照和实时复核通过的车牌，可在采集页关闭。本机保留最近 200 条记录和压缩照片，点记录可看大图，左滑删除或全部清空。系统可能从 iCloud 取图，复制会写入本机剪贴板。\n\nYOLO26 · 离线识别 · ONNX Runtime 1.22.0")
         }
+    }
+
+    private var zoomControls: some View {
+        let available = auto && zoom.canSearch
+        let searching = available && zoom.automatic
+        return HStack(spacing: 3) {
+            Button {
+                camera.setZoom(searching ? zoom.ratio : 1, search: !searching, smooth: !searching)
+            } label: {
+                VStack(spacing: 1) {
+                    Text((available ? (searching ? "自动变焦" : "手动变焦") : "当前倍率")
+                         + String(format: " %.1f×", zoom.ratio)).monospacedDigit()
+                    Text(zoom.lensStatus).foregroundStyle(.white)
+                }
+                .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75).frame(width: 106, height: 44)
+                .foregroundStyle(searching ? mint : .white)
+                .background(panel, in: .rect(cornerRadius: 14))
+            }
+            .disabled(!available)
+            .accessibilityHint(searching ? "锁定当前倍率" : "从一倍开始自动变焦")
+            ForEach(zoom.presets, id: \.self) { value in
+                let label = String(format: value == value.rounded() ? "%.0f" : "%.1f", value)
+                Button { camera.setZoom(value) } label: {
+                    Text("\(label)×").font(.subheadline.bold()).frame(width: 44, height: 44)
+                        .foregroundStyle(abs(zoom.ratio - value) < 0.05 ? mint : .white)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("固定为\(label)倍")
+            }
+        }.buttonStyle(.plain)
     }
 
     private var modelMenu: some View {
@@ -356,6 +407,8 @@ struct RecognitionView: View {
         recordIDs = []
         generation += 1
         camera.stop()
+        zoom = CameraZoom()
+        pinchBase = nil
         samples.resetSession()
         liveProblem = nil
         sampleID = nil
@@ -386,6 +439,11 @@ struct RecognitionView: View {
                 withAnimation(.easeOut(duration: 0.22)) { _ = history.add(result, source: .live, model: recognizer.name, weights: recognizer.weights_sha256) }
                 status = "继续扫描 · 点时钟查看识别历史"
             }) { complete($0, id: id, source: .camera) }
+            camera.observeZoom { value in
+                guard id == generation, live else { return }
+                if zoom.ratio != value.ratio { liveProblem = nil }
+                zoom = value
+            }
         }
     }
 

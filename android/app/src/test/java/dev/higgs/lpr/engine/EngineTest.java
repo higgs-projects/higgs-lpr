@@ -44,6 +44,17 @@ public class EngineTest {
         assertEquals("蓝牌",p.color);
         assertTrue(p.stableCandidate());
     }
+    @Test public void referenceCtcCorrectsOnlySecondDecodedZero(){
+        String path="粤粤00#0#0";
+        float[][] logits=new float[21][PlateEngine.ORIGINAL_LABELS.length()];
+        for(int i=0;i<path.length();i++)logits[i][PlateEngine.ORIGINAL_LABELS.indexOf(path.charAt(i))]=16;
+        var box=new PlateEngine.Box(corners,.9f,false);
+        Plate p=PlateEngine.decode(logits,new float[5],box,PlateEngine.ORIGINAL_LABELS,true);
+        assertEquals("粤000",p.rawNumber);
+        assertEquals("粤O00",p.number);
+        assertEquals("粤000",PlateEngine.decode(logits,new float[5],box,PlateEngine.ORIGINAL_LABELS,true,
+                new Rules(Map.of("correctZero",0))).number);
+    }
     @Test public void trainedCtcVocabularyAndTimesteps(){
         String s="粤粤###AA111#11#2#33#4#应";
         assertEquals(86,PlateEngine.CTC_LABELS.length());
@@ -245,6 +256,57 @@ public class EngineTest {
         assertFalse(s.canTrack(a,100,100));
         s.update(Collections.emptyList(),100,100,2400,true);
         assertTrue(s.canTrack(a,100,100));
+    }
+    @Test public void zoomRestartsConfirmationButKeepsVerifiedPlates(){
+        Stability s=new Stability();
+        List<Plate> pair=Arrays.asList(make("苏A12345"),make("苏A12346"));
+        assertEquals(0,s.confirmedCount());
+        s.confirm(pair.get(0).number);
+        s.update(pair,100,100,100);
+        s.update(pair,100,100,400);
+        assertEquals(2,s.hits());
+        s.resetCandidate();
+        assertEquals(1,s.confirmedCount());
+        assertEquals(-1,s.update(pair,100,100,700));
+        assertEquals(1,s.hits());
+        assertFalse(s.canTrack(pair.get(0),100,100));
+    }
+    @Test public void returningZoomIgnoresOldCarWithoutBlockingANewNumber(){
+        Stability s=new Stability();
+        Plate a=make("苏A12345"),b=make("苏A12346");
+        s.confirm(a.number,9000);
+        assertFalse(s.newReading(a));
+        assertFalse(s.newReading(make("")));
+        assertTrue(s.newReading(b));
+        assertEquals(0,s.hits()); // A probe never casts a vote.
+        s.update(Collections.emptyList(),100,100,2000,true);
+        assertFalse(s.canTrack(a,100,100));
+        List<Plate> pair=Arrays.asList(a,b);
+        assertEquals(-1,s.update(pair,100,100,2300));
+        assertFalse(s.onlyVerified());
+        assertEquals(-1,s.update(pair,100,100,2600));
+        assertEquals(1,s.update(pair,100,100,2900));
+        s.confirm(b.number,10900);
+        assertFalse(s.newReading(b));
+        s.update(pair,100,100,9500);
+        assertTrue(s.onlyVerified());
+        assertFalse(s.canTrack(a,100,100));
+        s.update(Collections.emptyList(),100,100,9800,true);
+        assertFalse(s.onlyVerified());
+        assertTrue(s.newReading(a));
+        assertFalse(s.newReading(b));
+    }
+    @Test public void zoomProbesCountDistinctBoxesOnly(){
+        PlateEngine.Box original=new PlateEngine.Box(corners,.9f,false);
+        float[] shifted=corners.clone();
+        for(int i=0;i<8;i+=2)shifted[i]+=30;
+        List<PlateEngine.Box> boxes=new ArrayList<>(Arrays.asList(
+                new PlateEngine.Box(shifted,.36f,false),original,original));
+        PlateEngine.distinctBoxes(boxes,.4f);
+        assertEquals(1,boxes.size());
+        boxes.add(new PlateEngine.Box(shifted,.8f,false));
+        PlateEngine.distinctBoxes(boxes,.4f);
+        assertEquals(2,boxes.size());
     }
     @Test public void consecutivePlatesNeedSeparateConfirmation(){
         Stability s=new Stability();

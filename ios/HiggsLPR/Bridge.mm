@@ -11,6 +11,20 @@ static NSString *text(std::u32string_view characters) {
                                   encoding:NSUTF32LittleEndianStringEncoding];
 }
 
+static plate::Image frameFromImage(CGImageRef image, std::vector<uint32_t> &pixels) {
+    int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image);
+    if (w<2 || h<2 || w>4096 || h>4096) throw std::invalid_argument("image dimensions");
+    pixels.resize(w*h);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixels.data(),w,h,8,w*4,space,
+        (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (!ctx) throw std::runtime_error("context");
+    CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
+    CGContextRelease(ctx);
+    return {pixels.data(),w,h};
+}
+
 @implementation PLScanner {
     std::unique_ptr<plate::Engine> _engine;
 }
@@ -33,6 +47,18 @@ static NSString *text(std::u32string_view characters) {
 
 - (void)reset {
     if (_engine) _engine->reset();
+}
+
+- (BOOL)hasCandidate {
+    return _engine && _engine->hasCandidate();
+}
+
+- (BOOL)onlyVerified {
+    return _engine && _engine->onlyVerified();
+}
+
+- (void)resetCandidate {
+    if (_engine) _engine->resetCandidate();
 }
 
 - (BOOL)selectRecognitionModel:(NSString *)file alphabet:(NSString *)alphabet error:(NSError **)error {
@@ -58,25 +84,29 @@ static NSString *text(std::u32string_view characters) {
     }
 }
 
+- (nullable NSNumber *)hasNewPlate:(CGImageRef)image error:(NSError **)error {
+    try {
+        if (!_engine) throw std::runtime_error("No detector");
+        std::vector<uint32_t> pixels;
+        return @(_engine->hasNewPlate(frameFromImage(image,pixels)));
+    } catch (const std::exception &) {
+        if (error) *error = [NSError errorWithDomain:@"dev.higgs.lpr.inference" code:1
+            userInfo:@{NSLocalizedDescriptionKey:@"车牌定位失败，请重新打开相机。"}];
+        return nil;
+    }
+}
+
 - (nullable NSArray<PLReading *> *)scan:(CGImageRef)image
                              automatic:(BOOL)automatic
                           milliseconds:(int64_t)milliseconds
                                  error:(NSError **)error {
     try {
         if (!_engine) throw std::runtime_error("No recognizer selected");
-        int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image);
-        if (w<2 || h<2 || w>4096 || h>4096) throw std::invalid_argument("image dimensions");
-        std::vector<uint32_t> pixels(w*h);
-        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CGContextRef ctx = CGBitmapContextCreate(pixels.data(),w,h,8,w*4,space,
-            (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-        CGColorSpaceRelease(space);
-        if (!ctx) throw std::runtime_error("context");
-        CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
-        CGContextRelease(ctx);
+        std::vector<uint32_t> pixels;
+        auto frame = frameFromImage(image,pixels);
         bool hot = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
         std::vector<plate::Result> preview;
-        auto results = _engine->process({pixels.data(),w,h},automatic,milliseconds,!TARGET_OS_OSX,hot,&preview);
+        auto results = _engine->process(frame,automatic,milliseconds,!TARGET_OS_OSX,hot,&preview);
         bool previewOnly = automatic && results.empty() && !preview.empty();
         if (previewOnly) results.swap(preview);
         NSMutableArray *items = [NSMutableArray array];
@@ -113,7 +143,7 @@ static NSString *text(std::u32string_view characters) {
             }
             NSMutableArray *points = [NSMutableArray array];
             for (int i=0; i<8; i+=2) {
-                CGPoint p = CGPointMake(r.box.q[i]/w, r.box.q[i+1]/h);
+                CGPoint p = CGPointMake(r.box.q[i]/frame.w, r.box.q[i+1]/frame.h);
 #if TARGET_OS_OSX
                 [points addObject:[NSValue valueWithPoint:p]];
 #else

@@ -85,7 +85,7 @@ final class HistoryPanel {
         host.add(card,text,M,22,0);
         card.setOnClickListener(v->{
             if(!host.beginHistory())return;
-            detail(entry,()->{host.endHistory();refresh();});
+            detail(entry,history.recent,()->{host.endHistory();refresh();});
         });
         card.setFocusable(true);
         card.setContentDescription("核对 "+entry.number);
@@ -119,6 +119,10 @@ final class HistoryPanel {
     }
     private Dialog page(LinearLayout body,String title,TextView action){
         Dialog dialog=new Dialog(host,R.style.AppTheme);
+        page(dialog,body,title,action);
+        return dialog;
+    }
+    private void page(Dialog dialog,LinearLayout body,String title,TextView action){
         dialog.setTitle(title);
         body.setBackgroundColor(INK);
         body.setPadding(dp(16),dp(6),dp(16),dp(16));
@@ -130,7 +134,6 @@ final class HistoryPanel {
         host.add(header,action,68,48,0);
         host.add(body,header,M,58,0);
         dialog.setContentView(body);
-        return dialog;
     }
     void show(){
         if(!host.beginHistory())return;
@@ -176,7 +179,7 @@ final class HistoryPanel {
         list.setEmptyView(empty);
         TextView note=host.label("仅本机保留最近 200 条记录和压缩照片",13,MUTED,false);
         host.add(body,note,M,52,0);
-        list.setOnItemClickListener((l,v,i,id)->detail(history.records.get(i),adapter::notifyDataSetChanged));
+        list.setOnItemClickListener((l,v,i,id)->detail(history.records.get(i),history.records,adapter::notifyDataSetChanged));
         dialog.setOnDismissListener(d->{host.endHistory();refresh();});
         dialog.show();
         dialog.getWindow().setLayout(M,M);
@@ -263,10 +266,19 @@ final class HistoryPanel {
         dialog.setOnDismissListener(d->samples.changed=()->{});
         dialog.show();dialog.getWindow().setLayout(M,M);
     }
-    private void detail(Entry entry,Runnable done){
+    private void detail(Entry entry,List<Entry> entries,Runnable done){
+        Dialog dialog=new Dialog(host,R.style.AppTheme);
+        dialog.setOnDismissListener(d->done.run());
+        showEntry(dialog,entry,entries);
+        dialog.getWindow().setLayout(M,M);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+    private void showEntry(Dialog dialog,Entry entry,List<Entry> entries){
         LinearLayout box=column();
         TextView save=host.label("完成",16,MINT,false);
-        Dialog dialog=page(box,"核对车牌",save);
+        int index=entries.indexOf(entry);
+        page(dialog,box,"核对车牌  "+(index+1)+"/"+entries.size(),save);
         host.add(box,host.label(entry.source+" · "+date.format(new Date(entry.time)),13,MUTED,false),M,32,0);
         Finder scene=new Finder(host);
         scene.setBackground(host.fill(PANEL,18));
@@ -297,13 +309,20 @@ final class HistoryPanel {
         TextView collect=host.label("加入采集 · 历史压缩图",16,MINT,true);
         collect.setEnabled(false);
         host.add(box,collect,M,48,0);
-        dialog.setOnDismissListener(d->done.run());
-        dialog.show();
-        dialog.getWindow().setLayout(M,M);
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        scene.onPageSwipe(direction->{
+            int next=index+direction;
+            if(next<0 || next>=entries.size())return;
+            String raw=value.getText().toString();
+            if(!entry.number.equals(raw)){
+                String edit=dev.higgs.lpr.engine.Plate.clean(raw);
+                if(!edit.matches("[A-Z0-9一-龥]{5,10}")){value.setError("请输入 5 至 10 位汉字、字母或数字");return;}
+                history.edit(entry,edit);
+            }
+            showEntry(dialog,entries.get(next),entries);
+        });
+        if(!dialog.isShowing())dialog.show();
         history.load(entry,image->{
-            if(!dialog.isShowing())return;
+            if(!dialog.isShowing() || box.getParent()==null)return;
             if(image!=null){
                 List<dev.higgs.lpr.engine.Plate> plates=entry.outline(image);
                 scene.result(image,plates,0);

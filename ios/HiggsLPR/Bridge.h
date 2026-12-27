@@ -30,5 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
                           milliseconds:(int64_t)milliseconds
                                  error:(NSError **)error;
 - (void)reset;
+@property(nonatomic, readonly) BOOL hasCandidate;
+@property(nonatomic, readonly) BOOL onlyVerified;
+- (nullable NSNumber *)hasNewPlate:(CGImageRef)image error:(NSError **)error NS_SWIFT_NAME(hasNewPlate(_:));
+- (void)resetCandidate;
 @end
 NS_ASSUME_NONNULL_END

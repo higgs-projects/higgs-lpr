@@ -11,6 +11,7 @@
 		000000000000000000000004 /* HiggsLPR/Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* HiggsLPR/Camera.swift */; };
 		A00000000000000000000004 /* HiggsLPR/RuleSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000003 /* HiggsLPR/RuleSettings.swift */; };
 		000000000000000000000027 /* HiggsLPR/PhotoPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000026 /* HiggsLPR/PhotoPreview.swift */; };
+		A00000000000000000000052 /* HiggsLPR/CameraZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000051 /* HiggsLPR/CameraZoom.swift */; };
 		000000000000000000000029 /* HiggsLPR/ScanHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000028 /* HiggsLPR/ScanHistory.swift */; };
 		000000000000000000000701 /* HiggsLPR/Collection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000601 /* HiggsLPR/Collection.swift */; };
 		000000000000000000000702 /* HiggsLPR/SampleExports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000602 /* HiggsLPR/SampleExports.swift */; };
@@ -27,6 +28,7 @@
 		000000000000000000000003 /* HiggsLPR/Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/Camera.swift; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000003 /* HiggsLPR/RuleSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/RuleSettings.swift; sourceTree = SOURCE_ROOT; };
 		000000000000000000000026 /* HiggsLPR/PhotoPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/PhotoPreview.swift; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000051 /* HiggsLPR/CameraZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/CameraZoom.swift; sourceTree = SOURCE_ROOT; };
 		000000000000000000000028 /* HiggsLPR/ScanHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/ScanHistory.swift; sourceTree = SOURCE_ROOT; };
 		000000000000000000000601 /* HiggsLPR/Collection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/Collection.swift; sourceTree = SOURCE_ROOT; };
 		000000000000000000000602 /* HiggsLPR/SampleExports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiggsLPR/SampleExports.swift; sourceTree = SOURCE_ROOT; };
@@ -70,6 +72,7 @@
 				000000000000000000000003 /* HiggsLPR/Camera.swift */,
 				A00000000000000000000003 /* HiggsLPR/RuleSettings.swift */,
 				000000000000000000000026 /* HiggsLPR/PhotoPreview.swift */,
+				A00000000000000000000051 /* HiggsLPR/CameraZoom.swift */,
 				000000000000000000000028 /* HiggsLPR/ScanHistory.swift */,
 				000000000000000000000601 /* HiggsLPR/Collection.swift */,
 				000000000000000000000602 /* HiggsLPR/SampleExports.swift */,
@@ -191,6 +194,7 @@
 				000000000000000000000004 /* HiggsLPR/Camera.swift in Sources */,
 				A00000000000000000000004 /* HiggsLPR/RuleSettings.swift in Sources */,
 				000000000000000000000027 /* HiggsLPR/PhotoPreview.swift in Sources */,
+				A00000000000000000000052 /* HiggsLPR/CameraZoom.swift in Sources */,
 				000000000000000000000029 /* HiggsLPR/ScanHistory.swift in Sources */,
 				000000000000000000000701 /* HiggsLPR/Collection.swift in Sources */,
 				000000000000000000000702 /* HiggsLPR/SampleExports.swift in Sources */,

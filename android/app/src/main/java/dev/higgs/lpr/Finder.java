@@ -18,6 +18,10 @@ final class Finder extends View {
     private final Paint bitmapPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final GestureDetector gestures;
     private final ScaleGestureDetector pinch;
+    private java.util.function.IntConsumer pageSwipe;
+    private boolean canPage;
+    private float downX,downY;
+    void onPageSwipe(java.util.function.IntConsumer action){pageSwipe=action;}
     private Bitmap photo;
     private int selected;
     private boolean guide;
@@ -61,9 +65,18 @@ final class Finder extends View {
         gestures.setIsLongpressEnabled(false);
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if(photo==null)return false; // Let CameraX handle tap-to-focus in live mode.
+        if(photo==null && pageSwipe==null)return false; // Let CameraX handle tap-to-focus in live mode.
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            downX=event.getX();downY=event.getY();
+            canPage=pageSwipe!=null && viewport.zoom()==1;
+        } else if(event.getPointerCount()>1 || action==MotionEvent.ACTION_CANCEL)canPage=false;
         pinch.onTouchEvent(event);
-        gestures.onTouchEvent(event);
+        if(photo!=null)gestures.onTouchEvent(event);
+        if(action==MotionEvent.ACTION_UP && canPage && viewport.zoom()==1){
+            float dx=event.getX()-downX,dy=event.getY()-downY;
+            if(Math.abs(dx)>=48*d && Math.abs(dx)>1.5f*Math.abs(dy))pageSwipe.accept(dx<0?1:-1);
+        }
         return true;
     }
     @Override public boolean performClick() {

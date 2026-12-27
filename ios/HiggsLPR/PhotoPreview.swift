@@ -5,9 +5,16 @@ struct PhotoPreview: UIViewRepresentable {
     let scan: Scan
     let selected: Int
 
-    func makeUIView(context: Context) -> PhotoScrollView { PhotoScrollView() }
+    var onPage: ((Int) -> Void)? = nil
+
+    func makeUIView(context: Context) -> PhotoScrollView {
+        let view = PhotoScrollView()
+        if onPage != nil { view.enablePaging() }
+        return view
+    }
 
     func updateUIView(_ view: PhotoScrollView, context: Context) {
+        view.onPage = onPage
         view.show(scan, selected: selected)
     }
 }
@@ -35,6 +42,32 @@ final class PhotoScrollView: UIScrollView, UIScrollViewDelegate {
         let tap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
         tap.numberOfTapsRequired = 2
         addGestureRecognizer(tap)
+    }
+
+    var onPage: ((Int) -> Void)?
+    private var pagePan: UIPanGestureRecognizer?
+
+    func enablePaging() {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(turnPage(_:)))
+        pan.maximumNumberOfTouches = 1
+        pagePan = pan
+        addGestureRecognizer(pan)
+        panGestureRecognizer.require(toFail: pan)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture === pagePan, let pan = pagePan {
+            let velocity = pan.velocity(in: self)
+            return zoomScale == minimumZoomScale && !isZooming && abs(velocity.x) > 1.5 * abs(velocity.y)
+        }
+        return super.gestureRecognizerShouldBegin(gesture)
+    }
+
+    @objc private func turnPage(_ pan: UIPanGestureRecognizer) {
+        let delta = pan.translation(in: self)
+        if pan.state == .ended && zoomScale == minimumZoomScale && abs(delta.x) >= 48 && abs(delta.x) > 1.5 * abs(delta.y) {
+            onPage?(delta.x < 0 ? 1 : -1)
+        }
     }
 
     required init?(coder: NSCoder) { nil }

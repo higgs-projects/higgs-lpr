@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 public final class Plate {
     enum Fallback { NONE, GLARE, SINGLE_ROW, POLICE, FORMAT }
     private final Fallback fallback;
+    private final boolean originalCtc;
     final Rules rules;
     public final String number, rawNumber, color;
     public final float[] corners;
@@ -18,9 +19,14 @@ public final class Plate {
     }
     Plate(String number, String color, float[] corners, float detection, float mean, float weakest,
                   boolean doubleRow, Fallback fallback, Rules rules) {
+        this(number,color,corners,detection,mean,weakest,doubleRow,fallback,rules,false);
+    }
+    Plate(String number, String color, float[] corners, float detection, float mean, float weakest,
+          boolean doubleRow, Fallback fallback, Rules rules, boolean originalCtc) {
+        this.originalCtc = originalCtc;
         this.rules = rules;
         this.rawNumber = number;
-        this.number = rules.correctZero ? normalizeRegion(number) : number;
+        this.number = rules.correctZero ? normalizeRegion(number, originalCtc) : number;
         this.color = color;
         this.corners = corners.clone();
         this.detection = detection;
@@ -31,7 +37,7 @@ public final class Plate {
         this.ctcFallback = fallback!=Fallback.NONE;
     }
     Plate asCtcFallback(String rgbColor,float[] originalCorners) {
-        return new Plate(rawNumber,rgbColor,originalCorners,detection,mean,weakest,doubleRow,Fallback.GLARE,rules);
+        return new Plate(rawNumber,rgbColor,originalCorners,detection,mean,weakest,doubleRow,Fallback.GLARE,rules,originalCtc);
     }
     public String fallbackNote() {
         return switch(fallback) {
@@ -50,10 +56,11 @@ public final class Plate {
     private static final Pattern OTHER = Pattern.compile("(?:"+PREFIX+"[A-HJ-NP-Z0-9]{4}[学警港澳挂领使]|WJ[A-Z0-9]{6,7}|[使领][0-9]{6}|民航[A-Z0-9]{5})");
     private static final Pattern DOUBLE_DIGITS = Pattern.compile(PROVINCE + "[0-9]{7}");
 
-    // Apply after CTC collapse. Only change a zero if the resulting regional plate is valid.
-    private static String normalizeRegion(String raw) {
-        if ((raw.length()!=7 && raw.length()!=8) || raw.charAt(1)!='0') return raw;
+    // The reference CTC alphabet has no O. Other readers require a valid regional plate.
+    private static String normalizeRegion(String raw, boolean originalCtc) {
+        if (raw.length()<2 || raw.charAt(1)!='0') return raw;
         String candidate = raw.charAt(0)+"O"+raw.substring(2);
+        if (originalCtc) return candidate;
         return ORDINARY.matcher(candidate).matches() || ELECTRIC.matcher(candidate).matches()
                 || OTHER.matcher(candidate).matches() ? candidate : raw;
     }
@@ -103,23 +110,27 @@ public final class Plate {
         if(!(detection>=rules.minDetection && mean>=rules.retryMean && weakest>=rules.retryWeak))return null;
         if(reason==Fallback.FORMAT) {
             if(!plausible() || (police() && (!rules.policeRetry || !"白牌".equals(color))))return null;
-            return new Plate(rawNumber,color,corners,detection,mean,weakest,doubleRow,reason,rules);
+            return new Plate(rawNumber,color,corners,detection,mean,weakest,doubleRow,reason,rules,originalCtc);
         }
         if(doubleRow)return null;
         boolean accepted=reason==Fallback.POLICE ? "白牌".equals(color) && police()
                 : reason==Fallback.SINGLE_ROW && common();
         if(!accepted)return null;
-        return new Plate(rawNumber,color,corners,detection,mean,weakest,false,reason,rules);
+        return new Plate(rawNumber,color,corners,detection,mean,weakest,false,reason,rules,originalCtc);
     }
     boolean sameLocation(Plate other) {
+        return sameLocation(corners,other.corners);
+    }
+    static boolean sameLocation(float[] corners,float[] other) {
         for(int axis=0;axis<2;axis++){
             float lo=corners[axis],hi=lo;
             for(int i=axis+2;i<8;i+=2){lo=Math.min(lo,corners[i]);hi=Math.max(hi,corners[i]);}
-            float delta=axis==0 ? centerX()-other.centerX() : centerY()-other.centerY();
+            float delta=center(corners,axis)-center(other,axis);
             if(Math.abs(delta)>.4f*(hi-lo))return false;
         }
         return true;
     }
-    public float centerX() { return (corners[0]+corners[2]+corners[4]+corners[6])*.25f; }
-    public float centerY() { return (corners[1]+corners[3]+corners[5]+corners[7])*.25f; }
+    private static float center(float[] q,int axis) { return (q[axis]+q[axis+2]+q[axis+4]+q[axis+6])*.25f; }
+    public float centerX() { return center(corners,0); }
+    public float centerY() { return center(corners,1); }
 }

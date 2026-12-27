@@ -281,6 +281,18 @@ public:
     }
     void configure(const Rules &value) { rules=value; reset(); }
     void reset() { stability={}; }
+    bool hasCandidate() const { return stability.hits>0; }
+    bool onlyVerified() const { return stability.onlyVerified; }
+    bool hasNewPlate(Image frame) {
+        auto boxes=detect(frame,384,4);
+        distinctBoxes(boxes,rules.minDetection);
+        if (boxes.size()>stability.confirmed.size()) return true;
+        // Ambiguous count: compare at most two crops without retries.
+        for (size_t i=0; i<boxes.size() && i<2; ++i)
+            if (stability.newReading(read(frame,boxes[i],0,1))) return true;
+        return false;
+    }
+    void resetCandidate() { stability.resetCandidate(); }
     std::vector<Result> process(Image frame, bool automatic, int64_t ms, bool mobile=true, bool hot=false,
                                 std::vector<Result> *preview=nullptr) {
         if (!automatic) { reset(); return scan(frame,false); }
@@ -328,7 +340,7 @@ public:
             float dx=(it->box.center(0)-target.box.center(0))/frame.w;
             float dy=(it->box.center(1)-target.box.center(1))/frame.h;
             if (std::hypot(double(dx),double(dy))<.1) {
-                stability.confirm(target.number);
+                stability.confirm(target.number,mobile ? ms+8000 : 0);
                 std::rotate(full.begin(),it,it+1);
                 return full;
             }

@@ -54,6 +54,10 @@ public final class MainActivity extends ComponentActivity {
     private TextView prompt,hint,flash,title,shutter;
     private Switch autoSwitch;
     private CameraFeed feed;
+    private CameraZoom zoom;
+    private LinearLayout zoomBar;
+    private TextView zoomToggle,zoomStatus;
+    private float lastZoom=1;
     private boolean automatic=true,torch,active,review,picking,fromSettings;
     private volatile int generation;
     private volatile boolean pendingShot;
@@ -174,10 +178,20 @@ public final class MainActivity extends ComponentActivity {
         collecting=button("",false,v->samples.setContinuous(false));
         collecting.setTextColor(MINT);
         collecting.setVisibility(View.GONE);
-        FrameLayout.LayoutParams collectingBox=new FrameLayout.LayoutParams(W,dp(44),Gravity.START|Gravity.BOTTOM);
-        collectingBox.setMargins(dp(10),0,0,dp(10));
+        LinearLayout corner=new LinearLayout(this);
+        corner.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams cornerBox=new FrameLayout.LayoutParams(W,W,Gravity.START|Gravity.BOTTOM);
+        cornerBox.setMargins(dp(10),0,dp(128),dp(10));
+        stage.addView(corner,cornerBox);
+        zoomStatus=label("",12,WHITE,false);
+        zoomStatus.setBackground(fill(0xaa000000,16));
+        zoomStatus.setPadding(dp(9),dp(5),dp(9),dp(5));
+        zoomStatus.setVisibility(View.GONE);
+        add(corner,zoomStatus,W,W,0);
         collecting.setPadding(dp(12),0,dp(12),0);
-        stage.addView(collecting,collectingBox);
+        LinearLayout.LayoutParams collectBox=new LinearLayout.LayoutParams(W,dp(44));
+        collectBox.topMargin=dp(6);
+        corner.addView(collecting,collectBox);
         prompt=button("开启相机",true,v->requestCamera());
         stage.addView(prompt,new FrameLayout.LayoutParams(dp(142),dp(48),Gravity.CENTER));
         add(root,stage,M,0,1);
@@ -257,7 +271,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void help(){
         new AlertDialog.Builder(this).setTitle("使用说明")
-            .setMessage("点顶部模型名可切换离线识别模型，当前照片会自动重新识别。菜单中的识别设置可调节补读和确认阈值。应用会记住选择。\n\n将车牌放在取景框中，点画面可对焦。默认四帧内三次读到同一号码并通过复核后，缩略图出现在右下方，相机继续扫描。远处车牌请对准画面中央，设备发热时会自动降低扫描频率。点缩略图核对或复制，点已扫收起列表。也可以点拍照键，或从相册选图。\n\n双指缩放照片，放大后单指拖动。双击局部放大，再双击还原。多块车牌可点上一块或下一块切换。点号码可修正，复制前请对照原图。\n\n点右上角时钟查看识别历史和样本采集。默认采集相册选图、拍照和实时复核通过的车牌，可在采集页关闭。采集照片仅保存在本机，导出 ZIP 可在 Mac 上复核。本机保留最近 200 条记录和压缩照片。点记录查看大图，可删除单条或全部清空。复制后号码会进入系统剪贴板。\n\nHiggs LPR 0.3 · 试用版\nYOLO26 定位车牌，识别模型从校正后的整牌读取号码。底色由独立分类头估计。特殊号牌、弱光和反光场景请人工核对。检测模型来自 we0091234/yolo26-plate。使用 ONNX Runtime 与 CameraX。")
+            .setMessage("点顶部模型名可切换离线识别模型，当前照片会自动重新识别。菜单中的识别设置可调节补读和确认阈值。应用会记住选择。\n\n将车牌放在取景框中，点画面可对焦。默认四帧内三次读到同一号码并通过复核后，缩略图出现在右下方，相机继续扫描。远处车牌请对准画面中央。自动变焦会逐渐放大寻找车牌，复核成功后平滑缩回 1×。途中发现新车牌会停下复核。倍率下方显示当前镜头和变焦方式，弱光下系统可能改用主摄裁切。双指缩放或点倍率可锁定，点「手动变焦」恢复自动。取景器左下角显示变焦倒计时或暂停原因。轻度发热时降频，严重发热时暂停自动搜索。点缩略图核对或复制，点已扫收起列表。也可以点拍照键，或从相册选图。\n\n双指缩放照片，放大后单指拖动。双击局部放大，再双击还原。多块车牌可点上一块或下一块切换。点号码可修正，复制前请对照原图。\n\n点右上角时钟查看识别历史和样本采集。默认采集相册选图、拍照和实时复核通过的车牌，可在采集页关闭。采集照片仅保存在本机，导出 ZIP 可在 Mac 上复核。本机保留最近 200 条记录和压缩照片。点记录查看大图，可删除单条或全部清空。复制后号码会进入系统剪贴板。\n\nHiggs LPR 0.3 · 试用版\nYOLO26 定位车牌，识别模型从校正后的整牌读取号码。底色由独立分类头估计。特殊号牌、弱光和反光场景请人工核对。检测模型来自 we0091234/yolo26-plate。使用 ONNX Runtime 与 CameraX。")
             .setPositiveButton("知道了",null).show();
     }
     boolean beginHistory(){
@@ -297,6 +311,9 @@ public final class MainActivity extends ComponentActivity {
         problemCrop.setVisibility(crop==null?View.GONE:View.VISIBLE);
     }
     private void stop(){
+        if(zoomBar!=null)zoomBar.setVisibility(View.GONE);
+        if(zoomStatus!=null)zoomStatus.setVisibility(View.GONE);
+        zoom=null;lastZoom=1;
         if(problemCrop!=null)showProblem(null);
         if(samples!=null)samples.resetSession();
         generation++;pendingShot=false;torch=false;
@@ -319,6 +336,25 @@ public final class MainActivity extends ComponentActivity {
     }
     private void liveActions(){
         footer.removeAllViews();
+        zoomBar=row();
+        zoomBar.setGravity(Gravity.CENTER);
+        zoomBar.setVisibility(View.INVISIBLE);
+        zoomToggle=button("自动变焦",false,v->{
+            if(feed!=null&&zoom!=null&&!pendingShot)
+                feed.smoothZoom(zoom.automatic()?zoom.ratio():1,!zoom.automatic());
+        });
+        zoomToggle.setTextSize(12);
+        zoomToggle.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,TypedValue.COMPLEX_UNIT_SP);
+        add(zoomBar,zoomToggle,106,44,0);
+        for(int i=0;i<4;i++){
+            TextView preset=label("",15,WHITE,true);
+            preset.setSingleLine(true);
+            preset.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,TypedValue.COMPLEX_UNIT_SP);
+            preset.setFocusable(true);
+            preset.setOnClickListener(v->{if(feed!=null&&!pendingShot)feed.smoothZoom((Float)v.getTag(),false);});
+            add(zoomBar,preset,44,48,0);
+        }
+        add(footer,zoomBar,M,50,0);
         LinearLayout modes=row();
         TextView caption=label("对准车牌，保持稳定",14,MUTED,false);caption.setGravity(Gravity.CENTER_VERTICAL);
         add(modes,caption,0,M,1);historyPanel.attach(caption);
@@ -326,6 +362,7 @@ public final class MainActivity extends ComponentActivity {
         autoSwitch.setTextColor(WHITE);autoSwitch.setChecked(automatic);
         autoSwitch.setOnCheckedChangeListener((v,on)->{
             automatic=on;showProblem(null);worker.execute(stable::clear);
+            updateZoom();
             if(feed!=null){feed.continuous(on);hint.setText(on?"将车牌放入框内":"点拍照键识别当前画面");}
         });
         add(modes,autoSwitch,W,M,0);add(footer,modes,M,58,0);
@@ -334,9 +371,9 @@ public final class MainActivity extends ComponentActivity {
         shutter=button("拍照识别",true,v->{
             if(feed==null){requestCamera();return;}
             if(pendingShot)return;
-            pendingShot=true;hint.setText("正在识别…");feed.snap();
+            pendingShot=true;updateSearchStatus();hint.setText("正在识别…");feed.snap();
             int id=generation;
-            shutter.postDelayed(()->{if(id==generation&&pendingShot){pendingShot=false;hint.setText("相机响应较慢，可使用相册");}},10000);
+            shutter.postDelayed(()->{if(id==generation&&pendingShot){pendingShot=false;updateSearchStatus();hint.setText("相机响应较慢，可使用相册");}},10000);
         });
         add(actions,shutter,0,62,1.55f);add(actions,new Space(this),12,1,0);
         flash=button("补光",false,v->{
@@ -345,6 +382,38 @@ public final class MainActivity extends ComponentActivity {
         });
         add(actions,flash,0,53,1);disable(flash,true);disable(shutter,true);
         add(footer,actions,M,70,0);
+    }
+    private void updateSearchStatus(){
+        boolean show=automatic&&zoom!=null&&zoom.automatic()&&!pendingShot;
+        zoomStatus.setVisibility(show?View.VISIBLE:View.GONE);
+        if(show&&!TextUtils.equals(zoomStatus.getText(),zoom.searchStatus))zoomStatus.setText(zoom.searchStatus);
+    }
+    private void updateZoom(){
+        updateSearchStatus();
+        if(zoom==null||zoom.max<=zoom.min){
+            zoomBar.setVisibility(View.GONE);
+            return;
+        }
+        zoomBar.setVisibility(View.VISIBLE);
+        boolean available=automatic&&zoom.canSearch(), searching=available&&zoom.automatic();
+        zoomToggle.setEnabled(available);
+        zoomToggle.setSelected(searching);
+        zoomToggle.setTextColor(searching?MINT:WHITE);
+        zoomToggle.setText((available?(searching?"自动变焦":"手动变焦"):"当前倍率")+
+            String.format(Locale.ROOT," %.1f×\n",zoom.ratio())+zoom.lensStatus);
+        for(int i=1;i<zoomBar.getChildCount();i++){
+            TextView preset=(TextView)zoomBar.getChildAt(i);
+            if(i>zoom.presets.size()){preset.setVisibility(View.GONE);continue;}
+            float ratio=zoom.presets.get(i-1);
+            if(!Float.valueOf(ratio).equals(preset.getTag())){
+                preset.setTag(ratio);
+                preset.setText(String.format(Locale.ROOT,ratio==Math.round(ratio)?"%.0f×":"%.1f×",ratio));
+            }
+            preset.setVisibility(View.VISIBLE);
+            boolean selected=Math.abs(zoom.ratio()-ratio)<.05f;
+            preset.setSelected(selected);
+            preset.setTextColor(selected?MINT:WHITE);
+        }
     }
     private void disable(View v,boolean off){v.setEnabled(!off);v.setAlpha(off?.45f:1f);}
     private void unavailable(boolean failure){
@@ -358,9 +427,38 @@ public final class MainActivity extends ComponentActivity {
         feed=new CameraFeed(this,preview,worker,new CameraFeed.Listener(){
             public void ready(boolean light){
                 if(id!=generation)return;
+                updateZoom();
                 disable(shutter,false);disable(flash,!light);
                 hint.setText(automatic?"将车牌放入框内":"点拍照键识别当前画面");
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            public void searchStatusChanged(){
+                if(id==generation)updateSearchStatus();
+            }
+            public boolean hasCandidate(){return stable.hits()>0;}
+            public boolean onlyVerified(){return stable.onlyVerified();}
+            public boolean probe(Bitmap image){
+                if(id!=generation)return false;
+                try {
+                    loadPixels(image);
+                    return scanner().hasNewPlate(pixels,image.getWidth(),image.getHeight(),stable);
+                }catch(Exception|LinkageError|OutOfMemoryError e){
+                    runOnUiThread(()->{if(id==generation)unavailable(true);});
+                    return false;
+                }
+            }
+            public void zoomChanged(CameraZoom value){
+                if(id!=generation)return;
+                zoom=value;
+                if(value.moving()){
+                    if(lastZoom>0)showProblem(null);
+                    lastZoom=0;
+                }else if(lastZoom!=value.ratio()){
+                    lastZoom=value.ratio();
+                    worker.execute(stable::resetCandidate);
+                    showProblem(null);
+                }
+                updateZoom();
             }
             public void failed(){if(id==generation) unavailable(true);}
             public void frame(Bitmap frame,boolean manual,long time,boolean hot){
@@ -404,6 +502,7 @@ public final class MainActivity extends ComponentActivity {
                         List<ScanHistory.Entry> added=history.add(frame,results,
                             ScanHistory.LIVE,current.name(),current.weights());
                         if(!added.isEmpty())historyPanel.insert(added.get(0));
+                        if(feed!=null)feed.verified(time);
                         hint.setText("继续扫描 · 点时钟查看识别历史");
                     });
                 }catch(Exception|LinkageError|OutOfMemoryError e){
