@@ -1,0 +1,30 @@
+[Unit]
+Description=Higgs LPR camera capture
+BindsTo=mnt-ssd.mount
+After=mnt-ssd.mount
+ConditionPathIsMountPoint=/mnt/ssd
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+User=higgs-lpr
+Group=higgs-lpr
+Environment=STORE=/mnt/ssd/higgs
+Environment=DETECTOR=/opt/higgs-lpr/models/detector/pose26.onnx
+Environment=OCR=/opt/higgs-lpr/models/recognition/spatial_attention/recog_spatial_attention.onnx
+Environment=LD_LIBRARY_PATH=/opt/higgs-lpr/lib
+RuntimeDirectory=higgs-capture
+Environment=HIGGS_HEARTBEAT=/run/higgs-capture/frames
+Environment=RECORD=1
+EnvironmentFile=-/var/lib/higgs-manager/camera.env
+ExecStartPre=/usr/bin/mountpoint -q /mnt/ssd
+ExecStart=/opt/higgs-lpr/camera.sh
+KillSignal=SIGINT
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=5
+UMask=0027
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=mnt-ssd.mount

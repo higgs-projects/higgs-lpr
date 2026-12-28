@@ -1,0 +1,6 @@
+polkit.addRule(function(action,user) {
+    if (user.user == "higgs-lpr" && action.id == "org.freedesktop.systemd1.manage-units"
+        && action.lookup("unit") == "higgs-capture.service"
+        && ["start","stop","restart"].indexOf(action.lookup("verb")) >= 0)
+        return polkit.Result.YES;
+});

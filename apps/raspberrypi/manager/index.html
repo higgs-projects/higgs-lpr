@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d151b">
+<title>Higgs LPR · 车载采集</title>
+<link rel="stylesheet" href="/manager.css">
+<script defer src="/manager.js"></script>
+</head>
+<body>
+<header class="row">
+  <h1><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11V5h7m10 0h7v6m0 10v6h-7m-10 0H4v-6M9 12h14v8H9zM12 16h2m3 0h3"/></svg>Higgs LPR</h1>
+  <strong id="active" role="status">连接中</strong>
+</header>
+<nav aria-label="车载采集">
+  <button data-page="monitor" aria-current="page">采集监控</button>
+  <button data-page="records">采集记录</button>
+  <button data-page="camera">相机设置</button>
+</nav>
+<div id="alert" role="alert"></div>
+<div id="job" role="status"></div>
+<main id="monitor">
+  <section class="panel">
+    <div class="metrics">
+      <span>待导出样本<b id="pending">—</b></span>
+      <span>SSD 可用空间<b id="free">—</b></span>
+    </div>
+    <div class="actions">
+      <button id="start" disabled>开始采集</button>
+      <button class="secondary" id="stop" disabled>停止采集</button>
+    </div>
+    <small id="dualStatus" role="status" hidden></small>
+    <small id="recordingStatus" role="status"></small>
+  </section>
+  <section class="panel" id="viewfinder">
+    <div class="row">
+      <div><h2>相机取景</h2><small id="sourceName"></small></div>
+      <button class="secondary" id="liveToggle" aria-expanded="false" aria-controls="livePanel" disabled>开启预览</button>
+    </div>
+    <div id="livePanel" hidden>
+      <div id="liveStage">
+        <div id="liveFrame" class="grid" hidden></div>
+        <span id="liveMessage" role="status"></span>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="guides" checked> 构图网格</label>
+        <button class="link" id="expand" aria-pressed="false">放大取景</button>
+      </div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="row"><h2>最近采集的车牌</h2><button id="browse" class="link">查看记录 ›</button></div>
+    <div class="preview"><img id="photo" alt="最近定位的车牌裁图" hidden><span id="empty">暂无车牌裁图</span></div>
+  </section>
+  <section class="panel">
+    <div class="row"><h2>采集包</h2><button id="exportBtn" disabled>导出全部新样本</button></div>
+    <button class="link" id="cleanup" disabled>清理已导出记录和采集包</button>
+    <p id="cleanupStatus" role="status"></p>
+    <ul id="downloads"></ul>
+  </section>
+</main>
+<dialog id="cleanupDialog" aria-labelledby="cleanupTitle">
+  <h2 id="cleanupTitle">清理 SSD 上的已导出内容？</h2>
+  <p id="cleanupSummary"></p>
+  <p>打包完成即标记为已导出。请确认采集包已下载并备份，删除后无法恢复。</p>
+  <small>待导出样本和分段录像会保留。</small>
+  <form method="dialog" class="actions">
+    <button value="cancel" class="secondary" autofocus>取消</button>
+    <button value="delete" class="danger">确认删除</button>
+  </form>
+</dialog>
+<main id="records" hidden>
+  <form id="filters">
+    <div class="row">
+      <input type="search" id="query" placeholder="搜索车牌号或部分字符" maxlength="16" aria-label="车牌号">
+      <button type="button" class="secondary" id="filterToggle" aria-expanded="false" aria-controls="options">筛选</button>
+      <button type="button" class="secondary icon" id="reload" aria-label="刷新记录"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M20 5v6h-6m6-1a8 8 0 1 0-1 6"/></svg></button>
+    </div>
+    <div id="options" class="panel" hidden>
+      <div class="fields">
+        <label>采集日期<input type="date" id="date"></label>
+        <label>导出状态<select id="state"><option value="">全部状态</option><option value="pending">待导出</option><option value="exported">已导出</option></select></label>
+        <label>识别结果<select id="result"><option value="">全部结果</option><option value="read">已读号</option><option value="review">待核对</option><option value="miss">未定位</option></select></label>
+        <button class="secondary" type="reset">清除筛选</button>
+      </div>
+    </div>
+  </form>
+  <div class="row toolbar">
+    <label><input type="checkbox" id="all"> 全选已加载</label>
+    <button id="clear" class="link" hidden>取消选择</button>
+  </div>
+  <div id="list"></div>
+  <p id="loadState" role="status"></p>
+  <button class="secondary wide" id="more" hidden>加载更多</button>
+  <div class="bar row" id="bar" hidden><strong id="count"></strong><button id="exportSelection">导出所选</button></div>
+</main>
+<main id="camera" hidden>
+  <form class="panel" id="settings">
+    <div class="fields">
+      <label class="wide">相机来源<select name="Source">
+        <option value="dual">昼夜双摄 · IMX296 / IMX462</option>
+        <option value="libcamera">libcamera · 树莓派 CSI</option>
+        <option value="v4l2">V4L2 · USB / 第三方 CSI</option>
+        <option value="rtsp">RTSP · 网络相机</option>
+      </select></label>
+      <div data-source="dual" class="wide" hidden>
+        <div class="dualState" id="dualState" role="status"></div>
+        <label>工作模式<select name="Mode">
+          <option value="auto">自动 · 按环境光切换</option>
+          <option value="day">固定白天 · IMX296</option>
+          <option value="night">固定夜间 · IMX462</option>
+        </select></label>
+      </div>
+      <h2 class="wide" data-source="dual" hidden>白天 · IMX296 <small>libcamera</small></h2>
+      <label data-source="libcamera dual">相机编号<input name="Camera" type="number" min="0" max="7" required></label>
+      <label data-source="v4l2" hidden>设备节点<input name="Device" list="videoDevices" pattern="/dev/video[0-9]{1,4}" required autocapitalize="none" spellcheck="false"></label>
+      <label data-source="v4l2" hidden>输入格式<select name="Format">
+        <option value="mjpeg">MJPEG</option><option value="yuyv422">YUYV</option>
+        <option value="uyvy422">UYVY</option><option value="nv12">NV12</option><option value="h264">H.264</option>
+      </select></label>
+      <label class="wide" data-source="rtsp" hidden>RTSP 地址<input name="RTSPURL" type="password" autocomplete="new-password" maxlength="1536" placeholder="rtsp://主机:端口/路径"></label>
+      <label data-source="rtsp" hidden>传输协议<select name="Transport"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <label><span id="fpsLabel">帧率（fps）</span><input name="FPS" type="number" min="1" max="120" required></label>
+      <label data-source="libcamera v4l2 dual">宽度（像素）<input name="Width" type="number" min="320" max="4096" step="2" required></label>
+      <label data-source="libcamera v4l2 dual">高度（像素）<input name="Height" type="number" min="240" max="2160" step="2" required></label>
+      <label data-source="libcamera dual">曝光（μs，0 自动）<input name="Shutter" type="number" min="0" required></label>
+      <div class="wide fields" data-source="dual" hidden>
+        <h2 class="wide">夜间 · IMX462 <small>V4L2</small></h2>
+        <label>设备节点<input name="NightDevice" list="videoDevices" pattern="/dev/video[0-9]{1,4}" required autocapitalize="none" spellcheck="false"></label>
+        <label>输入格式<select name="NightFormat"></select></label>
+        <label>宽度（像素）<input name="NightWidth" type="number" min="320" max="4096" step="2" required></label>
+        <label>高度（像素）<input name="NightHeight" type="number" min="240" max="2160" step="2" required></label>
+        <label>帧率（fps）<input name="NightFPS" type="number" min="1" max="120" required></label>
+        <h2 class="wide">环境光 · BH1750</h2>
+        <label>转夜间 · 低于（lx）<input name="DarkLux" type="number" min="1" max="53999" required></label>
+        <label>持续时间（秒）<input name="DarkSeconds" type="number" min="1" max="600" required></label>
+        <label>转白天 · 高于（lx）<input name="BrightLux" type="number" min="2" max="54000" required></label>
+        <label>持续时间（秒）<input name="BrightSeconds" type="number" min="1" max="600" required></label>
+        <label class="wide">I²C 地址<select name="LightAddress"><option value="35">0x23 · ADDR 低</option><option value="92">0x5C · ADDR 高</option></select></label>
+      </div>
+      <small class="wide" id="sourceHint"></small>
+    </div>
+    <datalist id="videoDevices"></datalist>
+    <label class="check"><input type="checkbox" name="Record"> 保存分段原片</label>
+    <label class="check"><input type="checkbox" name="Misses"> 采集未定位画面</label>
+    <button id="save" disabled>保存设置</button><small id="restartHint"> 更改设置会重启正在采集的相机。</small>
+  </form>
+  <form class="panel" id="rotation">
+    <div class="row"><h2>循环录像</h2><small id="rotationFree"></small></div>
+    <small>开启「保存分段原片」后，SSD 可用空间低于阈值时，自动从最早的已结束录像开始删除。保留车牌样本和采集包。</small>
+    <div class="fields">
+      <label>预留空间（GB）<input id="reserveGB" type="number" inputmode="numeric" min="1" step="1" required></label>
+      <button id="saveReserve" disabled>保存阈值</button>
+    </div>
+    <small id="rotationNotice" role="status">单独保存，立即生效，不重启相机。</small>
+  </form>
+</main>
+<dialog id="viewer" aria-label="采集详情">
+  <div class="row detailHead">
+    <button id="close" class="link">‹ 返回</button>
+    <span id="position"></span>
+    <label><input type="checkbox" id="pick"> 选择</label>
+  </div>
+  <div id="stage">
+    <div id="frame"><img id="scene" draggable="false" alt="整车原图"><svg id="boxes" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div>
+    <span id="imageState" role="status"></span>
+  </div>
+  <div class="row controls">
+    <button id="prev" class="secondary">‹ 上一张</button>
+    <button id="zoom" class="link">放大</button>
+    <button id="next" class="secondary">下一张 ›</button>
+  </div>
+  <div class="row info"><time id="when"></time><span id="status"></span></div>
+  <div id="plates"></div>
+  <small id="model"></small>
+</dialog>
+</body>
+</html>

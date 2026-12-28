@@ -1,0 +1,20 @@
+[Unit]
+Description=Higgs LPR LAN management
+After=network.target
+
+[Service]
+User=higgs-lpr
+Group=higgs-lpr
+StateDirectory=higgs-manager
+ExecStart=/opt/higgs-lpr/build/higgs-manager
+Restart=on-failure
+RestartSec=3
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+Nice=10
+CPUWeight=25
+IOWeight=25
+
+[Install]
+WantedBy=multi-user.target

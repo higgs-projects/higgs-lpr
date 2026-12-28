@@ -1,0 +1,151 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #f2f6fa;
+  background: #0d151b;
+  --panel: #17242d;
+  --border: #293d47;
+  --sub: #a6bbc6;
+  --mint: #75e5c1;
+  --amber: #ffcc82;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, dialog { margin: auto; width: 100%; max-width: 720px }
+body { padding: max(20px,env(safe-area-inset-top)) 16px 110px }
+svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.row, h1, .actions, .metrics, nav, .entry, .open, .plate { display: flex; align-items: center; gap: 10px }
+.row { justify-content: space-between }
+h1,h2,p { margin: 0 }
+h1 { font-size: 22px; letter-spacing: -.6px }
+h1 svg, a, .link, #active.live, #job, .pending { color: var(--mint) }
+h2 { font-size: 17px }
+small, label, time, #active, #empty, #position, #loadState, .exported { color: var(--sub); font-size: 14px }
+#active { display: flex; align-items: center; gap: 7px; font-weight: 500 }
+#active::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 100% }
+nav { margin: 20px 0; border-bottom: 1px solid var(--border); gap: 0 }
+nav button { flex: 1; background: none; color: var(--sub); border-radius: 0; border-bottom: 2px solid transparent; padding: 10px 0 }
+nav [aria-current] { color: var(--mint); border-color: currentColor }
+#alert:not(:empty), #job:not(:empty) { margin: 12px 0; font-size: 14px }
+#alert, .warning { color: var(--amber) }
+button, input, select { font: inherit; border-radius: 10px; min-height: 44px; padding: 9px 13px }
+button { background: var(--mint); border: 0; color: #10251f; font-weight: 600; cursor: pointer; white-space: nowrap }
+button:disabled { opacity: .45; cursor: default }
+button:active:not(:disabled) { filter: brightness(.84) }
+button.secondary { background: #273b46; color: #edf4f6 }
+button.link { background: none; padding: 0 3px; font-size: 15px }
+button.icon { display: grid; place-items: center; padding: 0; min-width: 44px }
+input, select { width: 100%; min-width: 0; font-size: 16px; background: #12212b; border: 1px solid #354a55; color: white }
+input[type=checkbox] { accent-color: var(--mint); min-height: 0; width: 20px; height: 20px; margin: 0; vertical-align: middle; cursor: pointer }
+.panel { padding: 16px; margin: 14px 0; border: 1px solid var(--border); border-radius: 16px; background: var(--panel) }
+.metrics { color: var(--sub); font-size: 14px; margin: 4px 0 18px }
+.metrics span, .actions button { flex: 1 }
+.metrics b { display: block; color: white; font-size: 23px; font-variant-numeric: tabular-nums }
+.preview { display: grid; place-items: center; margin-top: 10px; min-height: 112px; padding: 14px; background: #0b141a; border-radius: 10px }
+#photo { max-width: 100%; max-height: 180px }
+#liveStage {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  place-items: center;
+  min-height: 150px;
+  margin: 12px 0 4px;
+  background: #060c10;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#liveMessage { color: var(--sub); font-size: 14px }
+#liveMessage:empty { display: none }
+#liveFrame { position: relative; max-width: 100% }
+#liveFrame img { display: block; width: auto; max-width: 100%; max-height: 55vh }
+#liveFrame.grid::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%; transform: translate(-50%,-50%);
+  width: 26px; height: 26px;
+  background:
+    linear-gradient(var(--mint),var(--mint)) center / 2px 100% no-repeat,
+    linear-gradient(var(--mint),var(--mint)) center / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 1px #000);
+  pointer-events: none;
+}
+#liveFrame.grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #ffffff80 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
+    linear-gradient(#ffffff80 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
+  pointer-events: none;
+}
+#viewfinder.expanded {
+  position: fixed; inset: 0; margin: 0; z-index: 2; border-radius: 0;
+  background: #060c10; padding: max(6px,env(safe-area-inset-top)) 16px max(6px,env(safe-area-inset-bottom));
+  display: flex; flex-direction: column;
+}
+body:has(#viewfinder.expanded) { overflow: hidden }
+.expanded #livePanel { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.expanded #liveStage { flex: 1; margin: 0; min-height: 0; container-type: size }
+.expanded #liveFrame img { max-height: calc(100dvh - 140px); max-height: 100cqh }
+#downloads { padding: 0; margin: 0; list-style: none; font-size: 14px }
+#downloads li { margin-top: 12px; overflow-wrap: anywhere }
+.fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: end }
+.fields input, select { display: block; margin-top: 4px; padding: 8px }
+.fields .wide { grid-column: 1 / -1 }
+.fields label { min-width: 0 }
+#settings select { text-overflow: ellipsis }
+#rotation { display: grid; gap: 12px; line-height: 1.5 }
+#recordingStatus:not(:empty) { display: block; margin-top: 14px }
+.check { display: block; margin: 18px 0 }
+.toolbar { min-height: 52px }
+#filterToggle.applied { color: var(--mint); background: #1c403a }
+.entry { gap: 0; border-bottom: 1px solid var(--border) }
+.entry > label { padding: 16px 12px 16px 0; flex-shrink: 0 }
+.open, .plate { min-width: 0; text-align: left; background: transparent; color: inherit; font-weight: 400; width: 100%; padding: 13px 0 }
+.open img { width: 30%; max-width: 132px; height: 54px; object-fit: contain; background: #070e12; border-radius: 6px; font-size: 12px }
+.meta { display: grid; gap: 4px; min-width: 0; flex: 1 }
+.meta b { font-size: 17px; overflow-wrap: anywhere; line-height: 1.3 }
+.meta small, .meta time, .tag { font-size: 13px }
+.tag { align-self: flex-start; padding-top: 2px; text-align: right }
+.tag span { display: block }
+#loadState { text-align: center; margin: 18px auto }
+.wide { width: 100% }
+.bar { position: fixed; bottom: 0; left: 0; right: 0; max-width: 720px; margin: auto; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border) }
+body:has(dialog[open]) { overflow: hidden }
+dialog { max-height: 100%; height: 100%; padding: 0 16px max(24px, env(safe-area-inset-bottom)); border: 0; background: #0d151b; color: inherit; overscroll-behavior: contain }
+dialog::backdrop { background: #060c10 }
+#cleanup { color: #ffafa7 }
+#cleanupStatus { color: var(--sub); font-size: 14px }
+#cleanupDialog {
+  width: min(420px, 92vw); height: fit-content; padding: 20px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+}
+#cleanupDialog::backdrop { background: #03070bc9 }
+#cleanupDialog p { margin: 12px 0 }
+#cleanupSummary { color: var(--amber); font-weight: 600 }
+#cleanupDialog .actions { margin-top: 20px }
+#cleanupDialog .danger { background: #ffafa7; color: #471b15 }
+.detailHead { padding: max(8px,env(safe-area-inset-top)) 0 8px }
+#stage { margin: 0 -16px; background: #030709; position: relative; height: clamp(225px,48dvh,580px); overflow: hidden; touch-action: none; user-select: none; display: grid; place-items: center }
+#frame { position: relative; pointer-events: none; transform-origin: center }
+#scene, #boxes { position: absolute; inset: 0; width: 100%; height: 100% }
+#boxes polygon { stroke: var(--mint); vector-effect: non-scaling-stroke; stroke-width: 2 }
+#imageState { position: absolute }
+.controls { padding: 14px 0 }
+.controls button { font-size: 14px }
+.info { margin: 6px 0 12px; font-size: 14px }
+.plate { border-radius: 12px; background: var(--panel); padding: 12px; margin: 10px 0; white-space: normal }
+.plate canvas { max-height: 88px; width: 42%; object-fit: contain }
+@media(max-width:365px) {
+  .open { gap: 6px }
+  .meta b { font-size: 15px }
+  .tag, .meta time { font-size: 12px }
+  .panel { padding: 12px }
+  button { padding: 9px }
+}
+
+#settings h2 { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px }
+#settings h2 small { margin-left: 6px; font-weight: 400 }
+.dualState, #dualStatus:not([hidden]) { display: block; margin: 0 0 12px; color: var(--mint); font-size: 14px }
+#dualStatus:not([hidden]) { margin: 12px 0 0 }
+.dualState.warning, #dualStatus.warning { color: var(--amber) }
+#restartHint { display: block; margin-top: 10px }
