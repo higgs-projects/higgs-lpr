@@ -40,6 +40,13 @@ class DemoTests(unittest.TestCase):
         for text in ("粤A00009", "粤0123456", "使012345", "粤1A0069", "粤0O0069"):
             self.assertEqual(demo.plate_label(text, "蓝"), f"{text}  蓝牌")
 
+    def test_shared_display_rules(self):
+        self.assertEqual(demo.rules.display_number("使012345", reference=True), "使O12345")
+        self.assertTrue(demo.rules.plausible("粤OA0069", False, .9, .9))
+        self.assertFalse(demo.rules.plausible("粤OA0069", False, .9, .5))
+        self.assertTrue(demo.rules.plausible("皖1234567", True, .9, .9))
+        self.assertFalse(demo.rules.plausible("皖1234567", False, .9, .9))
+
     def test_latency_selects_the_same_photo_and_recognition_model(self):
         with (
             patch("sys.argv", ["tests.latency", "--recognizer", "cnn_ctc", "--repeats", "1"]),

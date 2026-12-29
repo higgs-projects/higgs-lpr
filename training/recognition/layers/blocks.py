@@ -95,9 +95,30 @@ class SlotContextBlock(nn.Module):
         )
         self.act = nn.ReLU(inplace=True)
 
+    def configure_prefix(self, mode: str) -> None:
+        """Opt in before optimizer creation. Keep the original state dict unchanged by default."""
+        if mode == "isolated":
+            self.register_buffer("isolated_prefix", self.conv1.conv.weight.new_ones(1))
+        elif mode == "gated":
+            w = self.conv1.conv.weight
+            self.prefix_gate = nn.Linear(w.shape[1], 1, device=w.device, dtype=w.dtype)
+            nn.init.zeros_(self.prefix_gate.weight)
+            nn.init.zeros_(self.prefix_gate.bias)
+        else:
+            raise ValueError(mode)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # x: (N, K, D) -> (N, D, 1, K)
         # MPS BatchNorm backward requires contiguous channel-first features.
         h = x.transpose(1, 2).unsqueeze(2).contiguous()
-        y = self.act(h + self.conv2(self.conv1(h)))
+        delta = self.conv2(self.conv1(h))
+        if hasattr(self, "isolated_prefix"):
+            # A singleton through BOTH layers prevents indirect paths from slots 2 and 3.
+            first = self.conv2(self.conv1(h[..., :1].contiguous()))
+            delta = torch.cat((first, delta[..., 1:]), dim=-1)
+        elif hasattr(self, "prefix_gate"):
+            # Identity at initialization. Only the first slot can modulate its own residual.
+            gain = 2 * torch.sigmoid(self.prefix_gate(x[:, 0])).view(-1, 1, 1, 1)
+            delta = torch.cat((delta[..., :1] * gain, delta[..., 1:]), dim=-1)
+        y = self.act(h + delta)
         return y.squeeze(2).transpose(1, 2)

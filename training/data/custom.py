@@ -287,8 +287,13 @@ def test_catalog(root, *, ocr_role=None):
             origin_split="test",
             subset=item.get("origin_source", item["source"]),
         )
+        if item.get("time_of_day") in ("day", "night"):
+            row["time_of_day"] = item["time_of_day"]
         previous = unique.setdefault(row["sha256"], row)
         if previous is not row:
+            if "time_of_day" in row:
+                if previous.setdefault("time_of_day", row["time_of_day"]) != row["time_of_day"]:
+                    raise ValueError(f"Conflicting time_of_day for {path}")
             if previous["plates"] != row["plates"] or previous["kind"] != row["kind"]:
                 raise ValueError(f"Conflicting custom test labels for {path}")
             duplicates += 1

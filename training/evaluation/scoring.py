@@ -65,11 +65,14 @@ def record(counts, expected, predicted, alphabet, provinces=None, *, raw=None, o
         provinces.exact[expected[0]] += 1
 
 
-def measure(row, image, recognition, cropper=rectify, provinces=None, *, audit=None, layout="annotated"):
+def measure(row, image, recognition, cropper=rectify, provinces=None, *, audit=None, layout="annotated",
+            predictions=None):
     counts, valid = targets(row, image, provinces, details=True, audit=audit)
     for number, quad, double, omit in valid:
         crop = image if quad is None else cropper(image, quad, recognition.size)
         (predicted, _, _), raw = predict(recognition, crop, double and layout == "annotated")
+        if predictions is not None:
+            predictions.append((number, predicted))
         record(counts, number, predicted, recognition.alphabet, provinces, raw=raw, omit=omit)
     return counts
 

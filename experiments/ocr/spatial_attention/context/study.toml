@@ -1,0 +1,7 @@
+name = "context-06"
+epochs = 15
+batch = 32
+recipe = "mixed"
+augmentation = "deformation"
+arms = ["frozen", "slow", "isolated", "gated"]
+slow_lr = 0.000001

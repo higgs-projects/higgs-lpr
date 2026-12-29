@@ -1,10 +1,10 @@
 # 推理策略消融
 
-固定已发布的 YOLO26、SpatialAttention 和补读权重，逐项关闭[识别规则](../../inference/README.md)，在同一批整车图上比较正确数、误伤和耗时。回放使用 Apple C++ 引擎和单线程 ONNX Runtime CPU，无需训练或 MPS。
+固定已发布的 YOLO26、SpatialAttention 和补读权重，逐项关闭[识别规则](../../apps/shared/inference/settings.md)，在同一批整车图上比较正确数、误伤和耗时。回放使用 Apple C++ 引擎和单线程 ONNX Runtime CPU，无需训练或 MPS。
 
 ## 复现评测
 
-在 Mac 仓库根目录使用已同步的 uv 环境。缺少 Apple 原生库时先运行 `python3 ios/prepare.py`。
+在 Mac 仓库根目录使用已同步的 uv 环境。缺少 Apple 原生库时先运行 `python3 apps/ios/prepare.py`。
 
 ```bash
 uv run --locked --no-sync python -B -m unittest experiments.inference.test_ablation
@@ -41,3 +41,14 @@ uv run --locked --no-sync python -B -m experiments.inference.report experiments/
 [历史回放](results.md)只测了七项，未测格式异常补读。新实验以 `protocol.json` 中的 `arms` 为准。
 
 [引擎流程](../../docs/architecture.md) · [真机验证](../../docs/validation.md) · [实验指南](../README.md)
+
+## 单模型评测后端对照
+
+[compare_backends.py](compare_backends.py) 在相同的原图、标注四角和 ONNX 权重上，对照历史 Python 评测和共享 C++ 引擎。每个来源独立按固定种子抽图，多牌图逐牌计数。OCR 使用真值四角；640 单次定位只比较候选框，与 OCR 计分独立。C++ 直接调用 `detectOnly` 和 `recognize`，关闭第二位字符替换，跳过应用补扫、补读、候选筛选和多帧确认。
+
+```bash
+uv run --locked --no-group train -m experiments.inference.compare_backends \
+  --models training/output/ocr-05-spatial-attention-f/models --seed 3912 --per-source 64
+```
+
+报告包含来源索引、样本和权重摘要。对照另一识别模型时可加 `--ocr-only` 跳过相同检测器的复测。`python_exact` 和 `native_exact` 的分母均为 `plates`；`different_text` 统计预测不一致，`gained`、`lost` 分别统计改对、改错。`same_input_disagree` 统计把原生裁图像素送回 Python 后仍不同的读数。实测见[历史权重配对结果](backend-comparison.md)。

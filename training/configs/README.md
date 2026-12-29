@@ -4,7 +4,7 @@
 
 ## 选择候选模型
 
-先用 `uv run --locked -m training.evaluation` 核对[评测协议](../../docs/research.md#评测协议)。默认 `--score-set official` 要求每个完整来源达到 99.5%。本版 CRPD 有 34 条未决标注，完整集上限为 99.221%。正式训练会在启动前提示不可达并退出，普通训练和实验队列不受影响。
+先用 `uv run --locked -m training.evaluation` 核对[评测协议](../../docs/research.md#评测协议)。[昼夜研究目标](../../docs/research.md#判断是否达标)按场景报告。现有自动发布门槛沿用完整集协议，默认 `--score-set official` 要求每个完整来源达到 99.5%。本版 CRPD 有 34 条未决标注，完整集上限为 99.221%。正式训练会在启动前提示不可达并退出，普通训练和实验队列不受影响。
 
 若研究方案预先确定采用复核子集，在 `formal` 和每次 `accept` 时显式加 `--score-set reviewed`。以下示例使用该口径。报告保留两套正确数、分母和排除数。复核子集通过不能宣称官方完整集达标。
 
@@ -56,10 +56,10 @@ uv run --locked -m training formal --profile spatial_attention --run "$run" --sc
 candidate="$PWD/training/output/$run"
 uv run --locked -m tests.demo --models "$candidate/models" --detector-models models
 uv run --locked -m training.checks.mobile_parity --candidate "$candidate"
-(cd android && ./gradlew assembleDebug -PLPR_CANDIDATE="$candidate")
+(cd apps/android && ./gradlew assembleDebug -PLPR_CANDIDATE="$candidate")
 ```
 
-以上以识别器为例。iOS、macOS 用 Xcode 的 Debug 配置，设置 `LPR_CANDIDATE` 为候选目录的绝对路径。菜单选带“候选”的模型。Android 的 Release 构建会拒绝候选参数，Apple 的 Release 构建只读取公共模型。[双端重放](../../docs/validation.md#双端重放)只比较 Java 和 C++ 引擎。
+以上以识别器为例。iOS、macOS 用 Xcode 的 Debug 配置，设置 `LPR_CANDIDATE` 为候选目录的绝对路径。菜单选带“候选”的模型。Android 的 Release 构建会拒绝候选参数，Apple 的 Release 构建只读取公共模型。[双端重放](../../docs/validation.md#双端重放)比较 JNI 调用与 C++ 直接调用的结果。
 
 自动检查通过后，将 `review.template.json` 另存为同目录的 `review.json`。保留 `candidate`，填写复核人、独立数据集版本 `dataset`，核实与训练、调参数据的号码、图片和拍摄会话隔离后设置 `independent=true`。在运行目录提交逐牌结果，程序重新计数。
 

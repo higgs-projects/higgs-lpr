@@ -1,22 +1,25 @@
 # Python 识别 Demo
 
-用 Python 3.12 和 ONNX Runtime 在仓库根目录试跑识别或测速，无需 JDK、Android SDK 或 Xcode。要测准确率，用[分来源单模型评测](../training/data/README.md#分来源评测)或[应用端到端回放](../experiments/inference/README.md)。
+默认用 Python、OpenCV 和 ONNX Runtime 完成定位、裁牌和读号。Demo 从[共享规则表](../apps/shared/inference/generate_rules.py)读取号码格式、第二位 0 转 O 的显示规则和置信度阈值，逐牌显示正常或待核对。训练和单模型评测始终按模型原始读数计分。
+
+## 首次运行
+
+从仓库根目录运行下方 uv 命令即可。用 `--native` 对照四端完整照片流程时，首次需要 C++17 编译器和 ONNX Runtime 1.22.0 SDK。macOS 可运行 `python3 apps/ios/prepare.py --macos`，Linux 设置 `ORT_ROOT` 指向含 `include/` 和 `lib/` 的 SDK。
 
 ## 单张、批量与裁图
 
 ```bash
 uv run --locked --no-group train -m tests.demo
 uv run --locked --no-group train -m tests.demo /path/to/car.jpg --recognizer cnn_ctc
-uv run --locked --no-group train -m tests.demo --recognizer clearlpr
-uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc_ref
+uv run --locked --no-group train -m tests.demo /path/to/car.jpg --native
 uv run --locked --no-group train -m tests.demo /path/to/photos
 uv run --locked --no-group train -m tests.demo /path/to/plate.jpg --crop
 uv run --locked --no-group train -m tests.latency --repeats 50
 ```
 
-已有项目环境时可直接运行 `python -m tests.demo`。传目录会按文件名顺序读取当前层的图片，整批复用同一组模型。终端会显示车牌号码，请使用已获授权的照片。
+默认模型见[公共配置](../models/selection.json)，用 `--recognizer` 切换，候选名称见 `--help`。输入目录时按文件名顺序处理当前层的图片，整批复用模型。
 
-默认读取[公共配置](../models/selection.json)。Demo 和测速都支持 `--recognizer spatial_attention`、`--recognizer cnn_ctc`、`--recognizer cnn_ctc_ref` 或 `--recognizer clearlpr` 单次切换。原版 CNN + CTC 对检测为双层的车牌拆行并横向拼接。原版 ClearLPR 只读号码，结果显示「未提供底色」。整车照片先定位再读号，`--crop` 直接识别单牌裁图，`--retry` 在整车首轮未检出时换尺寸重试。
+Python 模式支持 `--crop` 直接读裁图、`--retry` 在漏检时换尺寸重试。原版 CNN + CTC 对检测为双层的车牌拆行拼接，原版 ClearLPR 只输出号码。`--native` 可对照四端的强光补扫、扩框和补读结果。
 
 ## 实拍样本
 

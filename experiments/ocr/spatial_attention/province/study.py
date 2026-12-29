@@ -17,6 +17,7 @@ from training.inference import RecognitionModel
 from training.pipeline import run_metadata
 from training.recognition.export import export
 
+from ... import study_input
 from ...scoring import protocol, score
 from ...sources import experiment_sources
 from ..ablation import BEST
@@ -32,7 +33,7 @@ from .train import ARMS, train_arm
 
 def plan(args, root, cache, reference):
     previous = read(cache / "run.json")
-    older = OUTPUT / previous["study"]["previous"]
+    older = study_input(OUTPUT, previous["study"]["previous"])
     # Reuse only fully prepared, read-only cache files. Never rebuild a predecessor.
     for name in ("split.json", "orders.json", "cache.json", "index.npz", "rgb.npy", "quality.npz"):
         if not (cache / name).is_file():

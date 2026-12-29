@@ -8,7 +8,7 @@ from statistics import mean
 
 import numpy as np
 
-from inference.rules import FIELDS
+from apps.shared.inference.generate_rules import FIELDS
 
 from .ablation import ARMS, SOURCES, records
 

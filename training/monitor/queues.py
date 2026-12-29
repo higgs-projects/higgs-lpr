@@ -56,9 +56,14 @@ def groups(folder, plan):
     return [dict(run=f"{folder.name}-{arm}", network="spatial_attention", arm=arm) for arm in arms]
 
 
-def queue(folder, rows):
+def queue(folder, rows, *, worker=False):
     plan = read(folder / "plan.json") or read(folder / "run.json")
-    jobs = groups(folder, plan)
+    key = folder.name
+    if worker:
+        key = f"{folder.parent.parent.name}-{folder.name}"
+        jobs = [dict(run=key, network="spatial_attention", arm=folder.name)]
+    else:
+        jobs = groups(folder, plan)
     status = read(folder / "status.json") or legacy_status(folder)
     step = status.get("state")
     if step in ("failed", "complete"):
@@ -71,7 +76,7 @@ def queue(folder, rows):
     network = status.get("network")
     arms = status.get("arms", [])
     arm = status.get("arm") or (arms[0] if step == "evaluating" and len(arms) == 1 else None)
-    current = status.get("run")
+    current = key if worker else status.get("run")
     if not current and arm:
         current = next(
             (
@@ -93,7 +98,8 @@ def queue(folder, rows):
 
     after = status.get("after") or plan.get("after") or plan.get("study", {}).get("previous")
     return dict(
-        key=folder.name,
+        key=key,
+        gpu=status.get("gpu"),
         state=state,
         step=step,
         after=after if after and ID.fullmatch(after) else None,
@@ -107,12 +113,13 @@ def queue(folder, rows):
 def queues(root, runs):
     rows = {r["run"]: r for r in runs}
     items = {}
-    for path in sorted(root.glob("*/queue.lock")):
+    for path in sorted([*root.glob("*/queue.lock"), *root.glob("*/workers/*/queue.lock")]):
         folder = path.parent
         if not any((folder / f).is_file() for f in ("start.sh", "plan.json", "status.json")):
             continue
         try:
-            items[folder.name] = queue(folder, rows)
+            item = queue(folder, rows, worker=folder.parent != root)
+            items[item["key"]] = item
         except (KeyError, ValueError, TypeError, AttributeError, IndexError):
             continue
     # Order by dependencies, including while one of the plans is being written.

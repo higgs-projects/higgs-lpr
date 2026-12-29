@@ -84,12 +84,15 @@ def setup(args, older):
     key = args.recognizer
     if key == "spatial_attention":
         model = initial_model(args, older)
-        opt = optimizer_for(model, "full")
+        config = args.study_optimizer
+        if config.get("prefix"):
+            model.spatial.slot_context.configure_prefix(config["prefix"])
+        opt = optimizer_for(model, config["unfreeze"], context_lr=config.get("context_lr", 1e-5))
         minimum = 0
     else:
         model = RECOGNITION_MODELS[key].restore(args.recognition_weights, args.recognition_device)
-        lr = 1e-4 if key == "cnn_ctc" else 5e-5
-        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.005 if key == "cnn_ctc" else 0.05)
+        lr = args.study_optimizer["learning_rate"]
+        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=args.study_optimizer["weight_decay"])
         minimum = lr / 10
     return (
         model,
@@ -167,7 +170,7 @@ def train_epochs(args, root, run, older, arm, data, orders, n, *, deformation=No
     for item in orders[len(report["epochs"]) :]:
         epoch = item["epoch"]
         torch.manual_seed(args.seed + epoch)
-        file = root / f"sampling/{arm}/{epoch}.npy"
+        file = getattr(args, "order_folder", root / "sampling" / arm) / f"{epoch}.npy"
         verify(file, item["sha256"])
         order = np.load(file, allow_pickle=False)
         if epoch != len(report["epochs"]) + 1 or order.min() < 0 or order.max() >= n:
@@ -246,6 +249,7 @@ def fit(args, root, run, older, arm, data, meta):
             args.recognition_batch,
             sequence=spec.ctc,
             size=spec.size,
+            excluded=getattr(args, "_color_excluded", ()),
         )
     if args.recognizer == "spatial_attention":
         atomic_save(cpu_state(model), checkpoint)

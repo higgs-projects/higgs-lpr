@@ -1,8 +1,7 @@
-"""Desktop replay of identical BGRA pixels through Java and iOS C++ photo engines."""
+"""Desktop replay of identical BGRA pixels through Android JNI and the direct C++ API."""
 
 import argparse
 import json
-import os
 import struct
 import subprocess
 import tempfile
@@ -12,6 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from apps.shared.inference import native_photo
 from tests import SAMPLE
 from training import MODELS
 from training import ROOT as TRAINING
@@ -19,13 +19,13 @@ from training.bundle import CATALOG, stage
 from training.recognition import ONNX_RECOGNIZERS
 
 ROOT = TRAINING.parent
-IOS = ROOT / "ios"
+IOS = ROOT / "apps" / "ios"
 LIB = IOS / "build/libonnxruntime.1.22.0.dylib"
-JAR = Path(os.getenv("PLATE_ORT", ROOT / "android/tools/cache/onnxruntime-1.22.0.jar")).expanduser()
+SHARED = ROOT / "apps/shared/inference"
 
 
 def compile_tools(work):
-    engine = ROOT / "android/app/src/main/java/dev/higgs/lpr/engine"
+    engine = ROOT / "apps/android/app/src/main/java/dev/higgs/lpr/engine"
     subprocess.run(
         [
             "javac",
@@ -33,15 +33,21 @@ def compile_tools(work):
             "17",
             "-encoding",
             "UTF-8",
-            "-cp",
-            JAR,
             "-d",
             work,
             *sorted(engine.glob("*.java")),
-            ROOT / "android/tools/Parity.java",
+            ROOT / "apps/android/tools/Parity.java",
+            ROOT / "apps/android/tools/ScanFolder.java",
         ],
         check=True,
     )
+    java_home = Path(subprocess.check_output(["/usr/libexec/java_home"], text=True).strip())
+    subprocess.run([
+        "clang++", "-std=c++17", "-O2", "-ffp-contract=off", "-dynamiclib",
+        "-I", SHARED, "-I", java_home / "include", "-I", java_home / "include/darwin",
+        "-isystem", IOS / "build/include", ROOT / "apps/android/app/src/main/cpp/bridge.cpp",
+        LIB, "-Wl,-rpath," + str(LIB.parent), "-o", work / "libhiggs_lpr.dylib",
+    ], check=True)
 
 
 def read_prediction(process, frame):
@@ -81,7 +87,7 @@ def compare(work, image_path, models=MODELS, *, recognizer=None, switch_to=None,
             "-O2",
             "-ffp-contract=off",
             "-I",
-            IOS / "HiggsLPR",
+            ROOT / "apps/shared/inference",
             "-isystem",
             IOS / "build/include",
             IOS / "Tests/Parity.cpp",
@@ -93,7 +99,7 @@ def compare(work, image_path, models=MODELS, *, recognizer=None, switch_to=None,
         check=True,
     )
     commands = [
-        ["java", "-cp", os.pathsep.join((str(work), str(JAR))), "Parity", assets, *files],
+        ["java", "-Xcheck:jni", "-Djava.library.path="+str(work), "-cp", str(work), "Parity", assets, *files],
         [binary, assets, *files],
     ]
     if image_path:
@@ -114,15 +120,22 @@ def compare(work, image_path, models=MODELS, *, recognizer=None, switch_to=None,
                 # A zero-width record selects a recognizer by 1-based command line index.
                 for child in children:
                     child.stdin.write(struct.pack("<ii", 0, files.index(published[recognizer]) + 1))
+            demo = stack.enter_context(subprocess.Popen(
+                [native_photo.executable(), assets / "pose26.onnx", assets / published[recognizer]],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            ))
+            stack.callback(demo.stdin.close)
             for group, image in frames:
                 if image is None or not all(2 <= v <= 4096 for v in image.shape[:2]):
                     raise ValueError("Unreadable or oversized input")
                 h, w = image.shape[:2]
                 frame = struct.pack("<ii", w, h) + cv2.cvtColor(image, cv2.COLOR_BGR2BGRA).tobytes()
                 android, ios = [read_prediction(child, frame) for child in children]
-                print(recognizer, group, "Android Java", android, "iOS C++", ios)
-                if android != ios:
-                    raise AssertionError(f"Mobile engines disagree on {group}")
+                print(recognizer, group, "Android JNI", android, "Apple C++", ios)
+                results = list(native_photo.scan(demo, image))
+                photo = (*results[0][:3], len(results)) if results else ("", None, None, 0)
+                if android != ios or photo != ios:
+                    raise AssertionError(f"Photo parity mismatch for {group}: demo={photo}, Android={android}, Apple={ios}")
                 if not image_path:
                     expected = {
                         "blank": ("", None, None, 0),
@@ -131,6 +144,9 @@ def compare(work, image_path, models=MODELS, *, recognizer=None, switch_to=None,
                     }[group]
                     if android != expected or ios != expected:
                         raise AssertionError(f"Unexpected result for {group}")
+            demo.stdin.close()
+            if demo.wait(timeout=20):
+                raise RuntimeError("Demo engine failed")
         for child in children:
             child.stdin.write(bytes(8))
             child.stdin.flush()
@@ -148,8 +164,8 @@ def main(argv=None):
         "--switch-to", choices=ONNX_RECOGNIZERS, help="replay with another recognizer and switch back"
     )
     args = parser.parse_args(argv)
-    if not JAR.is_file() or not LIB.is_file():
-        raise SystemExit("Set PLATE_ORT and run uv run --no-group train ios/prepare.py first.")
+    if not LIB.is_file():
+        raise SystemExit("Run uv run --no-group train apps/ios/prepare.py first.")
     with tempfile.TemporaryDirectory() as folder:
         compare(
             Path(folder),

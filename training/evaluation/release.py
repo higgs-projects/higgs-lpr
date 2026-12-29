@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from inference import rules
+from apps.shared.inference import generate_rules as rules
 from training import MODELS, ROOT, file_sha256
 from training.bundle import POSE, detector_path, recognition_path
 
@@ -22,8 +22,8 @@ def runtime(run, roles, models=MODELS):
         )
 
     for java, name in (
-        (True, "android/app/src/main/java/dev/higgs/lpr/engine/Rules.java"),
-        (False, "ios/HiggsLPR/Rules.hpp"),
+        (True, "apps/android/app/src/main/java/dev/higgs/lpr/engine/Rules.java"),
+        (False, "apps/shared/inference/Rules.hpp"),
     ):
         if (ROOT.parent / name).read_text() != rules.generate(java):
             raise ValueError("Generated inference rules are stale")
@@ -39,7 +39,7 @@ def runtime(run, roles, models=MODELS):
             candidate,
             candidate if name == "cnn_ctc" else fallback,
         ),
-        rules_sha256=file_sha256(ROOT.parent / "inference/rules.py"),
+        rules_sha256=file_sha256(ROOT.parent / "apps/shared/inference/generate_rules.py"),
         settings={field[0]: field[3] for field in rules.FIELDS},
     )
 

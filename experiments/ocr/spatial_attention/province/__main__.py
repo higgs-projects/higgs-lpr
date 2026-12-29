@@ -15,7 +15,7 @@ def main():
     parser.add_argument("stage", choices=("plan", "queue", "report"))
     parser.add_argument("--run", required=True)
     parser.add_argument("--after", required=True)
-    parser.add_argument("--reference", default="reference-comparison-mixed-01/clearlpr")
+    parser.add_argument("--reference", default="baselines/reference-comparison-mixed-01/clearlpr")
     opts = parser.parse_args()
     root, previous = OUTPUT / opts.run, OUTPUT / opts.after
     if (

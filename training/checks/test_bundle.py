@@ -29,10 +29,8 @@ class BundleTests(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def test_mobile_contract(self):
-        java = (ROOT.parent / "android/app/src/main/java/dev/higgs/lpr/engine/PlateEngine.java").read_text()
-        cpp = (ROOT.parent / "ios/HiggsLPR/Core.hpp").read_text()
+        cpp = (ROOT.parent / "apps/shared/inference/Core.hpp").read_text()
         for alphabet in (ALPHABET, SYMBOLS):
-            self.assertIn(alphabet, java)
             self.assertIn(alphabet, cpp)
         self.assertIn("".join(COLORS), cpp)
         selected = json.loads((MODELS / "selection.json").read_bytes())["recognizer"]

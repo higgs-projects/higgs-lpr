@@ -1,0 +1,108 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Higgs LPR · 清晰度与昼夜评测</title>
+<style>
+:root{color-scheme:light;--ink:#132e42;--teal:#006954;--rule:#d7e4e6;--muted:#526778}
+*{box-sizing:border-box}body{margin:0;background:#f4f7f8;color:var(--ink);font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:36px 26px}header{font-weight:700;letter-spacing:2px;color:var(--teal)}
+h1{font-size:clamp(24px,4.2vw,38px);margin:6px 0}h2{font-size:21px;margin:32px 0 8px}
+p{color:var(--muted);margin:5px 0 14px;max-width:90ch}
+#controls{display:flex;gap:12px;flex-wrap:wrap;padding:14px 0;align-items:flex-end;border-block:1px solid var(--rule)}
+label,summary{color:var(--teal);font-weight:600}select{display:block;padding:8px 12px;margin-top:4px;font:inherit;background:white;color:var(--ink);border:1px solid #adbec7;border-radius:6px}
+.scroll{overflow:auto;border-radius:10px;border:1px solid var(--rule);background:white}
+table{border-collapse:separate;border-spacing:0;text-align:right;white-space:nowrap;width:100%;font-size:14px}
+th,td{padding:10px 14px;border-bottom:1px solid #e6eef0}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#eef4f5;font-weight:600;z-index:1}
+th{background:#193649;color:white;font-weight:600}th:first-child{color:var(--ink)}tr:last-child td{border-bottom:0}
+td.top{background:#ddf4e9;color:#005943;font-weight:700}small{display:block;color:#607480;font-weight:400}
+#high{margin:15px 0;background:#e0f1ef;border-radius:8px;color:#075d54;padding:14px}
+summary{cursor:pointer;padding:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}
+article{background:white;border:1px solid var(--rule);border-radius:10px;padding:14px}
+article img{object-fit:contain;}article img:first-of-type{width:34%}article img+img{width:62%;margin-left:4%;image-rendering:pixelated}
+article div{display:flex;justify-content:space-between;gap:6px;border-top:1px solid #f1f3f5;padding:3px 0}article small{margin:4px 0 8px}
+b.ok{color:#007357}b.bad{color:#af361e}a{color:var(--teal)}.note{color:#8c4f13}
+@media(max-width:620px){main{padding:18px 10px}td,th{padding:8px}#controls{gap:6px}label{font-size:13px}select{padding:7px 5px}}
+</style></head><body><main>
+<header>HIGGS LPR　 /　 OCR-05</header><h1>车牌清晰度、光照与读号错误</h1>
+<p>同一批标注裁图，三种 D 组识别模型。原版 CTC 和 ClearLPR 仅作参照。实拍合计按记录数加权，合成验证集单列。</p>
+<p class="note" id="warning"></p>
+<div id="controls">
+<label>来源<select id="source"></select></label>
+<label>时段<select id="period"><option value="all">全部时段</option><option value="day">估计白天</option><option value="night">估计夜晚</option><option value="uncertain">时段不明</option></select></label>
+<label>指标<select id="metric"><option value="plate_rate">整牌识别率</option><option value="first_rate">首字识别率</option><option value="length_error">长度错误率 ↓</option><option value="province_rate">31 省首字识别率</option><option value="wan_chuan_rate">皖误读为川的比例 ↓</option></select></label>
+<label>权重<select id="weights"><option value="official">按原始划分</option><option value="unique">来源内照片去重</option></select></label>
+</div>
+<div id="high"></div>
+<h2>五档清晰度</h2><p>绿色为三个 D 组中的最佳值。小字为分子 / 分母。少于 50 条的分组以 * 提醒，横线表示无分母。</p>
+<div class="scroll" id="levels"></div>
+<h2>图像退化类型</h2><p>同一块牌可以有多个特征。方向性拖影可能与运动有关，整体软化可能与失焦有关。类型没有真实成因标注，各行不可相加。</p>
+<div class="scroll" id="types"></div>
+<h2>分来源、分时段</h2><p>此表固定显示所有来源和时段，沿用上方指标及权重。暗色车身、阴影和夜间补光会干扰时段估计。</p>
+<div class="scroll" id="lighting"></div>
+<h2>统一清晰度分布后，昼夜还差多少</h2>
+<p>按实拍合计中有昼夜估计的样本计算五档占比，再用这组固定占比分别加权白天、夜晚各档的整牌识别率。此表跟随去重选项，未控制来源和省份分布，无法据此判断光照的因果效应。</p>
+<div class="scroll" id="adjusted"></div>
+<h2>原图和裁图抽查</h2><p>按图像摘要从四库各分组联合选例。示例固定，不随指标筛选。绿色与标注一致，红色与标注有差异。整车图缩略展示，实际识别用各模型原生尺寸。</p>
+<div class="grid" id="examples"></div>
+<h2>方法与限制</h2>
+<p>CCPD2019、CCPD2020、CRPD 采用上游 test，CLPD 采用项目整库留测，CBLPRD 采用合成 val。原始划分保留跨子集重复，去重视图按同来源内照片 SHA-256、牌序和真值保留一条。未用 corrected、custom、格式修正、YOLO 或补读。</p>
+<p id="missing"></p>
+<p>按四角校正到 168 × 48 的灰度裁图统一分级，计分去掉边缘。CNN+CTC 和 SVTR-T 用 168 × 48 直裁，SpatialAttention 与 ClearLPR 使用此前相同索引 160 × 64 直裁的逐条读号。原版 CTC 保留原始输出。</p>
+<p>图像清晰度为字符区域的可见细节。用轻平滑后水平和垂直灰度差分标准差 gx、gy 与灰度标准差 c，计算 (0.55gx+0.45gy)^0.57 × [(0.6gx+0.4gy)/(c+4)]^0.43。按 2.85、2.10、1.45、0.95 从高到低分级。L4 不能认定为人眼不可辨，低对比和噪声也会影响得分。</p>
+<p>实拍按整车灰度估计时段。白天要求全图均值至少 94、上部均值至少 79、90 分位至少 128、暗像素不超过 34%。夜晚要求全图均值不超过 47、上部均值不超过 58、上部亮区不超过 6%，且暗像素至少 52% 或 90 分位不超过 76。其余保留为不确定，合成裁图不判时段。这些是探索性分组，不能作为白天 99.5% 和夜晚 98.5% 的验收依据。</p>
+<p>原图牌宽低于 92 或高度低于 25 像素标记低分辨率。其他规则检查方向衰减、双向软化、高光饱和、暗部高频、8 像素边界突变及对比度。分组不读取模型输出。来源、字体、省份、场景质量相互关联，不能仅凭分组差异推断因果。</p>
+</main><script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id), labels=data.labels, names=data.names, models=data.models;
+const sourceName=k=>k==='real'?'实拍合计':(k==='cblprd'?'CBLPRD 合成':k.toUpperCase());
+const num=n=>n.toLocaleString('en-US'), pct=n=>n==null?'—':(n*100).toFixed(2)+'%';
+const map={plate_rate:['correct','n'],first_rate:['first','n'],length_error:['wrong_length','evaluated'],province_rate:['province_correct','provinces'],wan_chuan_rate:['wan_chuan','wan']};
+const sources=['real',...data.sources];
+const groups=['L0','L1','L2','L3','L4'];
+const types=['directional','diffuse','small','glare','noisy_dark','blocks','low_contrast','other'];
+el('source').innerHTML=sources.map(k=>'<option value="'+k+'">'+sourceName(k)+'</option>').join('');
+el('warning').textContent=(data.preview?'阶段性样本，尚非全量。':'')+'昼夜和模糊类型由图像估计，未取得官方时段或退化成因标签。';
+function show(){
+ const s=el('source').value, w=el('weights').value,m=el('metric').value,err=m==='length_error'||m==='wan_chuan_rate';
+ if(s==='cblprd')el('period').value='all';
+ el('period').disabled=s==='cblprd';
+ const p=el('period').value,R=data.records.filter(r=>r.weights===w);
+ const row=(key,dim,group,time)=>models.map(net=>R.find(r=>r.source===key&&r.dimension===dim&&r.period===time&&r.group===group&&r.model===net));
+ const [a,b]=map[m];
+ function table(id,list){
+ const head=['分组','数量',...models.map(k=>names[k])];
+ el(id).innerHTML='<table><thead><tr>'+head.map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+list.map(([label,rs])=>{
+ const n=rs[0]?.[b]||0;
+ const best=n?(err?Math.min:Math.max)(...rs.slice(0,3).map(r=>r[m])):null;
+ return '<tr><td>'+label+'</td><td>'+num(n)+(n&&n<50?' *':'')+'</td>'+rs.map((r,i)=>!n?'<td>—</td>':'<td class="'+(i<3&&r[m]===best?'top':'')+'">'+pct(r[m])+'<small>'+num(r[a])+' / '+num(n)+'</small></td>').join('')+'</tr>';
+ }).join('')+'</tbody></table>';
+ }
+ const all=row(s,'overall','all',p);
+ el('high').textContent=sourceName(s)+'　·　'+(labels[p]||'全部时段')+'　·　'+num(all[0]?.[b]||0)+' 条　　'+models.slice(0,3).map((net,i)=>names[net]+' '+pct(all[i]?.[m])).join('　');
+ table('levels',[['有效样本',all],...groups.map(g=>[g+' '+labels[g],row(s,'level',g,p)])]);
+ table('types',types.map(g=>[labels[g],row(s,'type',g,p)]));
+ table('lighting',sources.flatMap(k=>(k==='cblprd'?['na']:['day','night','uncertain']).map(t=>[sourceName(k)+' · '+labels[t],row(k,'overall','all',t)])));
+ const times=['day','night'];
+ const strata=times.map(t=>groups.map(g=>row('real','level',g,t)));
+ const totals=times.map(t=>row('real','overall','all',t));
+ const count=totals.reduce((n,r)=>n+(r[0]?.n||0),0);
+ const weights=groups.map((_,i)=>strata.reduce((n,r)=>n+(r[i][0]?.n||0),0)/count);
+ const standardized=(t,i)=>strata[t].every(v=>v[i])?strata[t].reduce((a,v,j)=>a+weights[j]*v[i].plate_rate,0):null;
+ el('adjusted').innerHTML='<table><thead><tr><th>实拍合计</th><th>估计白天</th><th>估计夜晚</th><th>同分布白天</th><th>同分布夜晚</th></tr></thead><tbody>'+models.map((k,i)=>'<tr><td>'+names[k]+'</td>'+[...totals.map(r=>r[i]?.plate_rate),standardized(0,i),standardized(1,i)].map(v=>'<td>'+pct(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+ const orig=row(s,'protocol','all','all')[0];
+ el('missing').textContent=sourceName(s)+'所选权重共有 '+num(orig.n)+' 条，其中 '+num(orig.n-orig.evaluated)+' 条无法裁图，保留在原始成绩，分级表只计有效裁图。首字按第一个字符比较，含特殊牌。31 省首字仅统计真值首字为省份简称的记录。空读算长度错误。皖误读为川的分母仅包含真值首字为皖的有效裁图。';
+}
+document.querySelectorAll('select').forEach(o=>o.onchange=show);show();
+const titles={ctc_win:'CTC 读对、Spatial 读错',ctc_miss:'CTC 读错、另两组读对',length:'两种 CTC 长度出错',all_miss:'三个 D 组都错',clear:'三个 D 组都对'};
+for(const k of [...groups.flatMap(g=>[g+'-day',g+'-night']),...types,...Object.keys(titles)]){
+ const r=data.samples[k];if(!r)continue;
+ const a=document.createElement('article');
+ const put=(tag,t,cls='')=>{const z=document.createElement(tag);z.textContent=t;z.className=cls;a.append(z)};
+ put('strong',(titles[k]||labels[k]||labels[r.level])+' · '+r.level+' · '+labels[r.period]);
+ put('small',sourceName(r.source)+' / '+r.subset+'　索引行 '+r.line+'　牌序 '+r.plate_index);
+ for(const img of [r.scene,r.crop]){const z=new Image();z.src=img;a.append(z)}
+ for(const key of ['truth',...models]){
+ const d=document.createElement('div');d.textContent=names[key]||'原始标注';
+ const b=document.createElement('b');b.textContent=r[key]||'空读';b.className=key==='truth'?'':r[key]===r.truth?'ok':'bad';d.append(b);a.append(d);
+ }
+ el('examples').append(a);
+}
+</script></body></html>

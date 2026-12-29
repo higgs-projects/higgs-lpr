@@ -17,6 +17,7 @@ from training.recognition.samples import training_crops
 from training.recognition.spatial_attention.net import SpatialAttention
 from training.recognition.spatial_attention.train import extract_features
 
+from .. import study_input
 from ..sources import experiment_sources
 
 
@@ -106,7 +107,7 @@ def main():
     if opts.stage == "prepare":
         if not opts.previous:
             parser.error("prepare requires --previous")
-        prepare(args, root, OUTPUT / settings(opts.previous).run)
+        prepare(args, root, study_input(OUTPUT, settings(opts.previous).run))
     elif opts.stage in ("queue", "report", "replay"):
         from .queue import run_queue
         from .report import render, replay

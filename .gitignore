@@ -67,7 +67,7 @@ build/
 .cxx/
 *.class
 *.jar
-!android/gradle/wrapper/gradle-wrapper.jar
+!apps/android/gradle/wrapper/gradle-wrapper.jar
 *.apk
 *.aab
 *.apks

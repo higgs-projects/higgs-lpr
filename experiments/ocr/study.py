@@ -21,7 +21,7 @@ from training.recipes.ablation import paired_recipes
 from training.recipes.ablation.orders import index_data, make_orders
 from training.recognition import INPUTS, WEIGHTS
 
-from . import ARMS, NETWORKS, SOURCES
+from . import ARMS, NETWORKS, SOURCES, study_input
 from .evaluation import checked, destination, evaluate, historical, recognizer, references, run_dir
 from .paired import cache_ctc, fit
 from .report import HISTORY, render
@@ -31,7 +31,7 @@ from .spatial_attention.province.report import result_path
 HERE = Path(__file__).resolve().parent
 
 
-def settings(name, net, cfg):
+def settings(name, net, cfg, model, recipe, *, device="mps"):
     args = parse_args(
         [
             "train",
@@ -42,9 +42,9 @@ def settings(name, net, cfg):
             "--run",
             name,
             "--recipe",
-            cfg["recipe"],
+            str(recipe),
             "--device",
-            "mps",
+            device,
             "--recognition-epochs",
             str(cfg["epochs"]),
             "--recognition-batch",
@@ -53,8 +53,9 @@ def settings(name, net, cfg):
         ],
         output=OUTPUT,
     )
+    args.study_optimizer = model["optimizer"]
     if net == "svtr":
-        run = OUTPUT / cfg["svtr"]
+        run = OUTPUT / model["previous_run"]
         args.recognition_weights = run / "recognition" / WEIGHTS["svtr"].name
         verify(args.recognition_weights, read(run / "run.json")["checkpoints"]["recognition"])
     return args
@@ -75,35 +76,41 @@ def prepare(root, previous):
     cfg = tomllib.loads((HERE / "study.toml").read_text())
     if set(cfg) != {"training", "arms"} or set(cfg["arms"]) != set(ARMS):
         raise ValueError("Expected [training] and a recipe for every training arm in [arms]")
+    models = cfg["models"] = {net: tomllib.loads((HERE / net / "study.toml").read_text()) for net in NETWORKS}
     train = cfg["training"]
-    old = OUTPUT / train["previous"]
+    old = OUTPUT / models["cnn_ctc"]["previous_run"]
     prior = read(old / "run.json")
     predecessor = read(previous / "plan.json")
     cache = OUTPUT / predecessor["study"]["previous"]
     verify(cache / "run.json", predecessor["study"]["previous_sha256"])
     verify(cache / "cache.json", predecessor["study"]["cache_sha256"])
-    older = OUTPUT / read(cache / "run.json")["study"]["previous"]
+    older = study_input(OUTPUT, read(cache / "run.json")["study"]["previous"])
     verify(older / "run.json", read(cache / "split.json")["baseline_sha256"])
     if prior["sampling"] != read(older / "run.json")["sampling"] or prior["data"] != predecessor["data"]:
         raise ValueError("Image index does not match mixed-01")
-    args = {net: settings(root.name, net, train) for net in NETWORKS}
+    # The paired experiment reuses this run's cohort, including its original source selection.
+    recipe = old / "recipe.toml"
+    if Path(prior["args"]["recipe"]["path"]).stem != train["recipe"]:
+        raise ValueError("Study recipe differs from the paired training cohort")
+    verify(recipe, prior["args"]["recipe"]["sha256"])
+    args = {net: settings(root.name, net, train, models[net], recipe) for net in NETWORKS}
     metas = {net: native_metadata(a, prior) for net, a in args.items()}
-    for net, key in zip(NETWORKS, ("previous", "spatial", "svtr"), strict=True):
+    for net in NETWORKS:
         meta = metas[net]
-        history = read(OUTPUT / train[key] / "run.json")
+        history = read(OUTPUT / models[net]["previous_run"] / "run.json")
         if (
             history["sampling"] != prior["sampling"]
             or history["data"] != prior["data"]
             or meta["rectification"] != history["rectification"]
             or net != "svtr"
             and meta["initial"] != history["initial"]
-            or meta["args"]["recipe"] != prior["args"]["recipe"]
+            or meta["args"]["recipe"]["sha256"] != prior["args"]["recipe"]["sha256"]
             or meta["args"]["color_epochs"] != prior["args"]["color_epochs"]
         ):
             raise ValueError(f"Baseline drift: {net}")
     base = args["cnn_ctc"].recipe
     recipes = paired_recipes(base, cfg["arms"])
-    snapshot = historical(args["cnn_ctc"], train, metas)
+    snapshot = historical(args["cnn_ctc"], cfg, metas)
     numbers, sources, quality = index_data(cache, prior)
     cohort = len(sources)
     plan = dict(
@@ -221,7 +228,7 @@ def execute(root, previous, stage, status):
     status(root, "verifying", after=previous.name)
     verify_previous(root, previous, plan)
     cnn = args["cnn_ctc"]
-    cfg = plan["config"]["training"]
+    cfg = plan["config"]
     if (
         json.loads(json.dumps(check_data(cnn), default=str)) != plan["metadata"]["cnn_ctc"]["data"]
         or color.prepare(cnn.color, cnn.tasks["recognition"]) != plan["metadata"]["cnn_ctc"]["color"]
@@ -230,7 +237,7 @@ def execute(root, previous, stage, status):
     if not torch.backends.mps.is_available() or any(a.recognition_device != "mps" for a in args.values()):
         raise RuntimeError("MPS is required")
     status(root, "preparing_crops")
-    bgr, colors = cache_ctc(copy(cnn), OUTPUT / cfg["previous"], root, numbers)
+    bgr, colors = cache_ctc(copy(cnn), OUTPUT / cfg["models"]["cnn_ctc"]["previous_run"], root, numbers)
     verify(cache / "rgb.npy", read(cache / "cache.json")["hashes"]["rgb.npy"])
     rgb = np.load(cache / "rgb.npy", mmap_mode="r", allow_pickle=False)
     for net, refs in references(cfg).items():

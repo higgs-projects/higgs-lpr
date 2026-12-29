@@ -1,0 +1,5 @@
+previous_run = "baselines/svtr-mixed-01-r2"
+
+[optimizer]
+learning_rate = 0.00005
+weight_decay = 0.05

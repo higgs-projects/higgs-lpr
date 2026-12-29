@@ -2,12 +2,19 @@
 
 比较省份配额、场景分层、字符形变和特殊牌补抽对整牌及首字的影响。用标注裁图评测单个模型，定位和补读另做[推理策略消融](../inference/README.md)。
 
+## 按模型查看
+
+[CNN + CTC](cnn_ctc/README.md) · [SpatialAttention](spatial_attention/README.md) · [SVTR-T](svtr/README.md)
+
+各模型目录提供实验配置和本机结果入口。三者共用[训练器](paired.py)、[评测器](evaluation.py)和[分组配置](study.toml)。输出目录由队列负责写入，模型页面链接到同一份结果。
+
 ## 专项实验
 
+- [清晰度、模糊类型和昼夜](quality/README.md)按同一批裁图对比三个 D 组的整牌、首字、长度错误和皖川混淆，附原版对照及错例。
 - SpatialAttention 按[长度与重复字符](spatial_attention/README.md) → [逐层解冻](spatial_attention/vision/README.md) → [省份首字](spatial_attention/province/README.md)运行。后一阶段复用前一阶段的结果。
 - [SVTR-T 诊断](svtr/README.md)区分 CTC 解码错误和模型打分错误。
 
-[统一评测](../../docs/research.md#评测协议)输出标注版式和原裁图两个成绩。原版 CNN + CTC 遇到标注双层时拆行。旧基线复现校验使用 `total.raw_crop.exact`。旧队列使用冻结代码，比较新旧结果时先核对协议。
+[统一评测](../../docs/research.md#评测协议)输出标注版式和原裁图两个成绩。原版 CNN + CTC 遇到标注双层时拆行。旧基线复现校验使用 `total.raw_crop.exact`。历史实验使用冻结代码，比较新旧结果时先核对协议。
 
 ## 对照设计
 
@@ -32,11 +39,13 @@
 
 ## 数据与复现
 
-- **样本**　已排队实验锁定旧版 `mixed-01` 的 324,216 张训练图和 22,438 张验证图。前者包含 SpatialAttention 专项曾留作开发集的 16,312 张图。测试集仅用于最终报告。
-- **预算**　种子 3912，批量 32，每轮抽取 262,144 次，15 轮覆盖训练池。三种模型共用同组逐轮索引。SpatialAttention 复用 `spatial-03` 像素缓存，两款 CTC 共用约 8.4 GB 的 BGR 缓存。
+- **样本**　`ocr-05` 使用 `mixed-01` 的 324,216 个训练样本和 22,438 个验证样本。前者包含 SpatialAttention 专项曾留作开发集的 16,312 个样本。测试集仅用于最终报告。
+- **预算**　种子 3912，批量 32，每轮抽取 262,144 次，共 15 轮。三种模型共用同组逐轮索引。SpatialAttention 复用 `spatial-03` 像素缓存，两款 CTC 共用约 8.4 GB 的 BGR 缓存。
 - **选模**　[训练器](paired.py)在 MPS 上更新参数。SpatialAttention 用八位置交叉熵，两款 CTC 在 CPU 计算 CTC 损失，有颜色标注时加 0.2 倍颜色损失。按验证集整牌正确数、底色正确数、较早轮次依次选优，再单独补训颜色头 15 轮。无蒸馏，不自动发布。
 
-从仓库根目录运行。示例依赖本机已有的 `spatial-04` 计划、上轮缓存及 [study.toml](study.toml) 指定的基线。首次训练单个模型请用[训练指南](../../training/README.md)。
+历史对照、上轮权重和配方保存在 `training/output/baselines/`。每个模型的 `study.toml` 指定 `previous_run`，公共配置指定 `reference`，路径均相对 `training/output/`。实验自己的 `<run>/baselines/` 只存该实验的对照评测。
+
+从仓库根目录运行。示例依赖本机已有的 `spatial-04` 计划、上轮缓存和各模型指定的起始权重。首次训练单个模型请用[训练指南](../../training/README.md)。
 
 ```bash
 uv run --offline --locked --no-sync python -Bu -m experiments.ocr plan --run ocr-next --after spatial-04
@@ -45,28 +54,42 @@ uv run --offline --locked --no-sync python -Bu -m experiments.ocr queue --run oc
 
 `plan` 在 CPU 上核对数据、权重和采样顺序。`queue` 每分钟检查前置任务，待其完成并释放锁后核验 48 份评测，再启动训练。[评测器](scoring.py)在 CPU 上运行 ONNX。
 
+### 从数据集到一个训练批次
+
+以已冻结的 `ocr-05 / SVTR-T / F` 为例。每个训练样本对应一块车牌，同一辆车的不同图片可以对应不同样本。
+
+```mermaid
+flowchart TD
+    M["识别清单 · 车牌号、图片位置、划分"] --> P["按冻结 mixed 配方筛来源并隔离留出数据"]
+    P --> T["训练池 · 324,216 条车牌样本，行号固定"]
+    T --> S["F 组采样 · 省份配额 → 场景分层 → 特殊牌补抽"]
+    S --> O["sampling/F/1.npy · 第 1 轮的 262,144 个行号"]
+    T --> C["按相同行号准备裁图、号码和颜色"]
+    O --> B["每批取 32 个行号，读取对应裁图和标签"]
+    C --> B
+    B --> F["字符形变与归一化 → SVTR-T 更新权重"]
+    M --> V["固定验证集 · 22,438 条"]
+    F --> E["每轮验证整牌准确率，选择权重"]
+    V --> E
+```
+
+当前源码的[基础采样器](../../training/recipes/sampling.py)负责构建样本池，[分组采样器](../../training/recipes/ablation/orders.py)写逐轮索引，[训练器](paired.py)按索引取图。复现旧实验以其 `plan.json`、`orders.json` 和冻结快照为准。历史 `ocr-05` 的训练池含旧 `custom` 来源，当前 [mixed 配方](../../training/recipes/mixed.toml)仅选择 CCPD2019、CCPD2020、CRPD、CLPR。
+
 ## 队列与恢复
 
 新实验换用新名称。中断后重跑原 `queue` 命令，从最近完整轮次恢复，跳过已验证的导出和评测。同一时间只运行一个同名队列。保留前置实验、配方、数据和 `training/output/.snapshots/<run>/`，已有快照的任务会校验并使用对应代码。
 
 ### macOS 后台运行
 
-在 macOS **终端** 中进入项目根目录，独立启动已有 `training/output/<队列>/start.sh` 的队列和[本机看板](http://127.0.0.1:8765/)。避免从 Codex 内直接提交，macOS 退出应用时可能一并卸载关联任务。首次使用时，若项目在“文稿”目录，需在 macOS 弹窗允许 Python 访问。
+在 macOS「终端」的项目根目录安装后台队列和[本机看板](http://127.0.0.1:8765/)。每个队列需已有 `training/output/<run>/start.sh`。项目位于「文稿」时，首次启动可能需要授权 Python 访问。
 
 ```bash
-uv run --locked --no-sync -m experiments.launch install monitor spatial-03 spatial-04 ocr-05
-uv run --locked --no-sync -m experiments.launch cleanup-after spatial-03 spatial-04 ocr-05
-uv run --locked --no-sync -m experiments.launch status monitor spatial-03 spatial-04 ocr-05
-curl -fsS http://127.0.0.1:8765/api/runs -o /dev/null
+uv run --locked --no-sync -m experiments.launch install monitor ocr-next
+uv run --locked --no-sync -m experiments.launch cleanup-after ocr-next
+uv run --locked --no-sync -m experiments.launch status monitor ocr-next
 ```
 
-已有进程持有队列锁或占用监控端口时，后台服务等待其释放。训练进度以 `<实验名>.log` 和 `queue.log` 为准。异常退出后从上一完整轮恢复，15 分钟内最多尝试启动 3 次。达到上限后检查 `training/output/.services/<队列>.log`，处理错误再执行 `start`。正常完成的队列不会重跑。
-
-`install` 在 `~/Library/LaunchAgents/` 写入各自的 `dev.higgs.lpr.*.plist` 并启动，下次登录时自动加载。`start` 只启动，`stop` 只停止当前服务。外部单独启动的 tmux 任务不受影响。
-
-`cleanup-after` 把队列名单写入 `training/output/.services/cleanup.json`。看板的 Python 守护进程每分钟检查一次，无需打开网页。整组训练和评测成功、队列锁释放且进程正常退出后，自动卸载对应的训练服务并删除其登录配置。看板、模型、日志和评测结果保留。中断或失败时保留队列，清理进度记录在 `training/output/.services/monitor.log`。
-
-省略 `cleanup-after` 时保留登录配置。手动执行 `uninstall` 会立即停止所选服务并移除其登录配置。
+看板在训练和评测完成、队列退出并释放锁后移除已登记的训练服务。中断时会从上一完整轮恢复，15 分钟内最多尝试启动 3 次。若停止重试，查看 `training/output/.services/<队列>.log`，修复后执行 `start`。
 
 ## 产物
 

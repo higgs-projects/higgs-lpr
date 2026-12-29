@@ -26,9 +26,9 @@
 
 ## Mac 实验模型
 
-[Mac 构建](../macos/README.md#识别模型)以 `--macos` 打包六个识别器。优先使用 `recognition/` 下同名正式发布版。SVTR-T 和 TransLPRNet 正式发布前使用 `experimental/` 的快照，菜单显示验证集选中的轮次。原版 CNN + CTC 和 ClearLPR 来自 `reference/`。缺文件、摘要错误或接口不匹配会中止构建。
+[Mac 构建](../apps/macos/README.md#识别模型)以 `--macos` 打包六个识别器。优先使用 `recognition/` 下同名正式发布版。SVTR-T 和 TransLPRNet 正式发布前使用 `experimental/` 的快照，菜单显示验证集选中的轮次。原版 CNN + CTC 和 ClearLPR 来自 `reference/`。缺文件、摘要错误或接口不匹配会中止构建。
 
-构建已附带的模型只需要 Xcode 和系统 Python。要更新快照，在有对应实验目录的机器上按需运行以下命令，再执行 `bash macos/build.sh`。
+构建已附带的模型只需要 Xcode 和系统 Python。要更新快照，在有对应实验目录的机器上按需运行以下命令，再执行 `bash apps/macos/build.sh`。
 
 ```bash
 uv run --locked -m training.experimental svtr training/output/svtr-mixed-01
@@ -43,8 +43,8 @@ uv run --locked -m training.experimental translprnet training/output/trans01
 | --- | --- |
 | [本机 Demo 和测速](../tests/README.md) | `--recognizer cnn_ctc` |
 | [按来源评测](../training/data/README.md) | `uv run --locked -m training.benchmark clpd --recognizer cnn_ctc` |
-| [Android](../android/README.md) | `./gradlew :app:assembleDebug -PLPR_RECOGNIZER=cnn_ctc` |
-| [iOS](../ios/README.md) | 在 `xcodebuild` 命令中加入 `LPR_RECOGNIZER=cnn_ctc` |
-| [macOS](../macos/README.md) | `LPR_RECOGNIZER=cnn_ctc bash macos/build.sh` |
+| [Android](../apps/android/README.md) | `./gradlew :app:assembleDebug -PLPR_RECOGNIZER=cnn_ctc` |
+| [iOS](../apps/ios/README.md) | 在 `xcodebuild` 命令中加入 `LPR_RECOGNIZER=cnn_ctc` |
+| [macOS](../apps/macos/README.md) | `LPR_RECOGNIZER=cnn_ctc bash apps/macos/build.sh` |
 
 [打包脚本](../training/bundle.py)的 `--mobile` 模式包含正式发布的端侧识别器和两款原版，`--macos` 模式额外包含实验模型。包内共用 `models/pose26.onnx`，每个识别器保留 `recog_<模型名>.onnx` 文件名。`models/recognizers.json` 列出默认值、菜单名称、文件、字表和权重摘要。构建参数只改默认值，用户选择优先。省略平台参数时导出单个 `recog.onnx` 和配套的 `interface.json`。

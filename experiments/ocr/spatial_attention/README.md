@@ -1,4 +1,16 @@
-# SpatialAttention 长度与重复字符消融
+# SpatialAttention 实验
+
+A 组评测原版 ClearLPR，B–F 从 ClearLPR 起步，复用已训练的颜色头。 [模型实验配置](study.toml)记录上一轮运行和优化器设置；轮数、批量及 B–F 采样方案见[共用实验表](../study.toml)。
+
+**本机 ocr-05 结果**　[A 基线](../../../training/output/ocr-05/baselines/spatial_attention/A/) · [B](../../../training/output/ocr-05-spatial-attention-b/) · [C](../../../training/output/ocr-05-spatial-attention-c/) · [D](../../../training/output/ocr-05-spatial-attention-d/) · [E](../../../training/output/ocr-05-spatial-attention-e/) · [F](../../../training/output/ocr-05-spatial-attention-f/)
+
+看识别率打开[按数据集对比表](../../../training/output/ocr-05/comparison.md)中的 SpatialAttention 行。各训练组目录内，`recognition/validation.json` 记录逐轮验证，`benchmarks/` 保存完成后的分来源整牌 OCR 成绩。
+
+## 字符上下文消融
+
+[SlotContextBlock 四组消融](context/README.md)比较冻结、低学习率、首字独立和首字残差门控。[本机按数据集对比](../../../training/output/context-06/comparison.md)随每组全量评测更新。
+
+## 长度与重复字符消融
 
 [模型与常规训练](../../../training/recognition/spatial_attention/README.md) · [逐层解冻](vision/README.md) · [省份首字](province/README.md) · [三模型 A–F](../README.md)
 
@@ -17,7 +29,7 @@
 
 除 `color` 外，各组使用同一冻结颜色头。位置占用损失判断该位是否为空，相邻重复损失判断后一位是否等于前一位真值。以 `heads` 为对照，分别观察两种损失和组合效果。按验证集八位置全对数选模，同分依次看底色正确数和较早轮次。
 
-从仓库根目录运行，需要已有的基线和原版报告。新实验换用新名称。日志末尾的完成标记供[解冻实验](vision/README.md)读取。
+从仓库根目录运行，需要已有的基线和原版报告。`--previous` 接收运行名，先查 `training/output/`，再查 `training/output/baselines/`。新实验换用新名称。日志末尾的完成标记供[解冻实验](vision/README.md)读取。
 
 ```bash
 module=experiments.ocr.spatial_attention
@@ -25,7 +37,7 @@ out=training/output
 run=spatial-02-next
 uv run --locked --no-sync --offline -m "$module" prepare --run "$run" --previous spatial-attention-mixed-01
 uv run --locked --no-sync --offline -m "$module" queue --run "$run" \
-  --reference "$out/reference-comparison-mixed-01/clearlpr" --svtr "$out/svtr-mixed-01-r2" \
+  --reference "$out/baselines/reference-comparison-mixed-01/clearlpr" --svtr "$out/baselines/svtr-mixed-01-r2" \
   >> "$out/$run/queue.log" 2>&1
 ```
 

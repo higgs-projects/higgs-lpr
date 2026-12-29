@@ -74,6 +74,9 @@ def snapshot(folder, now):
     model = args["recognizer"]
     rec = folder / "recognition"
     log = folder.parent / (folder.name + ".log")
+    # A server may have only a pinned historical run.json for comparison.
+    if not rec.exists() and not log.exists() and "artifacts" in meta:
+        return None
     text, batches = progress(log, model)
     validation = read(rec / "validation.json")
     epochs = [

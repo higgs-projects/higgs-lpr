@@ -22,6 +22,7 @@ from training.pipeline import run_metadata
 from training.recipes.cohort import build_index, plan
 from training.recognition.export import export
 
+from ... import study_input
 from ...sources import experiment_sources
 from ..ablation import ARMS as PRIOR_ARMS
 from ..ablation import BEST
@@ -177,7 +178,7 @@ def evaluate(run, root, previous, reference):
 
 
 def render(root, previous, reference):
-    runs = {"ClearLPR": reference, "mixed-01": OUTPUT / read(previous / "run.json")["study"]["previous"]}
+    runs = {"ClearLPR": reference, "mixed-01": study_input(OUTPUT, read(previous / "run.json")["study"]["previous"])}
     runs.update({arm: previous.with_name(f"{previous.name}-{arm}") for arm in PRIOR_ARMS})
     runs.update({arm: root.with_name(f"{root.name}-{arm}") for arm in ARMS})
     lines = [
@@ -223,10 +224,11 @@ def main(*, replay=False):
     parser.add_argument("stage", choices=("plan", "queue", "report"))
     parser.add_argument("--run", required=True)
     parser.add_argument("--after", required=True)
-    parser.add_argument("--reference", default="reference-comparison-mixed-01/clearlpr")
+    parser.add_argument("--reference", default="baselines/reference-comparison-mixed-01/clearlpr")
     opts = parser.parse_args()
     args = settings(opts.run)
-    root, previous, reference = OUTPUT / args.run, OUTPUT / settings(opts.after).run, OUTPUT / opts.reference
+    root, reference = OUTPUT / args.run, OUTPUT / opts.reference
+    previous = study_input(OUTPUT, settings(opts.after).run)
     if (
         root == previous
         or (root / "run.json").exists()

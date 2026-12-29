@@ -6,7 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from experiments.ocr.snapshots import bind_local_inputs, restore, run_saved
+from experiments.ocr import study_input
+from experiments.ocr.snapshots import SnapshotOutput, bind_local_inputs, bind_saved_inputs, restore, run_saved
 from experiments.ocr.sources import experiment_sources
 from training import ROOT, file_sha256
 from training.artifacts import write_json
@@ -24,6 +25,25 @@ class SnapshotTests(unittest.TestCase):
         with patch("experiments.ocr.snapshots.subprocess.run") as child:
             self.assertFalse(run_saved(self.root, self.root.parent / "previous", "queue"))
             child.assert_not_called()
+
+    def test_live_and_frozen_studies_find_archived_inputs_without_aliases(self):
+        output = self.root.parent
+        archived = output / "baselines/previous"
+        archived.mkdir(parents=True)
+        for expected in (archived, output / "previous"):
+            expected.mkdir(exist_ok=True)
+            self.assertEqual(study_input(output, "previous"), expected)
+            self.assertEqual(SnapshotOutput(output) / "previous", expected)
+        self.assertEqual(study_input(output, "new"), output / "new")
+
+    def test_replay_rejects_changed_baseline_recipe(self):
+        output = self.root.parent
+        saved = output / "baselines/control/recipe.toml"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("changed")
+        recipe = {"path": str(output / "mixed.toml"), "sha256": "0" * 64}
+        with self.assertRaisesRegex(ValueError, "Missing original study recipe"):
+            bind_saved_inputs(output, {"args": {"recipe": recipe}}, "vision")
 
     def test_vision_evaluation_child_loads_snapshot_and_publishes_to_original_run(self):
         files = {
@@ -50,9 +70,8 @@ class SnapshotTests(unittest.TestCase):
         )
         self.assertEqual((self.root / "result").read_text(), "pinned")
 
-    def test_waiting_province_supervisor_can_still_dispatch(self):
-        # Running supervisors import this module only after the vision queue releases its lock.
-        from training.recognition.spatial_attention.province.queue import execute
+    def test_province_queue_dispatches_pinned_study(self):
+        from experiments.ocr.spatial_attention.province.queue import execute
 
         previous = self.root.parent / "previous"
         reference = self.root.parent / "reference"

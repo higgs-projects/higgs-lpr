@@ -45,6 +45,14 @@ def official_rows(index, split):
         yield from (row for row in map(json.loads, source) if row["origin_split"] == split)
 
 
+def lighting_score(counts, period):
+    plates, exact = counts["plates"], counts["exact"]
+    errors_per_200 = {"day": 1, "night": 3}.get(period)
+    target = plates - plates * errors_per_200 // 200 if plates and errors_per_200 else None
+    return dict(plates=plates, exact=exact, accuracy=exact / plates if plates else None,
+                required_exact=target, meets_target=exact >= target if target is not None else None)
+
+
 def benchmark(
     root,
     key,
@@ -58,6 +66,7 @@ def benchmark(
     by_province=False,
     layout="annotated",
     diagnostic=False,
+    on_predictions=None,
 ):
     if diagnostic and key != "custom":
         raise ValueError("--diagnostic is only valid for custom")
@@ -93,20 +102,29 @@ def benchmark(
     def process(row):
         image = load_image(root, key, row)
         local = PrefixMetrics() if by_province else None
+        predictions = [] if on_predictions is not None else None
         return (
             row["subset"],
-            measure(row, image, recognition, cropper, local, audit=audit, layout=layout),
+            row.get("time_of_day", "unknown"),
+            measure(row, image, recognition, cropper, local, audit=audit, layout=layout,
+                    predictions=predictions),
             local,
+            predictions,
         )
 
     total, groups = Counter(), defaultdict(Counter)
+    lighting = defaultdict(Counter)
     provinces = PrefixMetrics() if by_province else None
     with ThreadPoolExecutor(workers) as pool:
         for chunk in batched(islice(rows, limit), max(64, 4 * workers)):
-            for subset, result, local in pool.map(process, chunk):
+            for row, (subset, period, result, local, predictions) in zip(chunk, pool.map(process, chunk), strict=True):
+                if on_predictions is not None:
+                    # Deliver valid plates in source order, independent of thread completion order.
+                    on_predictions(row, predictions)
                 if by_province:
                     provinces.merge(local)
                 groups[subset].update(result)
+                lighting[period if period in ("day", "night") else "unknown"].update(result)
     for counts in groups.values():
         total.update(counts)
     if limit is None and (
@@ -128,6 +146,7 @@ def benchmark(
         runtime="onnx-cpu",
         index_sha256=protocol["index_sha256"],
         total=metrics(total),
+        time_of_day={period: lighting_score(lighting[period], period) for period in ("day", "night", "unknown")},
         subsets={name: metrics(value) for name, value in groups.items()},
         **(provinces.report() if by_province else {}),
     )

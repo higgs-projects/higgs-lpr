@@ -43,6 +43,10 @@ class SpatialAttention(nn.Module):
     def restore(cls, path, device="cpu", *, require_color=False):
         state = spatial_state(path)
         model = cls(hidden=state["spatial.slot_context.conv1.conv.weight"].shape[0])
+        if "spatial.slot_context.isolated_prefix" in state:
+            model.spatial.slot_context.configure_prefix("isolated")
+        elif "spatial.slot_context.prefix_gate.weight" in state:
+            model.spatial.slot_context.configure_prefix("gated")
         if not any(key.startswith("color.") for key in state):
             if require_color:
                 raise ValueError("ClearLPR has no colour head. Train SpatialAttention before export.")

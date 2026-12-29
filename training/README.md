@@ -1,12 +1,20 @@
 # 模型训练与评测
 
-[训练单个模型](#训练与评测) · [消融实验](../experiments/README.md) · [正式训练、自动验收与人工发布](configs/README.md)
+YOLO 从整车图中找车牌，OCR 从车牌裁图中读号码。两者各自训练，都按下面三步走。
 
-所有命令在仓库根目录运行。常规训练和实验均保留独立输出。用 `formal` 按配置训练并自动验收，已有全量权重直接用 `accept`。
+| 阶段 | YOLO 定位 | OCR 读号 |
+| --- | --- | --- |
+| 训练 train · 学习 | 用整车训练图和标注四角更新权重 | 用训练配方选中的车牌和号码更新权重 |
+| 验证 val · 选权重 | 用固定验证图比较各轮定位效果 | 用固定验证牌比较各轮整牌全对率，选出权重 |
+| 测试 test · 报成绩 | 在留出的整车图上报定位精确率、召回率 | 固定权重后，在留出的车牌上报整牌全对率 |
+
+**研究目标是单模型读号：白天 ≥99.5%，夜晚 ≥98.5%。** 输入标注裁图，一块牌的号码全部读对才算成功。整车图从定位到读号的成绩单列，漏检计错。
+
+查看每个来源的用途和数量见[数据清单](data/README.md#训练验证测试清单)。内部 test 用于项目内对照，公开基准用于逐来源比较，自采 custom 用于实拍检验。三份成绩分别报告。
 
 ## 准备数据
 
-首次使用时，用 uv 同步 Python 3.12 环境。默认数据根目录为 `~/Documents/data/datasets/lpr`，可用 `PLATE_ROOT` 或 [datasets.toml](datasets.toml) 修改。
+所有命令在仓库根目录运行。首次使用时，用 uv 同步 Python 3.12 环境。默认数据根目录为 `~/Documents/data/datasets/lpr`，可用 `PLATE_ROOT` 或 [datasets.toml](datasets.toml) 修改。
 
 ```bash
 uv sync --locked
@@ -15,7 +23,7 @@ uv run --locked -m training check
 uv run --locked -m training sample --recipe mixed
 ```
 
-[数据清单](data/README.md)划分训练、验证和测试集。[配方](recipes/README.md)控制训练来源、采样和增强。`sample` 只预览抽样计划。`mixed` 组合主库、CLPR 和手动放入 `custom/train` 的样本，`mixed_glpd` 按相同步数加入合成图。只有公开主库时可先用 `baseline`，并在下方示例中去掉 `--color`。
+[数据清单](data/README.md)划分训练、验证和测试集。[配方](recipes/README.md)控制训练来源、采样和增强。`sample` 只预览抽样计划。`mixed` 组合主库和 CLPR，custom 默认用于独立测试，`mixed_glpd` 按相同步数加入合成图。只有公开主库时可先用 `baseline`，并在下方示例中去掉 `--color`。
 
 ## 选择模型
 

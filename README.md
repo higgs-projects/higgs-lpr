@@ -2,7 +2,7 @@
 
 **Higgs LPR** 在 Android、iPhone 和 Mac 上离线识别中国车牌，读出**号码、底色和单双层布局**。手机默认在四帧内三次读到同一号码后，用更高分辨率复核。Mac 版支持多选图片、批量扫描文件夹、按号码搜索和导出 CSV。
 
-[Android](android/README.md)　·　[iOS](ios/README.md)　·　[macOS 批量识别](macos/README.md)　·　[训练指南](training/README.md)　·　[模型发布](models/README.md)　·　[评测方法](docs/research.md)
+[Android](apps/android/README.md)　·　[iOS](apps/ios/README.md)　·　[macOS 批量识别](apps/macos/README.md)　·　[树莓派车载采集](apps/raspberrypi/README.md)　·　[训练指南](training/README.md)　·　[模型发布](models/README.md)　·　[评测方法](docs/research.md)
 
 ## 实拍演示
 
@@ -53,16 +53,17 @@ uv run --locked --no-group train -m tests.demo
 uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc
 ```
 
-点顶部模型名即可切换。[Mac 版](macos/README.md#识别模型)另含 SVTR-T 和 TransLPRNet。六款识别器共用一个 39.16 MB 的检测器。
+点顶部模型名即可切换。[Mac 版](apps/macos/README.md#识别模型)另含 SVTR-T 和 TransLPRNet。六款识别器共用一个 39.16 MB 的检测器。
 
 ## 训练与评测
 
 | 想做什么 | 入口 |
 | --- | --- |
-| 训练检测器或识别器 | [准备数据](training/data/README.md) → [选择采样配方](training/recipes/README.md) → [用 MPS 训练](training/README.md) |
+| 训练检测器或识别器 | [准备数据](training/data/README.md) → [选择采样配方](training/recipes/README.md) → [本地训练](training/README.md) |
+| 在 Linux 上并行训练识别模型 | [双 GPU 调度、断点恢复与监控](experiments/linux/README.md) |
 | 比较模型能否读对整块车牌 | [识别模型训练消融](experiments/ocr/README.md) · 固定评测裁图，对比三种模型的 A–F 组 |
 | 将候选权重交付应用 | [正式训练或复用实验权重](training/configs/README.md) → 自动验收 → 真机复核 → 人工发布 |
 | 判断扩框或补读是否值得开启 | [推理策略消融](experiments/inference/README.md) · 固定权重，比较整车识别的救回、误伤和耗时 |
-| 排查某张照片为何读错 | [系统架构](docs/architecture.md) · [识别设置](inference/README.md) · [验证与排错](docs/validation.md) |
+| 排查某张照片为何读错 | [系统架构](docs/architecture.md) · [识别设置](apps/shared/inference/settings.md) · [验证与排错](docs/validation.md) |
 
 [实验指南](experiments/README.md) · [模型原理](training/recognition/README.md) · [Python Demo 与测速](tests/README.md) · [权重来源](training/pretrained/README.md) · [项目许可](LICENSE) · [第三方许可](models/licenses/NOTICE.txt)

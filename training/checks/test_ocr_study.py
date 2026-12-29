@@ -181,6 +181,7 @@ class StudyTests(unittest.TestCase):
         args = SimpleNamespace(
             seed=3912,
             recognizer="cnn_ctc",
+            study_optimizer=tomllib.loads((study.HERE / "cnn_ctc/study.toml").read_text())["optimizer"],
             recognition_device="cpu",
             recognition_weights=checkpoint,
             recognition_epochs=2,

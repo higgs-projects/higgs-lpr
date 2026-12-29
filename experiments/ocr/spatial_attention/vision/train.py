@@ -34,7 +34,7 @@ def initial_model(args, previous):
     return model.to(args.recognition_device).eval().requires_grad_(False)
 
 
-def optimizer_for(model, arm):
+def optimizer_for(model, arm, *, context_lr=1e-5):
     if arm not in ARMS:
         raise ValueError(arm)
     # Keep BN running statistics and dropout fixed even when computing gradients.
@@ -44,7 +44,10 @@ def optimizer_for(model, arm):
     if arm in ("last", "full"):
         blocks.append((model.trunk[6:], 1e-5))
     if arm == "full":
-        blocks.extend([(model.trunk[:6], 3e-6), (head.slot_context, 1e-5), (head.classifier, 1e-5)])
+        blocks.append((model.trunk[:6], 3e-6))
+        if context_lr:
+            blocks.append((head.slot_context, context_lr))
+        blocks.append((head.classifier, 1e-5))
     return torch.optim.AdamW(
         [{"params": block.requires_grad_(True).parameters(), "lr": lr} for block, lr in blocks],
         weight_decay=0.005,

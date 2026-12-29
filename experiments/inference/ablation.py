@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from inference import rules
+from apps.shared.inference import generate_rules as rules
 from training import file_sha256
 from training.data import custom
 from training.data.library.storage import ArchiveImage

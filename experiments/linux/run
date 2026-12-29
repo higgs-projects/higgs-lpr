@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# One process tree sees one physical GPU. A second queue may use a different GPU.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(realpath "$0")")/../.."
+export PLATE_ROOT="${PLATE_ROOT:-/work/datasets/lpr}"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+python="$PWD/.venv/bin/python"
+case "${1:-}" in
+    monitor) exec "$python" -m training.monitor --port 18765 ;;
+    paths|check) exec "$python" -m training "$@" ;;
+    start)
+        shift
+        [[ ${1:-} =~ ^(0|[1-9][0-9]*)$ ]] || { echo 'start requires a GPU index' >&2; exit 2; }
+        exec systemd-run --user --collect --unit="higgs-lpr-gpu-$1" \
+            --setenv="PLATE_ROOT=$PLATE_ROOT" "$PWD/experiments/linux/run" "$@"
+        ;;
+esac
+if [[ ! ${1:-} =~ ^(0|[1-9][0-9]*)$ || $# -lt 3 ]]; then
+    echo 'Usage: run [start] GPU {context ARM...|smoke ARM...|train RUN [options...]}' >&2
+    exit 2
+fi
+gpu=$1
+task=$2
+shift 2
+out="$PWD/training/output"
+mkdir -p "$out/.locks"
+# Use the UUID reported by nvidia-smi even when CUDA enumerates PCI devices differently.
+uuid=$(nvidia-smi -i "$gpu" --query-gpu=uuid --format=csv,noheader)
+[[ $uuid =~ ^GPU-[a-fA-F0-9-]+$ ]] || exit 2
+exec 9>"$out/.locks/$uuid.lock"
+flock -n 9 || { echo "GPU $gpu already in use by Higgs LPR" >&2; exit 1; }
+export HIGGS_GPU="$gpu" CUDA_VISIBLE_DEVICES="$uuid"
+echo "$(date -Is) GPU $gpu $uuid $task $*"
+module=experiments.ocr.spatial_attention.context
+case "$task" in
+    context)
+        for arm in "$@"; do
+            "$python" -m "$module" --device cuda --arm "$arm"
+        done ;;
+    smoke) exec "$python" -m "$module.check" --device cuda --samples --arms "$@" ;;
+    train)
+        name=$1
+        shift
+        [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && $name != context-06* ]] || exit 2
+        for opt in "$@"; do
+            case "$opt" in --run*|--device*|--target*|--recognition-device*) exit 2 ;; esac
+        done
+        exec 8>"$out/.locks/run-$name.lock"
+        flock -n 8 || { echo "Run $name is already active" >&2; exit 1; }
+        exec "$python" -m training train --target recognition --device cuda --run "$name" "$@" >>"$out/$name.log" 2>&1 ;;
+    *) echo "Unknown task: $task" >&2; exit 2 ;;
+esac

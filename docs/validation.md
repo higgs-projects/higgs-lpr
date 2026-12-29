@@ -8,7 +8,7 @@
 | 裁图正确，整车错误 | 对照标注与预测四角，检查漏检、边缘裁切、格式校验及候选排序 |
 | 补读后正确数上升 | 用[推理消融](../experiments/inference/README.md)逐图核对救回、误伤、新增误读及配对耗时 |
 | 号码或底色整体错位 | 核对 ONNX 摘要、字表、空白索引和颜色顺序，运行[模型包测试](../training/checks/test_bundle.py) |
-| Python 与应用不同 | 对比校正像素。Python 一次投影，手机先按四边形尺寸采样再缩放，还会筛选和补读 |
+| Demo 与应用不同 | 默认 Demo 使用 Python 单模型。用 `--native` 复现应用照片流程。先对齐解码后的像素、模型、规则和照片模式；Python 单模型诊断另用 OpenCV 校正 |
 | Android 与 iOS 不同 | 先做[双端重放](#双端重放)，再查相机旋转、裁切和色彩转换 |
 
 ## 为什么检测匹配后还会读错
@@ -17,7 +17,7 @@
 
 ## 验证范围
 
-- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks` 和 `uv run --locked -m unittest experiments.inference.test_ablation`。平台构建见 [Android](../android/README.md)、[iOS](../ios/README.md)、[macOS](../macos/README.md)。
+- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks` 和 `uv run --locked -m unittest experiments.inference.test_ablation`。平台构建见 [Android](../apps/android/README.md)、[iOS](../apps/ios/README.md)、[macOS](../apps/macos/README.md)。
 - **真机**　检查相机权限、相册方向、切换车牌、前后台恢复和持续运行。按会话记录首次正确确认 P50/P95、误确认及超时，另测无牌误报。
 - **历史**　验证同车去重、多车分别入列、重启回看、修正与删除。第 201 条淘汰最早记录，多牌共用的照片在最后一条记录移除后释放。[样本采集](collection.md)单独验证。
 
@@ -39,15 +39,14 @@
 
 [正式发布前](../training/configs/README.md#试用与人工复核)可传 `--candidate training/output/<run>` 直接试用候选权重。
 
-在 Mac 上把同一帧像素交给 Android Java 和 iOS C++ 引擎，比较首选号码、底色、布局和候选数。重放使用完整手机模型包，包含[暗光与强光处理](architecture.md#暗光与强光)。选中模型的端到端结果可能包含 CNN + CTC 补读，单模型精度应使用独立评测。需要 JDK 17+、clang++ 和[桌面 ONNX Runtime JAR](https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.22.0/onnxruntime-1.22.0.jar)。
+在 Mac 上把同一帧像素交给 Android JNI 接口与直接调用的共享 C++ 引擎，比较首选号码、底色、布局和候选数。重放使用完整手机模型包，包含[暗光与强光处理](architecture.md#暗光与强光)。选中模型的端到端结果可能包含 CNN + CTC 补读，单模型精度应使用独立评测。需要 JDK 17+、clang++ 和桌面 ONNX Runtime 原生库。
 
 ```bash
-python3 ios/prepare.py
-export PLATE_ORT="$PWD/android/tools/cache/onnxruntime-1.22.0.jar"
+python3 apps/ios/prepare.py
 uv run --no-group train -m training.checks.mobile_parity
 uv run --no-group train -m training.checks.mobile_parity --recognizer spatial_attention --switch-to cnn_ctc
 uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr --switch-to cnn_ctc_ref
 uv run --no-group train -m training.checks.mobile_parity /path/to/car.jpg
 ```
 
-将 `PLATE_ORT` 指向已下载的 JAR。无参数时检查空白帧、CCPD 绿牌实拍和合成蓝牌。加 `--switch-to` 后，两端在同一进程内切换识别器再切回，分别重放相同输入。桌面重放能隔离推理差异，相机与实际延迟需在手机上验证。
+无参数时检查空白帧、CCPD 绿牌实拍和合成蓝牌。加 `--switch-to` 后，两端在同一进程内切换识别器再切回，分别重放相同输入。桌面重放能隔离推理差异，相机与实际延迟需在手机上验证。

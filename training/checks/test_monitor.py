@@ -75,6 +75,18 @@ class QueueTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
+    def test_independent_gpu_workers(self):
+        for gpu, arm in enumerate(("slow", "isolated")):
+            worker = self.root / "context-06/workers" / arm
+            worker.mkdir(parents=True)
+            (worker / "status.json").write_text(json.dumps(dict(state="training", gpu=str(gpu))))
+            lock = self.enterContext((worker / "queue.lock").open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        rows = dashboard(self.root)["queues"]
+        self.assertEqual({r["gpu"]: r["current"] for r in rows},
+                         {"0": "context-06-slow", "1": "context-06-isolated"})
+        self.assertTrue(all(r["state"] == "running" and len(r["jobs"]) == 1 for r in rows))
+
     def queue(self, name, plan, status=None):
         folder = self.root / name
         folder.mkdir()

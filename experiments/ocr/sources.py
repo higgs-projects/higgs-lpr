@@ -22,4 +22,8 @@ def experiment_sources(stage):
         files.add(ROOT / "scoring.py")
     for folder in folders[stage]:
         files.update((ROOT / folder).glob("*.py"))
+    if stage == "ocr":
+        from . import NETWORKS
+
+        files.update(ROOT / net / "study.toml" for net in NETWORKS)
     return {p.relative_to(ROOT).as_posix(): file_sha256(p) for p in sorted(files)}

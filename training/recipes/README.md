@@ -2,6 +2,37 @@
 
 [任务清单](../data/README.md)固定训练、验证和测试划分。基础配方决定训练来源和每轮采样量，[消融配方](ablation/README.md)改变采样或增强，[实验表](../../experiments/ocr/study.toml)安排对照组。
 
+## 配方关系图
+
+根目录的 9 份基础配方各自完整。图中方框按用途归类，实线箭头表示 TOML 的 `include`（从组合指向被引用的配方），虚线表示实验选择。主库指 CCPD2019、CCPD2020 和 CRPD。节点中的配方名对应同名 `.toml`。
+
+```mermaid
+flowchart TB
+    subgraph base["recipes/ · 9 份独立基础配方"]
+        public["主库对照<br/>baseline · 自然采样<br/>balanced · 分省均衡<br/>synthetic · 加 CBLPRD<br/>hard_examples · 加 CBLPRD，难例补抽权重 ×5"]
+        real["自采补充<br/>custom · 主库 + 自采训练图"]
+        mixed["mixed · 主库 + CLPR"]
+        synth["合成补充<br/>glpd · 主库 + GLPD<br/>mixed_glpd · 主库 + CLPR + GLPD<br/>mixed_cblprd · 主库 + CLPR + CBLPRD"]
+    end
+
+    study["三模型 OCR 实验 · study.toml"]
+    study -. 基础配方 .-> mixed
+    subgraph delta["recipes/ablation/ · 6 份增量配方"]
+        B["B · province_balanced<br/>单省上限 10%"]
+        C["C · scene_balanced<br/>场景分层"]
+        D["D · deformation<br/>字符形变"]
+        E["E · special_plate<br/>特殊牌补抽"]
+        F["F · combined<br/>组合方案"]
+        J["crop_jitter<br/>裁框扰动"]
+        F --> C & D & E
+        C --> B
+    end
+    study -. 各组分别选用 .-> B & C & D & E & F
+    province["SpatialAttention 首字专项"] -. 选用 .-> J
+```
+
+三模型实验以 `mixed` 为底，B–F 各叠加对应配方。A 组只评测固定权重。F 通过 C 间接获得 B 的单省上限。分组入口见[实验表](../../experiments/ocr/study.toml)，叠加逻辑见[配方解析器](ablation/__init__.py)。
+
 ## 基础配方
 
 在仓库根目录预览第 1 轮，确认来源、各省曝光次数和独立号码数，再启动[训练](../README.md#训练与评测)。
@@ -20,11 +51,10 @@ uv run --locked --no-sync -m training sample --recipe mixed_glpd --epoch 1
 | 配方 | 实拍补充来源，按取样顺序排列 | 每轮合成图 |
 | --- | --- | ---: |
 | [custom](custom.toml) | 仅自采训练图 | 0 |
-| [clpr](clpr.toml) | CLPR | 0 |
-| [mixed](mixed.toml) | CLPR、自采训练图 | 0 |
+| [mixed](mixed.toml) | CLPR | 0 |
 | [glpd](glpd.toml) | 无 | GLPD 15,500 |
-| [mixed_glpd](mixed_glpd.toml) | CLPR、自采训练图 | GLPD 15,500 |
-| [mixed_cblprd](mixed_cblprd.toml) | CLPR、自采训练图 | CBLPRD 14,336 |
+| [mixed_glpd](mixed_glpd.toml) | CLPR | GLPD 15,500 |
+| [mixed_cblprd](mixed_cblprd.toml) | CLPR | CBLPRD 14,336 |
 
 `sources` 是各来源入选数，`real` 是整个实拍池。自采默认用于测试。只有显式放入 `train` 组的自采图参与训练。自采训练组为空时，`custom` 配方仍包含已隔离的主库。
 
@@ -78,7 +108,7 @@ CBLPRD 仅使用 train，优先补数量少的牌型，同牌型省份权重为 
 新建训练读取已完成批次，用于排除测试号码和图片。断点续训和配对实验复用父运行清单。手动复用时，向 `sample` 或 `train` 传入已生成版本的运行名。
 
 ```bash
-uv run --locked -m training sample --recipe mixed --custom-from spatial01
+uv run --locked -m training sample --recipe custom --custom-from spatial01
 ```
 
 这个参数只固定自有数据。复现实验还需保持主库、公开来源、配方、种子及模型配置一致。旧版实验按原有受校验的清单重建，勿修改其原始文件。

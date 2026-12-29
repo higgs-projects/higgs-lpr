@@ -10,6 +10,7 @@ from training.benchmark import benchmark
 from training.data.paths import settings
 from training.evaluation import required
 
+from .. import study_input
 from .ablation import ARMS
 
 SOURCES = ("ccpd2019", "ccpd2020", "crpd", "clpd", "cblprd", "internal")
@@ -50,7 +51,7 @@ def observation(run, source, reference=False):
 def replay(root, reference, svtr):
     """Fill in sequence breakdowns missing from historical benchmark files, without rewriting them."""
     cv2.setNumThreads(1)
-    previous = root.parent / read(root / "run.json")["study"]["previous"]
+    previous = study_input(root.parent, read(root / "run.json")["study"]["previous"])
     models = {
         "ClearLPR": (reference, MODELS),
         "上一轮": (previous, previous / "models"),
@@ -103,7 +104,7 @@ def effects(results):
 
 
 def render(root, reference, svtr):
-    previous = root.parent / read(root / "run.json")["study"]["previous"]
+    previous = study_input(root.parent, read(root / "run.json")["study"]["previous"])
     runs = {"ClearLPR": reference, "上一轮": previous, "SVTR-T": svtr}
     runs.update({arm: root.with_name(f"{root.name}-{arm}") for arm in ARMS})
     lines = [

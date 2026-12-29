@@ -15,7 +15,16 @@ flowchart LR
     G --> I["实时跟踪与高清复核"]
 ```
 
-[Android 引擎](../android/app/src/main/java/dev/higgs/lpr/engine/PlateEngine.java)和 [iOS、macOS 共用引擎](../ios/HiggsLPR/Runtime.hpp)复用 ONNX 会话。下文列出[三端识别设置](../inference/README.md)的默认值。评估某条规则的收益见[推理策略消融](../experiments/inference/README.md)。
+四端共用 [C++ 推理引擎](../apps/shared/inference/Runtime.hpp)，每个识别工作线程复用 ONNX 会话。下文列出[三端识别设置](../apps/shared/inference/settings.md)的默认值。评估某条规则的收益见[推理策略消融](../experiments/inference/README.md)。
+
+共享目录包含三份 C++ 头文件。输入输出约定、各端调用入口与构建方式见[共享引擎接入说明](../apps/shared/inference/README.md)。
+
+- `Runtime.hpp` 管理 ONNX Runtime 会话，串联定位、识别和补读。
+- `Core.hpp` 实现图像采样、透视裁牌、字符解码和连续帧确认。
+- `Rules.hpp` 由 `apps/shared/inference/generate_rules.py` 生成。规则改动后运行 `python3 apps/shared/inference/generate_rules.py`，用 `python3 apps/shared/inference/generate_rules.py --check` 校验 C++ 和 Android Java 定义。
+
+Android 通过 [JNI 桥接](../apps/android/app/src/main/cpp/bridge.cpp)传递 ARGB 像素、规则和模型选择，Apple 端通过 Objective-C++ 桥接调用引擎，树莓派采集器直接调用 C++ 接口。各端从公共 `models/` 取得权重。
+
 
 ## 定位与校正
 

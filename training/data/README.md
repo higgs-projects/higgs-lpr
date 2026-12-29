@@ -13,14 +13,37 @@ lpr/
 └── metadata/     数据版本、排重依据和排除记录
 ```
 
-下表为本机数据快照。每个任务的 `<split>/labels.jsonl` 每行描述一张图。一张整车图可对应多条识别记录。字段定义见 [plate/v1](FORMAT.md)。
+## 训练、验证、测试清单
 
-| 路径 | 用途 | train | val | test |
-| --- | --- | ---: | ---: | ---: |
-| `manifests/detection` | 整车原图和四角，供定位与识别共用 | 166,135 | 21,108 | 104,688 |
-| `manifests/recognition` | 单牌清单、标签和父图索引 | 171,510 | 22,438 | 106,492 |
-| `manifests/color` | 仅有底色标注的裁图 | 14,843 | 719 | — |
-| `datasets/cblprd/crops` | 可选合成裁图 | 325,005 | 17,105 | — |
+主库清单路径为 `manifests/<任务>/<划分>/labels.jsonl`，字段见 [plate/v1](FORMAT.md)。训练集用于更新权重，验证集用于选轮和比较方案，测试集用于对冻结的权重计分。
+
+同一目录下还有两个来源入口。训练配方在 `dataset.sources` 中按名称选择来源：
+
+| 识别清单入口 | 划分依据 | 默认用途 |
+| --- | --- | --- |
+| `manifests/recognition/{train,val,test}/labels.jsonl` | 主库已经隔离的三个划分，每行带来源 | CCPD2019、CCPD2020、CRPD |
+| `manifests/recognition/clpr/index.jsonl` | 每行的 `role` 区分训练、留出等用途 | mixed 取可用训练裁图，留出项参与隔离 |
+| `manifests/recognition/custom/` | 自采批次的 test 清单及独立测试角色 | 默认仅测试；显式选择 custom 配方时才取自采 train |
+
+CLPR、custom 的入口使用相对目录链接，保留原有索引及图片位置。Mac 导入的新批次通过同一入口立即可见。迁移旧库时在共享库根目录执行以下命令一次（已有入口可跳过）：
+
+```bash
+ln -s ../../datasets/clpr manifests/recognition/clpr
+ln -s ../../datasets/custom manifests/recognition/custom
+```
+
+| 任务 / 划分 | CCPD2019 | CCPD2020 | CRPD | 合计 |
+| --- | ---: | ---: | ---: | ---: |
+| detection/train | 141,508 | 1,992 | 22,635 | 166,135 张整车图 |
+| detection/val | 15,693 | 497 | 4,918 | 21,108 张整车图 |
+| detection/test | 97,222 | 4,996 | 2,470 | 104,688 张整车图 |
+| recognition/train | 141,508 | 1,992 | 28,010 | 171,510 块牌 |
+| recognition/val | 15,693 | 497 | 6,248 | 22,438 块牌 |
+| recognition/test | 97,222 | 4,996 | 4,274 | 106,492 块牌 |
+
+YOLO 使用 detection 整车清单。OCR 使用 recognition 单牌清单，一个 CRPD 多牌场景会产生多个识别目标。独立颜色头另有训练裁图 14,843 张、验证裁图 719 张；可选 CBLPRD 合成库有训练裁图 325,005 张、验证裁图 17,105 张。
+
+**最终按来源测试**使用下方[五来源评测清单](#分来源评测)，另用独立 [custom 实拍集](#custom)检验部署场景。内部 test 与来源基准分别报告。例如 CCPD2019 内部 OCR test 有 97,222 块，来源基准按六个子集共计 141,982 条。历史 custom 训练池和现有自采测试库按版本区分，已知训练重叠项只做诊断。
 
 ## 从整车图生成识别输入
 
@@ -90,7 +113,7 @@ uv run --locked -m training.benchmark custom --by-province --output training/out
 
 按完整号码、号码摘要、文件及父图摘要匹配。多牌图有任一成员命中留出组时，主训练池整张父图退出。颜色补训过滤已知的评测冲突。无号码关联的图片只能按文件排重，重编码图片、近似帧和上游预训练重叠无法靠此规则完全排除。
 
-`metadata/local.json` 登记本地来源版本，公开库的 `metadata/release.json` 独立保存。旧队列继续使用已核验的旧清单、采样顺序和缓存，迁移不会追溯改变旧实验的隔离口径。
+`metadata/local.json` 登记本地来源版本，公开库的 `metadata/release.json` 独立保存。历史实验按冻结的清单、采样顺序和缓存复现，隔离口径以各自的实验记录为准。
 
 ### 省份分布
 
@@ -133,9 +156,13 @@ uv run --locked --no-group train -m training.benchmark all --models training/out
 
 `exact_per_plate` 按车牌标注逐块计分。实拍图按标注四角裁正，合成图直接读取。与论文对比时核对训练来源、跨子集重复和[计分分母](../../docs/research.md#指标与分母)。[推理回放](../../experiments/inference/README.md)另行抽样。
 
-`required_995` 是达标所需正确数，`additional_exact` 是还需读对的块数，`gap_pp` 是目标减实测的百分点差。见[99.5% 的判定方法](../../docs/research.md#判断是否达标)。
+历史统一 99.5% 对照字段中，`required_995` 是所需正确数，`additional_exact` 是还需读对的块数，`gap_pp` 是目标减实测的百分点差。见[昼夜研究目标的判定方法](../../docs/research.md#判断是否达标)。
 
 错误按互斥类别统计。先记录缺号、解码失败与无效四角。参与推理的标注若含字表外字符，计入 `outside_vocabulary`。其余错误按长度不符、仅首字符错误、仅其他一位错误、同长度多位错误分别计入 `wrong_length`、`wrong_prefix`、`wrong_single`、`wrong_multiple`。没有出现的错误项按零处理。
+
+## 复现 ocr-05 实验
+
+**三模型实验 ocr-05** 使用冻结样本池。CNN+CTC、SpatialAttention 和 SVTR-T 的 B–F 组共用 324,216 块训练牌，其中 CLPR 143,489、CCPD2019 141,109、CRPD 24,447、历史 custom 13,186、CCPD2020 1,985。每轮抽取 262,144 个样本，用上表 22,438 块验证牌选轮。GLPD 和 CBLPRD 合成图在这次实验中的训练配额为零。复现时使用该次运行的 `plan.json` 和 `orders.json`。
 
 ## 从原包建库
 

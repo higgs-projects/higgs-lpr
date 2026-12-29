@@ -25,17 +25,18 @@ def destination(root, net, arm, source):
 
 
 def references(cfg):
-    ref = OUTPUT / cfg["reference"]
+    ref = OUTPUT / cfg["training"]["reference"]
+    models = cfg["models"]
     return {
         "cnn_ctc": {
             "A": (ref / "cnn_ctc_ref", "cnn_ctc_ref"),
-            "mixed-01": (OUTPUT / cfg["previous"], "cnn_ctc"),
+            "mixed-01": (OUTPUT / models["cnn_ctc"]["previous_run"], "cnn_ctc"),
         },
         "spatial_attention": {
             "A": (ref / "clearlpr", "clearlpr"),
-            "mixed-01": (OUTPUT / cfg["spatial"], "spatial_attention"),
+            "mixed-01": (OUTPUT / models["spatial_attention"]["previous_run"], "spatial_attention"),
         },
-        "svtr": {"A": (OUTPUT / cfg["svtr"], "svtr")},
+        "svtr": {"A": (OUTPUT / models["svtr"]["previous_run"], "svtr")},
     }
 
 

@@ -57,6 +57,12 @@ def settings(config=None, *, root=None, data=None, overrides=None):
     base = root or os.getenv("PLATE_ROOT")
     base = resolve(base, Path.cwd()) if base else resolve(raw.get("root", "."), file.parent)
     tasks = {key: resolve(path, base) for key, path in raw.get("tasks", {}).items()}
+    # Older libraries and freshly built source indexes may predate the manifest links.
+    if file == DEFAULT_CONFIG:
+        for source in ("clpr", "custom"):
+            entry = base / "manifests/recognition" / source
+            if not entry.exists() and not entry.is_symlink():
+                tasks[source] = base / "datasets" / source
     if tasks and not {"detector", "recognition"} <= tasks.keys():
         raise ValueError("Configure both tasks.detector and tasks.recognition")
     if len(set(tasks.values())) != len(tasks):

@@ -9,8 +9,8 @@ const value = (id, text) => { $(id).textContent = text; };
 const needed = x => Math.max(0, x.plates - Math.floor(x.plates / 200) - x.exact);
 let runs = [], active, paused = false, fetching = false, tab = "batches";
 const states = {running:"执行中",waiting:"等待中",complete:"已完成",failed:"运行异常",interrupted:"已中断",planned:"未启动",blocked:"前置任务异常"};
-const arms = {attention:"注意力层解冻",last:"末段解冻",full:"全网络解冻",prefix:"首字独立监督",confusion:"易混淆汉字",jitter:"裁框扰动",combined:"联合优化",B:"省份配额",C:"场景分层",D:"字符形变",E:"特殊牌补抽",F:"联合优化"};
-const stageNames = {attention:"逐层解冻",prefix:"省份汉字专项",B:"三模型消融"};
+const arms = {frozen:"冻结字符上下文",slow:"上下文低学习率",isolated:"首字独立建模",gated:"首字残差门控",attention:"注意力层解冻",last:"末段解冻",full:"全网络解冻",prefix:"首字独立监督",confusion:"易混淆汉字",jitter:"裁框扰动",combined:"联合优化",B:"省份配额",C:"场景分层",D:"字符形变",E:"特殊牌补抽",F:"联合优化"};
+const stageNames = {frozen:"字符上下文消融",attention:"逐层解冻",prefix:"省份汉字专项",B:"三模型消融"};
 let queues = [], follow = true;
 function element(tag, cls, text) {
   const el = document.createElement(tag);
@@ -51,7 +51,8 @@ function renderQueues() {
     const state=states[q.state], card=element("div","stage","");
     card.dataset.state=q.state;
     const label=element("div","row","");
-    label.append(element("strong","",q.key),element("span","stage-state",state));
+    const labelText = q.gpu == null ? q.key : "GPU " + q.gpu + " · " + q.key;
+    label.append(element("strong","",labelText),element("span","stage-state",state));
     const jobs=element("div","group","");
     const total=q.jobs.length;
     let done=0;
