@@ -14,15 +14,16 @@ import torch
 from experiments.ocr import ARMS, NETWORKS, SOURCES, evaluation, study
 from experiments.ocr import paired as train
 from experiments.ocr.queue import ready
+from experiments.ocr.recipe import main as export_recipe
+from experiments.ocr.recipe import paired_recipes, resolve
 from experiments.ocr.report import HISTORY, render
 from experiments.ocr.scoring import COLUMNS
 from training import PROVINCES, file_sha256
 from training.artifacts import write_json
-from training.recipes import load_recipe
-from training.recipes.ablation import orders as sampling
-from training.recipes.ablation import paired_recipes, resolve
-from training.recipes.augmentation import view
 from training.recognition.cnn_ctc.net import CNNCTC
+from training.sampling import orders, sampler, scene
+from training.sampling.augmentation import view
+from training.sampling.recipe import load_recipe
 
 
 class StudyTests(unittest.TestCase):
@@ -52,6 +53,21 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(self.arms["F"]["special"], self.arms["E"]["special"])
         self.assertEqual(len(self.arms["F"]["files"]), 5)
         self.assertEqual(self.base["sampling"]["max_province_share"], 0.3)
+
+    def test_export_frozen_arm_as_standalone_recipe(self):
+        plan = self.root / "plan.json"
+        output = self.root / "policy.toml"
+        policy = self.arms["F"]
+        policy["scene"]["fraction"] = 0.37
+        write_json(plan, {"recipes": {"F": policy}})
+        argv = ["recipe", "--plan", str(plan), "--arm", "F", "--output", str(output)]
+        with patch("sys.argv", argv):
+            export_recipe()
+        recipe = load_recipe(str(output))
+        self.assertEqual(
+            {k: v for k, v in recipe.items() if k not in ("path", "sha256")},
+            {k: v for k, v in policy.items() if k not in ("files", "name")},
+        )
 
     def test_reject_incompatible_or_recursive_recipes(self):
         (self.root / "first.toml").write_text('include = ["next"]')
@@ -115,15 +131,15 @@ class StudyTests(unittest.TestCase):
 
     def test_same_provinces_and_coverage_despite_replacements(self):
         numbers = np.array(["桂A12345", "桂A1234警", "皖A12345", "皖A1234学"])
-        sampler = sampling.Sampler(numbers, np.array(["x", "y"] * 2), np.array([0, 1] * 2), "警挂学", 8)
+        sampler = scene.Sampler(numbers, np.array(["x", "y"] * 2), np.array([0, 1] * 2), "警挂学", 8)
         order = np.array([0, 1, 2, 3, 0, 2])
-        free = sampling.adjustable(order, np.zeros(4, dtype=bool))
+        free = scene.adjustable(order, np.zeros(4, dtype=bool))
         self.assertEqual(free.tolist(), [False] * 4 + [True] * 2)
         rare = sampler.adjust(order, free, np.random.default_rng(1))
         self.assertEqual(rare.tolist(), [0, 1, 2, 3, 1, 3])
-        scene = sampler.adjust(order, free, np.random.default_rng(2), fraction=1)
-        np.testing.assert_array_equal(scene[:4], order[:4])
-        np.testing.assert_array_equal(sampler.prefix[scene], sampler.prefix[order])
+        adjusted = sampler.adjust(order, free, np.random.default_rng(2), fraction=1)
+        np.testing.assert_array_equal(adjusted[:4], order[:4])
+        np.testing.assert_array_equal(sampler.prefix[adjusted], sampler.prefix[order])
 
     def test_full_order_pipeline(self):
         old = self.root.parent / "previous"
@@ -138,12 +154,12 @@ class StudyTests(unittest.TestCase):
             np.save(p, np.roll(np.arange(10), e * 2)[:8])
             epochs.append(dict(sha256=file_sha256(p)))
         write_json(old / "run.json", dict(sampling=dict(real=10, synthetic=0, epochs=epochs)))
-        base = dict(sampling=cfg, dataset={"seed": 8})
+        base = dict(sampling=cfg, dataset={"task": "recognition", "seed": 8})
         policies = paired_recipes(base, self.config["arms"])
         for policy in policies.values():
             if policy["sampling"] != cfg:
                 policy["sampling"]["max_province_share"] = 0.5
-        info = sampling.make_orders(
+        info = orders.make_orders(
             self.root,
             old,
             numbers,
@@ -163,6 +179,28 @@ class StudyTests(unittest.TestCase):
                 if arm == "D":
                     self.assertEqual(row["sha256"], epochs[row["epoch"] - 1]["sha256"])
             self.assertEqual(len(seen), 10)
+
+        # Standalone F must produce the same sequence without prior runs or paired caches.
+        policy = policies["F"]
+        adjuster = scene.Sampler(
+            numbers,
+            np.array(["x", "y"] * 5),
+            np.zeros(10, dtype=int),
+            policy["special"]["characters"],
+            cfg["max_extra_per_number"],
+        )
+        standalone = sampler.plan_orders(
+            numbers,
+            len(numbers),
+            {"皖": 6, "桂": 4},
+            np.zeros(10, dtype=bool),
+            policy,
+            8,
+            range(1, 4),
+            self.root.parent / "standalone",
+            adjuster=adjuster,
+        )
+        self.assertEqual([r["sha256"] for r in standalone], [r["sha256"] for r in info["F"]])
 
     def test_reproducible_local_views_never_mutate_input(self):
         for h, w in ((48, 168), (64, 160)):

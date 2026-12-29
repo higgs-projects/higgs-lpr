@@ -31,7 +31,7 @@
 构建已附带的模型只需要 Xcode 和系统 Python。要更新快照，在有对应实验目录的机器上按需运行以下命令，再执行 `bash apps/macos/build.sh`。
 
 ```bash
-uv run --locked -m training.experimental svtr training/output/svtr-mixed-01
+uv run --locked -m training.experimental svtr training/output/svtr01
 uv run --locked -m training.experimental translprnet training/output/trans01
 ```
 

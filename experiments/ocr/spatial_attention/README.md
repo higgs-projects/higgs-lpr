@@ -6,6 +6,19 @@ A 组评测原版 ClearLPR，B–F 从 ClearLPR 起步，复用已训练的颜�
 
 按数据集对比时查看 `ocr-05/comparison.md` 中的 SpatialAttention 行。各训练组目录内，`recognition/validation.json` 记录逐轮验证，`benchmarks/` 保存完成后的分来源整牌 OCR 成绩。
 
+## 对照原版 ClearLPR
+
+[官方联合训练版](https://github.com/SunlifeV/ClearLPR/tree/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights)的 `best.onnx` 保持原始字节，文件摘要见[来源记录](../../../models/reference/SunlifeV/source.json)。两版使用相同的 RGB 输入、83 类字表和八位置解码。原版仅输出号码。下列命令在同一份 CRPD 测试集上按标注四角裁正，比较原版与仓库已发布模型的整牌正确率 `total.exact_per_plate`。
+
+```bash
+uv run --locked --no-group train -m training.benchmark crpd --recognizer clearlpr \
+  --workers 4 --output training/output/compare/clearlpr
+uv run --locked --no-group train -m training.benchmark crpd --recognizer spatial_attention \
+  --workers 4 --output training/output/compare/spatial_attention
+```
+
+`--workers 4` 使用四个评测线程。可将 `crpd` 换为 `all` 逐一评测[五个来源](../../../training/data/README.md#分来源评测)。加 `--by-province` 可查看各省首字识别率和混淆矩阵。比较自己的训练结果时，把第二次调用的 `--recognizer spatial_attention` 换成 `--models training/output/spatial01/models`，另设报告目录。结果不含定位误差、强光补读或底色评分。官方模型联合训练使用过 CCPD 和 CBLPRD，报告时应区分同来源评测和跨来源评测。
+
 ## 字符上下文消融
 
 [SlotContextBlock 四组消融](context/README.md)比较冻结、低学习率、首字独立和首字残差门控。`training/output/context-06/comparison.md` 随每组全量评测更新。

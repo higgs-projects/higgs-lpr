@@ -1,16 +1,21 @@
-"""Cache frozen features, fine-tune the heads and select on validation exact match."""
+"""Fine-tune the heads, caching frozen features only for unaugmented inputs."""
 
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from itertools import batched
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
 from training import ALPHABET
 from training.data.manifest import crops
-from training.recipes.metrics import ProvinceMetrics
-from training.recipes.sampling import epoch_order
+from training.evaluation.metrics import ProvinceMetrics
+from training.sampling.augmentation import Augmenter, enabled
+from training.sampling.sampler import epoch_order
+from training.sampling.samples import training_samples
 
 from .. import INPUTS, SPATIAL_ATTENTION_WEIGHTS, cpu_state
 from ..color import fine_tune
@@ -58,7 +63,10 @@ def train(args, folder):
     checkpoint = folder / SPATIAL_ATTENTION_WEIGHTS.name
     model = SpatialAttention.restore(args.recognition_weights, device)
     if not args.color_only:
-        training = extract_features(model, training_crops(args, folder.parent), "train")
+        if enabled(args.recipe):
+            training = list(training_samples(args, folder.parent))
+        else:
+            training = extract_features(model, training_crops(args, folder.parent), "train")
         validation = extract_features(
             model,
             crops(
@@ -120,7 +128,14 @@ def validate(model, data, batch, *, by_province=False, by_sequence=False):
 
 
 def fit_heads(model, args, folder, train_data, val_data):
-    slots, moments, reference, labels, colors = train_data
+    online = enabled(args.recipe)
+    if online:
+        # Preserve the original head for the alignment term, even if the student is widened.
+        reference_head = deepcopy(model.spatial).eval().requires_grad_(False)
+        labels = targets([row.number for row in train_data])
+        colors = torch.tensor([row.color for row in train_data])
+    else:
+        slots, moments, reference, labels, colors = train_data
     device = args.recognition_device
     # Keep the same minibatch order in matched width comparisons.
     with torch.random.fork_rng(devices=[]):
@@ -137,6 +152,24 @@ def fit_heads(model, args, folder, train_data, val_data):
     best = (-1, -1)
     history = []
     report = dict(network=type(model).__name__, device=device, epochs=history)
+
+    def features(order, epoch):
+        if not online:
+            for ids in order.split(args.recognition_batch):
+                yield ids, slots[ids].to(device), moments[ids].to(device), reference[ids].to(device)
+            return
+        augment = Augmenter(args.recipe, args.seed, epoch)
+        size = INPUTS[args.recognizer].size
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for ids in order.split(args.recognition_batch):
+                images = pool.map(lambda i: train_data[i].read(size), ids.tolist())
+                rgb = augment(np.stack(list(images))[:, :, :, ::-1].copy(), ids)
+                # Only the context, classifier and colour head receive gradients.
+                with torch.no_grad():
+                    visual, moments_batch = model.extract(inputs(rgb).to(device))
+                    original = reference_head(visual)
+                yield ids, visual, moments_batch, original
+
     for epoch in range(1, args.recognition_epochs + 1):
         model.color.train()
         order = (
@@ -144,12 +177,12 @@ def fit_heads(model, args, folder, train_data, val_data):
             if args.recipe
             else torch.randperm(len(labels))
         )
-        for indices in order.split(args.recognition_batch):
-            logits, color_logits = model.classify(slots[indices].to(device), moments[indices].to(device))
+        for indices, visual, moments_batch, original in features(order, epoch):
+            logits, color_logits = model.classify(visual, moments_batch)
             loss = joint_loss(
                 logits.reshape(-1, len(ALPHABET)),
                 labels[indices].flatten().to(device),
-                reference[indices].reshape(-1, len(ALPHABET)).to(device),
+                original.reshape(-1, len(ALPHABET)),
                 color_logits,
                 colors[indices],
                 weights,

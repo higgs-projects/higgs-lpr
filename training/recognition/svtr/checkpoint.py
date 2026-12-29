@@ -60,7 +60,7 @@ def device_rng(device):
     return getattr(torch, str(device))
 
 
-def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds):
+def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds, augmentation=None):
     best = folder / BEST
     state = dict(
         model=model.state_dict(),
@@ -70,6 +70,7 @@ def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seco
         cpu_rng=torch.get_rng_state(),
         rng=device_rng(report["device"]).get_rng_state(),
         report=report,
+        augmentation=augmentation,
         seen=seen,
         loss=loss,
         seconds=seconds,
@@ -99,10 +100,11 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
             optimizer="reset",
             guidance_detached_steps=history.get("guidance", {}).get("warmup_steps", 0),
         )
-        seen, loss, seconds = 0, 0.0, 0.0
+        seen, loss, seconds, augmentation = 0, 0.0, 0.0, None
     else:
         state = torch.load(source / "last.pt", map_location="cpu", weights_only=True)
         history, best = state["report"], state["best"]
+        augmentation = state.get("augmentation")
         model.load_state_dict(state["model"])
         if guidance is not None:
             guidance.load_state_dict(state["guidance"])
@@ -133,4 +135,4 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
         optimizer.param_groups[0]["lr"],
         flush=True,
     )
-    return seen, loss, seconds
+    return seen, loss, seconds, augmentation

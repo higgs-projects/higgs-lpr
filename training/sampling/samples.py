@@ -5,7 +5,7 @@ import random
 from collections import defaultdict
 
 from training.data.manifest import records, samples
-from training.recipes.sampling import check_pool
+from training.sampling.sampler import check_pool
 
 
 def select_prefixes(data, cap, seed, selection=None):

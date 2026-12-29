@@ -2,6 +2,8 @@
 
 一张整车照片要经过两步。**检测器**找出车牌的四个角，**识别器**读出裁图上的号码。这里先练第二步，用标注好的位置裁图，这样就能单独看出读号有没有进步。
 
+直接用 `training` 训练和评测，无需 `experiments/` 目录。用 `--recipe` 选择[训练配方](recipes/README.md)或完整 TOML 路径。预览、实验和正式训练共用 [training/sampling](sampling/)。
+
 已准备好数据集？直接跳到[用真实照片训练](#准备数据)。只想看服务器上的进度？[在 Mac 打开远端看板](../experiments/linux/README.md#在-mac-查看远端看板)。
 
 ## 快速验证
@@ -61,7 +63,7 @@ uv run --locked -m training train --target recognition --recognizer spatial_atte
 
 ### Linux GPU 训练
 
-在服务器上按[单模型训练](../experiments/linux/README.md#单模型训练)启动同一组实验。等日志显示训练和导出完成，再在服务器上执行下面的评测。
+在服务器上按[单模型训练](../experiments/linux/README.md#单模型训练)启动同一项训练。等日志显示训练和导出完成，再在服务器上执行下面的评测。
 
 ### 单模型评测
 
@@ -112,7 +114,7 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
 | `detector/best.pt`、`recognition/recog_<模型名>.pt` | 最佳检查点 |
 | `detector/fit/results.csv`、`recognition/validation.json` | 逐轮验证和选模记录 |
 | `models/` | 检测或识别 ONNX，识别器配套 `interface.json` |
-| `test.json`、`benchmarks/` | 内部与分来源结果，组合实验另有 [`cascade_accuracy`](../docs/research.md#指标与分母) |
+| `test.json`、`benchmarks/` | 内部与分来源结果，组合训练另有 [`cascade_accuracy`](../docs/research.md#指标与分母) |
 
 <details>
 <summary>同时训练检测和识别、颜色补训、续训与导出</summary>
@@ -144,10 +146,10 @@ uv run --locked -m unittest discover -s training/checks
 </details>
 
 <details>
-<summary>对比原版模型和检查评测数据</summary>
+<summary>检查评测数据</summary>
 
-正式训练前用 `uv run --locked -m training.evaluation` 检查标注和字表。对照原版时，将上面 `benchmark all` 命令的 `--models training/output/spatial01/models` 换成 `--recognizer clearlpr` 或 `--recognizer cnn_ctc_ref`，并为每个模型指定独立的 `--output` 目录。
+正式训练前用 `uv run --locked -m training.evaluation` 检查标注和字表。
 
-[五个公开来源](data/README.md#分来源评测) · [评测方法](../docs/research.md#评测协议) · [参数说明](cli.py) · [Mac 后台实验队列](../experiments/ocr/spatial_attention/context/README.md#mac-后台队列)
+[五个公开来源](data/README.md#分来源评测) · [评测方法](../docs/research.md#评测协议) · [参数说明](cli.py) · [参考模型评测](../experiments/README.md#先测现有模型) · [Mac 后台队列](../experiments/ocr/README.md#macos-后台运行)
 
 </details>

@@ -9,9 +9,9 @@ import numpy as np
 import torch
 
 from experiments.ocr.paired import setup, train_epochs
+from experiments.ocr.recipe import paired_recipes
 from training import OUTPUT, file_sha256
 from training.artifacts import read, verify, write_json
-from training.recipes.ablation import paired_recipes
 from training.recognition import cpu_state
 from training.recognition.export import export
 from training.recognition.spatial_attention.net import SpatialAttention

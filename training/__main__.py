@@ -15,7 +15,7 @@ def main(argv=None):
         run(args, OUTPUT)
         return
     if args.action == "sample":
-        from .recipes.sampling import preview
+        from .sampling.sampler import preview
 
         print(json.dumps(preview(args), ensure_ascii=False, indent=2))
         return

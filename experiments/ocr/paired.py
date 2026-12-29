@@ -10,9 +10,6 @@ import torch
 from training import file_sha256
 from training.artifacts import read, verify, write_json
 from training.data.manifest import samples
-from training.recipes.augmentation import augmented_batches
-from training.recipes.cohort import rebuild
-from training.recipes.samples import training_samples
 from training.recognition import INPUTS, WEIGHTS, cpu_state
 from training.recognition.color import fine_tune
 from training.recognition.export import RECOGNITION_MODELS, export
@@ -21,7 +18,10 @@ from training.recognition.labels import targets
 from training.recognition.layers import ctc
 from training.recognition.layers.color import class_weights, color_loss
 from training.recognition.train import validate
+from training.sampling.augmentation import augmented_batches
+from training.sampling.samples import training_samples
 
+from .inputs import rebuild
 from .spatial_attention.ablation import atomic_save, load, supervised_loss
 from .spatial_attention.vision.train import initial_model, optimizer_for
 

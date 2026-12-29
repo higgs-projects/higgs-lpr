@@ -15,13 +15,11 @@
 - **文字**　[输入协议](__init__.py)定义字表和步数。项目 CTC 模型把上游 78 类扩至 86 类，先合并相邻重复再删空白。其余模型使用 83 类字表，保留相邻重复字符。
 - **底色**　按黑、蓝、绿、白、黄输出。只对已标注的样本计算[加权交叉熵](layers/color.py)，类别权重与频次的 −0.42 次幂成正比。
 
-## 训练与对照
+## 训练与导出
 
 | 任务 | 入口 |
 | --- | --- |
 | 常规训练 | [全网训练](train.py) · [SpatialAttention 冻结特征](spatial_attention/train.py) |
-| 三种模型的训练消融 | [A–F 设计](../../experiments/ocr/README.md) · [配对训练](../../experiments/ocr/paired.py) · [按来源评测](../../experiments/ocr/scoring.py) |
 | 导出与发布 | [导出 ONNX](export.py)核对 PyTorch 和 ONNX 的号码与底色，保留配套 `interface.json`，再[发布模型](../../models/README.md) |
-| 端到端评测 | [推理策略消融](../../experiments/inference/README.md)固定已发布权重，单独测定位、筛选与补读的整体效果 |
 
-[训练指南](../README.md) · [评测口径](../../docs/research.md) · [整车 Demo](../../tests/README.md)
+[训练指南](../README.md) · [识别实验](../../experiments/ocr/README.md) · [端到端评测](../../experiments/inference/README.md) · [评测口径](../../docs/research.md) · [整车 Demo](../../tests/README.md)

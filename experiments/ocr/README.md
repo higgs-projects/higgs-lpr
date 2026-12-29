@@ -2,7 +2,7 @@
 
 比较省份配额、场景分层、字符形变和特殊牌补抽对整牌及首字的影响。用标注裁图评测单个模型，定位和补读另做[推理策略消融](../inference/README.md)。
 
-每组的角色很简单。**A** 保留原来的读数，**B** 限制单省占比，**C** 在 B 上加场景分层，**D** 改字符形状，**E** 多抽特殊牌，**F** 把 C、D、E 的做法放在一起。F 从同一份起始权重重新训练。想看场景分层是否有用，就比较同一模型的 C 和 B。
+[分组与配方](#对照设计) · [历史训练池](#复现-ocr-05-实验) · [运行命令](#运行三模型队列) · [训练产物](#产物)
 
 ## 按模型查看
 
@@ -12,6 +12,7 @@
 
 ## 专项实验
 
+- [PTN 裁图对照](#ptn-裁图对照)固定识别模型，比较外接矩形和透视校正。
 - [清晰度、模糊类型和昼夜](quality/README.md)按同一批裁图对比三个 D 组的整牌、首字、长度错误和皖川混淆，附原版对照及错例。
 - [字符上下文四组消融](spatial_attention/context/README.md)用 D 组和模块交叉替换结果做对照，支持 Mac 串行或 Linux 双卡并行。
 - SpatialAttention 按[长度与重复字符](spatial_attention/README.md) → [逐层解冻](spatial_attention/vision/README.md) → [省份首字](spatial_attention/province/README.md)运行。后一阶段复用前一阶段的结果。
@@ -29,23 +30,40 @@
 | SpatialAttention | 原版 ClearLPR，训练另载入 `spatial-02-color` 颜色头 | 160 × 64 RGB，按 [full 组](spatial_attention/vision/README.md)解冻，固定 BN 统计和颜色头 |
 | SVTR-T | `svtr-mixed-01-r2` 最佳权重，同时作为上一轮结果 | 168 × 48 BGR，全网微调，学习率 5e-5，不加载辅助头 |
 
-| 组 | 相对 [mixed](../../training/recipes/mixed.toml) 的变化 | 如何比较 |
-| --- | --- | --- |
-| A | 固定基线 | 与 B–F 比较整体微调收益 |
-| B | 单省上限从 30% 降到 10% | 对照上一轮，查看各省首字变化 |
-| C | 在 B 上增加来源与成像质量分层 | C 减 B，衡量场景分层收益 |
-| D | 保留原采样顺序，增加字符形变 | 对照上一轮，检查低清晰度和重复字符 |
-| E | 保留原省份配额，补抽特殊牌 | 对照上一轮，同时检查普通牌 |
-| F | 合并 C、D、E | F 减 C，衡量形变和补抽的合计收益 |
+| 组 | 增量配方 | 相对 [mixed](../../training/recipes/mixed.toml) 的变化 | 如何比较 |
+| --- | --- | --- | --- |
+| A | 无 | 固定基线 | 与 B–F 比较整体微调收益 |
+| B | [province_balanced](recipes/province_balanced.toml) | 单省上限从 30% 降到 10% | 对照上一轮，查看各省首字变化 |
+| C | [scene_balanced](recipes/scene_balanced.toml) | 在 B 上增加来源与成像质量分层 | C 减 B，衡量场景分层收益 |
+| D | [deformation](recipes/deformation.toml) | 保留原采样顺序，增加字符形变 | 对照上一轮，检查低清晰度和重复字符 |
+| E | [special_plate](recipes/special_plate.toml) | 保留原省份配额，补抽特殊牌 | 对照上一轮，同时检查普通牌 |
+| F | [combined](recipes/combined.toml) | 合并 C、D、E | F 减 C，衡量形变和补抽的合计收益 |
 
-具体参数见[消融配方](../../training/recipes/ablation/README.md)。A 与训练组还相差训练步数，历史轮次的训练方式也有变化。判断单项作用时，优先使用只差一项的同模型对照。
+具体参数见[增量配方](recipes/README.md)。A 与训练组还相差训练步数，历史轮次的训练方式也有变化。判断单项作用时，优先使用只差一项的同模型对照。
+
+### 修改实验配方
+
+在 [study.toml](study.toml) 的 `[arms]` 中指定增量配方。[实验入口](recipe.py)调用[通用解析器](../../training/sampling/recipe.py)，按名称加载 `recipes/` 下的 TOML。比如在[增量配方目录](recipes/README.md)复制 `province_balanced.toml` 为 `province_15.toml`，改成 `max_province_share = 0.15`，再设置 `B = "province_15"`。这只改 B 组。C 和 F 仍按各自文件的 `include` 继承原来的 10% 上限。若要继续用 C 减 B 衡量场景分层收益，C 的引用也要同步调整。
+
+用新运行名执行下方 `plan`，核对 `plan.json` 的 `recipes` 和 `orders.json` 中的逐轮采样摘要。三种模型共用同组的逐轮索引。
 
 ## 数据与复现
 
-**第一次使用请先确认数据版本。** 此处运行的是依赖历史文件的 Mac 队列。只有公开数据时可以直接[跑一组新的基线与对照](../README.md#第一个对照实验)。B–F 是实验表里的分组，不能当作基础配方传给 `--recipe`。
+### 复现 ocr-05 实验
 
-- **样本**　`ocr-05` 使用 `mixed-01` 的 324,216 个训练样本和 22,438 个验证样本。前者包含 SpatialAttention 专项曾留作开发集的 16,312 个样本。测试集仅用于最终报告。
-- **预算**　种子 3912，批量 32，每轮抽取 262,144 次，共 15 轮。三种模型共用同组逐轮索引。SpatialAttention 复用 `spatial-03` 像素缓存，两款 CTC 共用约 8.4 GB 的 BGR 缓存。
+`ocr-05` 三个模型的 B–F 组共用 `mixed-01` 冻结的 **324,216 块训练牌**。其中包括首字专项曾留作开发集的 16,312 块。另用 22,438 块验证牌选轮，测试集只用于最终报告。
+
+| CCPD2019 | CCPD2020 | CRPD | CLPR | 历史 custom | GLPD、CBLPRD 合成图 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 141,109 | 1,985 | 24,447 | 143,489 | 13,186 | 0 |
+
+复现时以原运行的 `plan.json`、`orders.json`、冻结清单和代码快照为准。当前 [mixed 配方](../../training/recipes/mixed.toml)只选择前四个公开来源。`custom` 现仅用于测试，不能把这批旧权重在重叠样本上的结果计入独立成绩。
+
+### 运行三模型队列
+
+**第一次使用请先确认数据版本。** 此处运行的是依赖历史文件的 Mac 队列。只有公开数据时可以直接[跑一组新的基线与对照](../README.md#第一个对照实验)。要在当前数据上单独训练 B–F 中的一组，先[导出完整配方](recipes/README.md#把实验配方交给正式训练)，再交给 `training`。
+
+- **预算**　种子 3912，批量 32，每轮抽取 262,144 次，共 15 轮。SpatialAttention 复用 `spatial-03` 像素缓存，两款 CTC 共用约 8.4 GB 的 BGR 缓存。
 - **选模**　[训练器](paired.py)在 MPS 上更新参数。SpatialAttention 用八位置交叉熵，两款 CTC 在 CPU 计算 CTC 损失，有颜色标注时加 0.2 倍颜色损失。按验证集整牌正确数、底色正确数、较早轮次依次选优，再单独补训颜色头 15 轮。无蒸馏，不自动发布。
 
 历史对照、上轮权重和配方保存在 `training/output/baselines/`。每个模型的 `study.toml` 指定 `previous_run`，公共配置指定 `reference`，路径均相对 `training/output/`。实验自己的 `<run>/baselines/` 只存该实验的对照评测。
@@ -80,11 +98,13 @@ flowchart TD
     V --> E
 ```
 
-当前源码的[基础采样器](../../training/recipes/sampling.py)负责构建样本池，[分组采样器](../../training/recipes/ablation/orders.py)写逐轮索引，[训练器](paired.py)按索引取图。复现旧实验以其 `plan.json`、`orders.json` 和冻结快照为准。历史 `ocr-05` 的训练池含旧 `custom` 来源，当前 [mixed 配方](../../training/recipes/mixed.toml)仅选择 CCPD2019、CCPD2020、CRPD、CLPR。
+[基础采样器](../../training/sampling/sampler.py)构建样本池。[样本分组](../../training/sampling/cohort.py)隔离开发集，[质量分层](../../training/sampling/quality.py)计算成像标记，[分组采样器](../../training/sampling/orders.py)写逐轮索引，[训练器](paired.py)按索引取图。
 
 ## 队列与恢复
 
 新实验换用新名称。中断后重跑原 `queue` 命令，从最近完整轮次恢复，跳过已验证的导出和评测。同一时间只运行一个同名队列。保留前置实验、配方、数据和 `training/output/.snapshots/<run>/`，已有快照的任务会校验并使用对应代码。
+
+[实验清单](sources.py)记录所用代码和增量配方的摘要，包括 `include` 引用的文件。复现时保留原文件。Linux 自动队列会从工作目录启动下一组，等训练和评测都结束后再同步新版代码。
 
 ### macOS 后台运行
 
@@ -111,6 +131,33 @@ uv run --locked --no-sync -m experiments.launch status monitor ocr-next
 
 CCPD2019、CCPD2020、CRPD、CLPD、CBLPRD 合成验证集和内部测试集分别计分。各训练组与汇总目录同级。例如 `ocr-next-cnn-ctc-b.log` 记录进度，`ocr-next-cnn-ctc-b/` 下的 `run.json`、`recognition/` 和 `models/` 分别保存配置、断点与最佳权重、ONNX。
 
-用验证集选定方案后，针对具体组名执行[正式验收](../../training/configs/README.md)。单组可复用最佳权重，组合方案需另行训练。
+用验证集选定方案后，可直接验收该组的全量权重。要在新数据上重训，可[导出该组完整配方](recipes/README.md#把实验配方交给正式训练)。逐层解冻、首字监督等网络训练策略需单独确认。
+
+例如事先选择了复核子集口径，可对已有的 SpatialAttention B 组补齐评测并执行[正式验收](../../training/configs/README.md#选择候选模型)。
+
+```bash
+uv run --locked -m training accept --run ocr-05-spatial-attention-b --score-set reviewed --measure
+```
+
+## PTN 裁图对照
+
+固定同一份识别权重和同一批标注，检查矩形框加 PTN 后，整牌读对的比例是否提高。先按 [TransLPRNet](../../training/recognition/translprnet/README.md#训练命令) 和 [PTN](../../training/geometry/README.md#训练评测和-demo) 的说明导出模型。也可以把 `models` 换成其他识别器的导出目录。
+
+```bash
+models=training/output/trans01/models
+ptn=training/output/ptn01/models/ptn.onnx
+out=training/output/trans01/benchmarks
+uv run --locked -m training.benchmark all --models "$models" --output "$out"
+uv run --locked -m training.benchmark all --models "$models" --output "$out" --box
+uv run --locked -m training.benchmark all --models "$models" --output "$out" --ptn "$ptn"
+```
+
+| 取图方式 | 报告文件 | 用途 |
+| --- | --- | --- |
+| 标注四角 | `<来源>.annotated.json` | 观察已知角点时的读号表现 |
+| `--box` | `<来源>.box.annotated.json` | 从标注外接矩形直接裁图 |
+| `--ptn` | `<来源>.ptn.annotated.json` | 从相同矩形预测四角，再校正 |
+
+按来源比较后两组的 `total.exact_per_plate`，差值衡量 PTN 的收益。CBLPRD 只有独立裁图，三组都跳过几何校正，记为 `original_crop`。真实漏检另做[整车评测](../inference/README.md#抽样与计分)。
 
 [分来源评测](../../training/data/README.md#分来源评测) · [指标与分母](../../docs/research.md#指标与分母) · [实验指南](../README.md)

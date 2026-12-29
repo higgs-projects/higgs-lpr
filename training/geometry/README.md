@@ -2,7 +2,7 @@
 
 [PTN](ptn.py)依据 [TransLPRNet 论文第 3.2 节与表 3](https://arxiv.org/pdf/2507.17335#page=9)实现。输入为包含车牌的粗略矩形区域，网络预测车牌四角，再由几何公式求透视映射。它可以搭配不同识别器，训练时无需知道车牌号码。
 
-当前 YOLO26 Pose 已输出四个角点。默认路径用这些点做 [OpenCV 透视变换](../inference.py#L104)。PTN 适用于只有矩形框或希望独立估计角点的实验，使用时从粗框开始，避免对同一车牌重复拉正。
+当前 YOLO26 Pose 已输出四个角点。默认路径用这些点做 [OpenCV 透视变换](../inference.py#L104)。PTN 适用于只有矩形框或希望独立估计角点的场景，使用时从粗框开始，避免对同一车牌重复拉正。
 
 ## 回归四角
 
@@ -48,8 +48,8 @@ flowchart TD
 ```
 
 1. **训练正视图分类器。** [训练程序](train.py)使用 `manifests/detection` 的整车图。标注四角拉正得到正例。对外接矩形的左上、右下坐标施加标准差 4 像素的高斯扰动，各方向限制在对应边长的 20% 内，生成粗框负例。MobileNetV3-Small 做二分类，按固定验证样本的正负分类准确率选模。粗框偶尔也接近正视图，标签存在噪声。
-2. **训练角点回归器。** 冻结并切换分类器到评估模式，保留对输入图的梯度。每张牌约有一半概率使用已拉正图，其余使用扰动粗框。以校正后图像被分类为正视图的交叉熵更新 PTN。已拉正图用于抑制过度校正。`--corner-weight` 默认为 0，正数时增加有标注的 Smooth L1 坐标损失，属于额外对照。
-3. **选模。** 每轮使用相同的验证扰动。`box_mae` 是直接取矩形四角时的坐标平均绝对误差，`corner_mae` 是预测角点的误差，单位为归一化坐标。按后者最小选模。`front_rate` 仅反映冻结分类器的判断，号码是否受益还要跑读号对照。
+2. **训练角点回归器。** 冻结并切换分类器到评估模式，保留对输入图的梯度。每张牌约有一半概率使用已拉正图，其余使用扰动粗框。以校正后图像被分类为正视图的交叉熵更新 PTN。已拉正图用于抑制过度校正。`--corner-weight` 默认为 0，正数时增加有标注的 Smooth L1 坐标损失。
+3. **选模。** 每轮使用相同的验证扰动。`box_mae` 是直接取矩形四角时的坐标平均绝对误差，`corner_mae` 是预测角点的误差，单位为归一化坐标。按后者最小选模。`front_rate` 仅反映冻结分类器的判断，读号效果需单独评测。
 
 与论文的弱监督思路一致，默认角点训练梯度来自正视图分类器。本项目由已有四角生成正负例，并使用验证集四角选模。几何标注仍参与数据构造和模型选择。
 
@@ -63,18 +63,16 @@ uv run --locked -m training.geometry.train --run ptn01 --device mps \
 
 models=training/output/trans01/models
 ptn=training/output/ptn01/models/ptn.onnx
-out=training/output/trans01/benchmarks
-uv run --locked -m training.benchmark all --models "$models" --output "$out"
-uv run --locked -m training.benchmark all --models "$models" --output "$out" --box
-uv run --locked -m training.benchmark all --models "$models" --output "$out" --ptn "$ptn"
+uv run --locked -m training.benchmark all --models "$models" --ptn "$ptn" \
+  --output training/output/trans01/benchmarks
 uv run --locked -m tests.demo /path/to/car.jpg --models "$models" \
   --detector-models models --ptn "$ptn"
 ```
 
-`--run` 给校正模型命名，`--device` 可选 `mps`、`cuda` 或 `cpu`。`--classifier-epochs` 是正视图分类器的训练轮数，`--epochs` 是角点回归器的训练轮数，`--seed` 固定抽样随机种子。评测时 `--models` 指向识别模型，`--output` 是报告目录，`--box` 用矩形框，`--ptn` 指定校正权重。
+`--run` 给校正模型命名，`--device` 可选 `mps`、`cuda` 或 `cpu`。`--classifier-epochs` 是正视图分类器的训练轮数，`--epochs` 是角点回归器的训练轮数，`--seed` 固定抽样随机种子。评测时 `--models` 指向识别模型，`--output` 是报告目录，`--ptn` 指定校正权重。
 
 [TransLPRNet](../recognition/translprnet/README.md) 的 `trans01` 可替换为其他已导出的识别器。`training/output/ptn01/geometry/` 下的 `view.pt` 是分类器，`ptn.pt` 是校正网络，`fit.json` 保存数据摘要、每轮指标和权重摘要。`models/ptn.onnx` 只导出角点回归器，输出 `corners [1,4,2]`。推理时[将粗框坐标还原到原图](crop.py)，再从原图一次性采样识别所需分辨率。
 
-三组结果分别写入 `<来源>.annotated.json`、`<来源>.box.annotated.json`、`<来源>.ptn.annotated.json`。在有四角的来源上，前者用标注四角，后两者从同一标注外接矩形开始。比较后两者才能隔离 PTN 的贡献。只有独立裁图的 CBLPRD 跳过几何校正，记录为 `original_crop`。Demo 用检测四角的外接矩形，真实漏检必须在整车评测中另计。
+评测结果写入 `<来源>.ptn.annotated.json`。Demo 从检测四角的外接矩形开始校正。比较不同裁图方式见 [PTN 对照实验](../../experiments/ocr/README.md#ptn-裁图对照)。
 
 [检测器](../detector/README.md) · [识别模型](../recognition/README.md) · [评测入口](../benchmark.py)

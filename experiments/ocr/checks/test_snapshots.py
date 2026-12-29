@@ -86,10 +86,52 @@ class SnapshotTests(unittest.TestCase):
         self.assertLess(province.items(), ocr.items())
         self.assertIn("spatial_attention/ablation.py", heads)
         self.assertIn("spatial_attention/vision/train.py", vision)
+        self.assertIn("inputs.py", vision)
         self.assertIn("spatial_attention/province/train.py", province)
         self.assertIn("scoring.py", province)
+        self.assertIn("recipe.py", province)
+        self.assertIn("recipes/crop_jitter.toml", province)
+        self.assertNotIn("recipes/combined.toml", province)
+        self.assertIn("recipes/combined.toml", ocr)
+        self.assertFalse(any(name.startswith("sampling/") for name in ocr))
         self.assertIn("paired.py", ocr)
         self.assertNotIn("svtr/diagnose.py", ocr)
+
+    def test_replay_uses_only_pinned_recipe_files(self):
+        name = "recipes/crop_jitter.toml"
+        recipe = self.archive / "experiments/ocr" / name
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text("# frozen recipe")
+        meta = dict(
+            experiment_source={name: file_sha256(recipe)},
+            args={"recipe": {"path": str(ROOT / "recipes/mixed.toml")}},
+        )
+        for base in (self.root, self.archive):
+            write_json(base / "plan.json", meta)
+        target = self.root / "isolated"
+        restore(self.root, target, "province")
+        restored = target / "experiments/ocr" / name
+        self.assertEqual(restored.read_text(), "# frozen recipe")
+        self.assertFalse(restored.with_name("combined.toml").exists())
+        recipe.write_text("# changed")
+        with self.assertRaisesRegex(ValueError, "Changed study source"):
+            restore(self.root, target, "province")
+
+    def test_legacy_resolver_finds_recipes_inside_replay(self):
+        name = "recipes/ablation/__init__.py"
+        code = self.archive / "training" / name
+        code.parent.mkdir(parents=True)
+        code.write_text("# original resolver")
+        meta = dict(
+            source={name: file_sha256(code)},
+            args={"recipe": {"path": str(ROOT / "recipes/mixed.toml")}},
+        )
+        for base in (self.root, self.archive):
+            write_json(base / "plan.json", meta)
+        target = self.root / "isolated"
+        restore(self.root, target, "province")
+        restored = target / "training/recipes/ablation/crop_jitter.toml"
+        self.assertEqual(restored.resolve(), Path(__file__).parents[1] / "recipes/crop_jitter.toml")
 
     def test_pinned_files_only_and_changed_sources_fail(self):
         code = self.archive / "training/recipes/__init__.py"

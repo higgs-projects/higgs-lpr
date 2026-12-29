@@ -13,10 +13,10 @@ import numpy as np
 import torch
 
 from experiments.ocr.paired import fit
+from experiments.ocr.recipe import paired_recipes
 from training import OUTPUT, file_sha256
 from training.artifacts import pin, read, verify, write_json
 from training.evaluation import SOURCES
-from training.recipes.ablation import paired_recipes
 
 from . import ARMS, CONFIG, ROOT, arguments, optimizer
 from .compare import evaluate, protocol, render

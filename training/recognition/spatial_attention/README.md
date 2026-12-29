@@ -2,19 +2,6 @@
 
 [网络](net.py)在一次前向计算中读出 8 个字符位置和车牌底色。三端默认使用此模型。视觉结构来自 [ClearLPR](https://github.com/SunlifeV/ClearLPR)，项目在共享特征上增加五色分类，并微调字符上下文和分类器。默认宽度下共 **1,162,790** 个参数。
 
-## 对照原版 ClearLPR
-
-[官方联合训练版](https://github.com/SunlifeV/ClearLPR/tree/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights)的 `best.onnx` 保持原始字节，文件摘要见[来源记录](../../../models/reference/SunlifeV/source.json)。两版使用相同的 RGB 输入、83 类字表和八位置解码。原版仅输出号码。下列命令在同一份 CRPD 测试集上按标注四角裁正，比较整牌正确率 `total.exact_per_plate`。
-
-```bash
-for model in clearlpr spatial_attention; do
-  uv run --locked --no-group train -m training.benchmark crpd --recognizer "$model" \
-    --workers 4 --output "training/output/compare/$model"
-done
-```
-
-可将 `crpd` 换为 `all` 逐一评测[五个来源](../../data/README.md)。结果不含定位误差、强光补读或底色评分。官方模型联合训练使用过 CCPD 和 CBLPRD，报告时应区分同来源评测和跨来源评测。
-
 ## 为什么用八张注意力图
 
 中文车牌通常有七或八个字符。单层文字可以按水平方向排序，双层车牌还需要区分上、下行。[空间头](../layers/spatial.py)为每个字符位置学习一张二维权重图，在整张特征图中选择笔画。位置对应阅读顺序，空间范围可以相互覆盖。输入无需切成八个等宽小块。
@@ -63,7 +50,7 @@ $$
 
 ## 训练目标
 
-[训练器](train.py)从 `training/pretrained/recog_spatial_attention.pt` 加载[原版 ClearLPR 读号权重](../../pretrained/README.md#识别权重来源)，五色头随机初始化。先缓存训练与验证的字符向量、底色特征、初始字符分数。默认冻结主干与注意力图生成层，完整遍历训练数据时更新 **118,790** 个参数。
+[训练器](train.py)从 `training/pretrained/recog_spatial_attention.pt` 加载[原版 ClearLPR 读号权重](../../pretrained/README.md#识别权重来源)，五色头随机初始化。默认先缓存训练与验证的字符向量、底色特征、初始字符分数。启用 `[deformation]` 或 `[jitter]` 时，每批先增强训练图，再提取特征并用初始分类头算参考分数，计算量会上升。验证仍用未增强的缓存特征。默认冻结主干与注意力图生成层，完整遍历训练数据时更新 **118,790** 个参数。
 
 | 更新模块 | 参数量 | AdamW 初始学习率 |
 | --- | ---: | ---: |
@@ -79,10 +66,9 @@ $K$ 只包括初始权重读对的字符位置。$p_i^0$ 和 $p_i$ 分别为初�
 
 ## 运行和产出
 
-在项目根目录执行，路径由 [datasets.toml](../../datasets.toml) 管理。原版对照直接使用随包的 ClearLPR。导出五色识别模型需要使用带颜色头的训练检查点。
+在项目根目录执行，路径由 [datasets.toml](../../datasets.toml) 管理。导出五色识别模型需要使用带颜色头的训练检查点。
 
 ```bash
-uv run --locked --no-sync -m training.benchmark all --recognizer clearlpr --by-province
 uv run --locked -m training train --target recognition --recognizer spatial_attention --run spatial01 \
   --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32 --color
 uv run --locked -m training evaluate --run spatial01
@@ -94,8 +80,4 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
 
 在 `training/output/spatial01/` 下，`recognition/validation.json` 记录各轮选模指标，`recognition/recog_spatial_attention.pt` 保存最佳权重。`models/recog_spatial_attention.onnx` 输出 `characters [1,8,83]` 和 `colors [1,5]`。与 `interface.json` 一起使用。`test.json` 保存留出集结果，`benchmarks/` 保存按来源统计的整牌全对率。训练不会自动覆盖手机资源。
 
-## 训练消融
-
-[长度与重复字符](../../../experiments/ocr/spatial_attention/README.md) · [解冻范围](../../../experiments/ocr/spatial_attention/vision/README.md) · [省份首字](../../../experiments/ocr/spatial_attention/province/README.md) · [三模型 A–F](../../../experiments/ocr/README.md)
-
-[导出验证](../export.py) · [许可](LICENSE)
+[模型实验](../../../experiments/ocr/spatial_attention/README.md) · [导出验证](../export.py) · [许可](LICENSE)

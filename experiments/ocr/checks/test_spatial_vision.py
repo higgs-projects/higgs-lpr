@@ -19,8 +19,9 @@ from experiments.ocr.spatial_attention.vision.train import (
 )
 from training import file_sha256
 from training.artifacts import write_json
-from training.recipes.cohort import partition, quality_groups, rotate_strata
 from training.recognition.spatial_attention.net import SpatialAttention
+from training.sampling.cohort import partition, rotate_strata
+from training.sampling.quality import quality_groups
 
 
 class VisionTests(unittest.TestCase):

@@ -88,14 +88,14 @@ def prepare_recognition_data(args, run):
     }
     synthetic = None
     if args.recipe:
-        from .recipes.sampling import prepare
+        from .sampling.sampler import prepare
 
         summary["sampling"] = prepare(args, data, run, range(1, args.recognition_epochs + 1))
         if "synthetic" in args.recipe:
             synthetic = run / (args.recipe["synthetic"]["source"] + ".jsonl")
     elif holdout := getattr(args, "_test_holdout", None):
         from .data.manifest import number_id, records
-        from .recipes.sampling import real_pool
+        from .sampling.sampler import real_pool
 
         _, _, _, args._main_selection, excluded = real_pool(data, None, holdout=holdout)
         summary["excluded_main_numbers"] = excluded

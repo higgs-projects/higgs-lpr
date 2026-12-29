@@ -22,6 +22,7 @@ from training import ALPHABET, PROVINCES, file_sha256
 from training.artifacts import write_json
 from training.benchmark import record
 from training.recognition.spatial_attention.net import SpatialAttention
+from training.sampling.augmentation import jitter_crops
 
 
 class ProvinceTests(unittest.TestCase):
@@ -59,7 +60,7 @@ class ProvinceTests(unittest.TestCase):
         images.flags.writeable = False
 
         def transform(epoch, p=1):
-            return train.jitter_crops(
+            return jitter_crops(
                 images, np.random.default_rng([3912, epoch]), **dict(train.CROP["jitter"], probability=p)
             )
 

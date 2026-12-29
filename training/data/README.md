@@ -1,6 +1,6 @@
 # 车牌数据与划分
 
-[datasets.toml](../datasets.toml) 默认指向 `~/Documents/data/datasets/lpr`。这里管理原图、标注与划分。[训练配方](../recipes/README.md)选择训练样本，[实验表](../../experiments/ocr/study.toml)组合对照组。
+[datasets.toml](../datasets.toml) 默认指向 `~/Documents/data/datasets/lpr`。这里管理原图、标注与划分。[训练配方](../recipes/README.md)从训练清单中选择样本。
 
 ## 数据流
 
@@ -43,13 +43,13 @@ ln -s ../../datasets/custom manifests/recognition/custom
 
 YOLO 使用 detection 整车清单。OCR 使用 recognition 单牌清单，一个 CRPD 多牌场景会产生多个识别目标。独立颜色头另有训练裁图 14,843 张、验证裁图 719 张；可选 CBLPRD 合成库有训练裁图 325,005 张、验证裁图 17,105 张。
 
-**最终按来源测试**使用下方[五来源评测清单](#分来源评测)，另用 [custom 实拍集](#custom)中通过独立性核查的样本检验部署场景。内部 test 与来源基准分别报告。例如 CCPD2019 内部 OCR test 有 97,222 块，来源基准按六个子集共计 141,982 条。历史 custom 训练池和现有自采测试库按版本区分，已知训练重叠项只做诊断。
+**最终按来源测试**使用下方[五来源评测清单](#分来源评测)，另用 [custom 实拍集](#custom)中通过独立性核查的样本检验部署场景。内部 test 与来源基准分别报告。例如 CCPD2019 内部 OCR test 有 97,222 块，来源基准按六个子集共计 141,982 条。
 
 ## 从整车图生成识别输入
 
 默认 `--rectification scene`。识别清单通过 `scene_sha256` 和从 0 开始的 `plate_index` 找到同一划分的整车图及目标牌。读取时校验来源、号码和图像摘要，再按标注四角一步校正到[模型输入尺寸](../recognition/README.md)。独立裁图直接缩放。
 
-`train` 和 `sample` 可用 `--rectification crop` 对照先投影到 160 × 64 再缩放的效果。内部评测沿用 `run.json` 中的设置，旧实验缺失该字段时按两步取图。两种模式都在内存中处理，无需保存 `images/rectified`。
+`train` 和 `sample` 可用 `--rectification crop` 对照先投影到 160 × 64 再缩放的效果。内部评测沿用 `run.json` 中的设置，旧版记录缺失该字段时按两步取图。两种模式都在内存中处理，无需保存 `images/rectified`。
 
 `check --source recognition` 同时校验父图。独立 `--data` 识别库在相邻的 `detection/<split>` 查找整车清单。搬迁时保留原始压缩包、标签、独立裁图和元数据。
 
@@ -91,7 +91,7 @@ CLPR 的验证标签和 `modelscope/val` 目录取并集，共留出 55,803 张�
 
 ### custom
 
-`custom` 只做测试，不参与训练、验证、选轮或调参。旧实验用过其中一些图，因此独立性要按实际 ONNX 文件逐个检查。
+`custom` 只做测试，不参与训练、验证、选轮或调参。每个 ONNX 文件单独核查独立性。
 
 | 相对 `datasets/custom/` 的路径 | 用途 |
 | --- | --- |
@@ -114,7 +114,7 @@ uv run --locked -m training.data.custom_history --model models/reference/Sunlife
 | `unverified` | 没有已知命中，但历史不全或测试名单变了 | `--diagnostic` |
 | `negative` | 无牌 | 不计 OCR |
 
-`history.matches` 分列训练、验证（含开发组）和调参命中的图片数，各列可重叠。一图多牌只要一块命中，整图和关联同号图一起隔离。历史 `overlap.study` 只说明当时对照的实验。新增图片或修改号码后重新核查。单改时段不改变独立性。
+`history.matches` 分列训练、验证（含开发组）和调参命中的图片数，各列可重叠。一图多牌只要一块命中，整图和关联同号图一起隔离。`overlap.study` 的重叠记录只适用于指定的运行。新增图片或修改号码后重新核查。单改时段不改变独立性。
 
 **登记完整历史**
 
@@ -125,13 +125,13 @@ uv run --locked -m training.data.custom_history --model "$MODEL" \
   --train "$TRAIN" --val "$VAL" --tuning "$TUNE"
 ```
 
-工具检查清单划分和内容，清单是否覆盖所有阶段需要由实验记录证明。只传 `--model` 就是只读查询。`--root` 可指定共享库根目录。
+工具检查清单划分和内容，清单是否覆盖所有阶段需要由训练和调参记录证明。只传 `--model` 就是只读查询。`--root` 可指定共享库根目录。
 
 ### 自采数据的昼夜验收
 
 新批次把 `time_of_day` 写在 `plates` 同级。旧图通过 `scene/test/time_of_day.jsonl` 按图片 SHA-256 关联，保留原始号码和四角。日间填 `day`，夜间填 `night`，无法确定填 `unknown`。仅有车灯、地沟补光或画面偏暗时保留未知。已知时段冲突会停止评测。
 
-恢复批次有 5,143 张有牌图，其中白天 166 张，夜晚 0 张，未知 4,977 张。另有 46 张无牌图。只有独立测试中时段明确的车牌才分别检验白天 99.5%、夜晚 98.5%。未知仍计入总体整牌识别率。见[验收命令](../../experiments/README.md#怎样确认达到目标)。
+`training check` 按有牌图片统计时段，`training.benchmark` 按车牌统计。未知时段计入总体整牌识别率，昼夜分别统计。没有样本时不计算该时段准确率。见[昼夜验收](../../experiments/README.md#怎样确认达到目标)。
 
 ### 评测隔离
 
@@ -139,13 +139,13 @@ uv run --locked -m training.data.custom_history --model "$MODEL" \
 
 按完整号码、号码摘要、文件及父图摘要匹配。多牌图有任一成员命中留出组时，主训练池整张父图退出。颜色补训过滤已知的评测冲突。无号码关联的图片只能按文件排重，重编码图片、近似帧和上游预训练重叠无法靠此规则完全排除。
 
-`metadata/local.json` 登记本地来源版本，公开库的 `metadata/release.json` 独立保存。历史实验按冻结的清单、采样顺序和缓存复现，隔离口径以各自的实验记录为准。
+`metadata/local.json` 登记本地来源版本，公开库的 `metadata/release.json` 独立保存。核对具体运行的数据版本时，查看 `run.json` 的 `sampling.isolation`。
 
 ### 省份分布
 
-主训练组有 128,205 个不同号码，皖牌占裁图的 81.20%。建议用 [`--recipe mixed`](../recipes/README.md) 扩充独立号码，限制单省每轮最多占 30%。用 `--recipe mixed_glpd` 比较同等训练步数下加入合成图的影响。验证和测试划分保持固定。
+主训练组有 128,205 个不同号码，皖牌占裁图的 81.20%。使用 [mixed 配方](../recipes/README.md#分省均衡与数据来源)时，单省每轮最多占 30%。
 
-需要缩小数据量时可单独用 `--recognition-prefix-cap 5000 --seed 3912` 按首字无放回抽样，保留 31,077 张。比较时同时报告训练步数与各省份表现。
+需要缩小数据量时，用 `--recognition-prefix-cap` 设置每个首字的样本上限，按 `--seed` 无放回抽样。此参数与 `--recipe` 互斥。
 
 ### 颜色辅助训练
 
@@ -182,13 +182,7 @@ uv run --locked --no-group train -m training.benchmark all --models training/out
 
 `exact_per_plate` 按车牌标注逐块计分。实拍图按标注四角裁正，合成图直接读取。与论文对比时核对训练来源、跨子集重复和[计分分母](../../docs/research.md#指标与分母)。[推理回放](../../experiments/inference/README.md)另行抽样。
 
-历史统一 99.5% 对照字段中，`required_995` 是所需正确数，`additional_exact` 是还需读对的块数，`gap_pp` 是目标减实测的百分点差。见[昼夜研究目标的判定方法](../../docs/research.md#判断是否达标)。
-
 错误按互斥类别统计。先记录缺号、解码失败与无效四角。参与推理的标注若含字表外字符，计入 `outside_vocabulary`。其余错误按长度不符、仅首字符错误、仅其他一位错误、同长度多位错误分别计入 `wrong_length`、`wrong_prefix`、`wrong_single`、`wrong_multiple`。没有出现的错误项按零处理。
-
-## 复现 ocr-05 实验
-
-**三模型实验 ocr-05** 使用冻结样本池。CNN+CTC、SpatialAttention 和 SVTR-T 的 B–F 组共用 324,216 块训练牌，其中 CLPR 143,489、CCPD2019 141,109、CRPD 24,447、历史 custom 13,186、CCPD2020 1,985。每轮抽取 262,144 个样本，用上表 22,438 块验证牌选轮。GLPD 和 CBLPRD 合成图在这次实验中的训练配额为零。复现时使用该次运行的 `plan.json` 和 `orders.json`。
 
 ## 从原包建库
 
@@ -224,4 +218,4 @@ uv run --locked --no-group train -m training.data.library.audit
 uv run --locked --no-group train -m training sample --recipe baseline
 ```
 
-成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续做[第一个对照实验](../../experiments/README.md#第一个对照实验)。主库不生成独立五色库、custom 或 CBLPRD 补训裁图副本。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。
+成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续[训练与评测](../README.md#训练与评测)。主库不生成独立五色库、custom 或 CBLPRD 补训裁图副本。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。

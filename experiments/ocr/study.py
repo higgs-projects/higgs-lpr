@@ -17,13 +17,14 @@ from training.data import color
 from training.data.commands import check_data
 from training.data.manifest import rectification_metadata
 from training.pipeline import run_metadata
-from training.recipes.ablation import paired_recipes
-from training.recipes.ablation.orders import index_data, make_orders
 from training.recognition import INPUTS, WEIGHTS
+from training.sampling.orders import make_orders
 
 from . import ARMS, NETWORKS, SOURCES, study_input
 from .evaluation import checked, destination, evaluate, historical, recognizer, references, run_dir
+from .inputs import index_data
 from .paired import cache_ctc, fit
+from .recipe import paired_recipes
 from .report import HISTORY, render
 from .sources import experiment_sources
 from .spatial_attention.province.report import result_path

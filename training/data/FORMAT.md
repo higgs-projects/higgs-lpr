@@ -28,7 +28,7 @@ print(sample["kind"], sample["width"], sample["height"], len(sample["plates"]))
 | --- | --- |
 | `schema` | 固定为 `plate/v1` |
 | `split` | `train` 用于训练，`val` 用于选模，`test` 用于单独评测 |
-| `time_of_day` | 可选。整张图的实际拍摄时段，`day` 或 `night`，未核实则省略。见[自采数据验收](README.md#自采数据的昼夜验收) |
+| `time_of_day` | 可选。整张图的实际拍摄时段，`day`、`night` 或 `unknown`，省略按未知处理。见[自采数据验收](README.md#自采数据的昼夜验收) |
 | `source` | 原始来源代号，v2 来源索引在 `datasets/<source>/index.jsonl` |
 | `kind` | `scene` 表示包含车牌位置的场景图，`crop` 表示已有号码的车牌裁图，`color` 表示仅有颜色监督的裁图 |
 | `image` | 相对路径、ZIP 内成员名或关联车牌的逻辑路径，禁止路径越界 |

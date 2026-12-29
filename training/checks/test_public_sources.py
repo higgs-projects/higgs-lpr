@@ -20,8 +20,8 @@ from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data import clpr, glpd
 from training.data.paths import settings
-from training.recipes.sampling import prepare, preview
 from training.recognition.samples import training_samples
+from training.sampling.sampler import prepare, preview
 
 
 class PublicSourceTests(unittest.TestCase):
@@ -191,7 +191,7 @@ class PublicSourceTests(unittest.TestCase):
     def test_parent_and_colour_holdout_protect_all_siblings(self):
         from training.data import color
         from training.data.manifest import number_id, record
-        from training.recipes.sampling import real_pool
+        from training.sampling.sampler import real_pool
 
         path = self.data / "train/labels.jsonl"
         rows = list(map(json.loads, path.read_text().splitlines()))

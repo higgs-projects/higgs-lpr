@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from training import file_sha256
-from training.artifacts import read, write_json
+from training.artifacts import write_json
 from training.data.manifest import records
-from training.recipes import sampling
+from training.sampling import sampler
 
 
 def partition(rows, seed, reserved):
@@ -38,19 +38,6 @@ def partition(rows, seed, reserved):
     return np.array([assignment[find(n)] for n, _, _ in rows])
 
 
-def rebuild(args, previous):
-    data = args.tasks["recognition"]
-    with TemporaryDirectory() as folder:
-        info = sampling.prepare(args, data, Path(folder), [1])
-    baseline = read(previous / "run.json")
-    if info["synthetic"] or any(
-        value != (baseline["sampling"][key][:1] if key == "epochs" else baseline["sampling"][key])
-        for key, value in info.items()
-    ):
-        raise ValueError("Mixed pool, seed or recipe changed since the frozen-head study")
-    return info
-
-
 def main_rows(args, split):
     selection = getattr(args, "_main_selection", None) if split == "train" else None
     sources = args.recipe["dataset"]["sources"]
@@ -74,12 +61,10 @@ def distribution(numbers, sources):
     )
 
 
-def build_index(args, root, previous):
-    print("Checking mixed pool and official exclusions", flush=True)
-    info = rebuild(args, previous)
+def build_index(args, root, info, baseline_sha256):
     rows = list(main_rows(args, "train"))
     local = args._source_samples
-    origin = (key for key in sampling.EXTERNAL for _ in range(info.get(key, {}).get("images", 0)))
+    origin = (key for key in sampler.EXTERNAL for _ in range(info.get(key, {}).get("images", 0)))
     for key, sample in zip(origin, local, strict=True):
         if not sample.scene_sha256:
             raise ValueError("Missing external image digest")
@@ -87,7 +72,7 @@ def build_index(args, root, previous):
     if len(rows) != info["real"] or Counter(row[1] for row in rows) != info["sources"]:
         raise ValueError("Sampling and index disagree")
     blocked = set(), set()
-    sampling.reserve_benchmarks({args.library_root}, blocked)
+    sampler.reserve_benchmarks({args.library_root}, blocked)
     val = list(main_rows(args, "val"))
     for number, _, ids in val:
         blocked[0].add(number)
@@ -112,7 +97,7 @@ def build_index(args, root, previous):
         root / "split.json",
         dict(
             seed=args.seed,
-            baseline_sha256=file_sha256(previous / "run.json"),
+            baseline_sha256=baseline_sha256,
             index_sha256=file_sha256(path),
             partitions=stats,
         ),
@@ -151,7 +136,7 @@ def plan(args, root, index):
     epochs, covered = [], np.zeros(len(numbers), dtype=bool)
     with TemporaryDirectory(dir=root) as work:
         base = Path(work) / "mixed"
-        for item in sampling.plan_orders(
+        for item in sampler.plan_orders(
             numbers,
             len(numbers),
             support,
@@ -188,20 +173,3 @@ def plan(args, root, index):
         capped=sorted(capped),
         covered=int(covered.sum()),
     )
-
-
-def quality_groups(features, sources, train):
-    """Calibrate the bottom quintile separately per source, using training rows only."""
-    groups, limits = {}, {}
-    for col, name in enumerate(("dark", "low_detail", "weak_vertical_edges", "small")):
-        values = features[:, col]
-        groups[name] = np.zeros(len(values), dtype=bool)
-        limits[name] = {}
-        for source in np.unique(sources[train]):
-            valid = (sources == source) & np.isfinite(values)
-            reference = values[train & valid]
-            if len(reference):
-                limit = float(np.quantile(reference, 0.2))
-                groups[name] |= valid & (values <= limit)
-                limits[name][str(source)] = limit
-    return groups, limits

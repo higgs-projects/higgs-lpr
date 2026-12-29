@@ -5,7 +5,7 @@ import numpy as np
 
 
 def jitter_crops(rgb, rng, *, probability, shift_pixels, corner_pixels):
-    """Perturb only training crops, in 160 x 64 rectified pixels. Never mutate the shared cache."""
+    """Perturb only training crops, in rectified input pixels. Never mutate the shared cache."""
     if not probability:
         return rgb
     augmented = rgb.copy()
@@ -42,14 +42,40 @@ def view(image, kind, rng, *, segments, horizontal, vertical):
     )
 
 
+def enabled(recipe):
+    return bool(recipe and ("deformation" in recipe or "jitter" in recipe))
+
+
+class Augmenter:
+    """One pair of RNG streams per epoch, shared by cached and on-demand input paths."""
+
+    def __init__(self, recipe, seed, epoch, state=None):
+        self.deformation = recipe.get("deformation")
+        self.jitter = recipe.get("jitter")
+        self.offset = seed + epoch
+        self.shape_rng = np.random.default_rng([seed, epoch, 391])
+        self.crop_rng = np.random.default_rng([seed, epoch])
+        if state is not None:
+            self.shape_rng.bit_generator.state, self.crop_rng.bit_generator.state = state
+
+    def state(self):
+        return self.shape_rng.bit_generator.state, self.crop_rng.bit_generator.state
+
+    def __call__(self, frames, ids):
+        # Callers supply a fresh batch, never a writable slice of the pixel cache.
+        if self.jitter:
+            frames = jitter_crops(frames, self.crop_rng, **self.jitter)
+        if self.deformation:
+            for i, idx in enumerate(ids):
+                kind = (int(idx) + self.offset) % 3
+                frames[i] = view(frames[i], kind, self.shape_rng, **self.deformation)
+        return frames
+
+
 def augmented_batches(images, order, batch, *, seed, epoch, deformation=None):
-    """Rotate each row through three views. A fresh epoch stream also works on resume."""
-    rng = np.random.default_rng([seed, epoch, 391])
+    """Gather fresh copies from a read-only pixel cache."""
+    augment = Augmenter({"deformation": deformation}, seed, epoch) if deformation else None
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
         frames = images[ids]
-        if deformation:
-            for i, idx in enumerate(ids):
-                kind = (int(idx) + epoch + seed) % 3
-                frames[i] = view(frames[i], kind, rng, **deformation)
-        yield ids, frames
+        yield ids, augment(frames, ids) if augment else frames

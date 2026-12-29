@@ -18,10 +18,11 @@ from training.__main__ import main
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
-from training.recipes import load_recipe
-from training.recipes.metrics import ProvinceMetrics
-from training.recipes.sampling import epoch_order, prepare, preview, repeats
+from training.evaluation.metrics import ProvinceMetrics
 from training.recognition import INPUTS
+from training.sampling.province import repeats
+from training.sampling.recipe import load_recipe
+from training.sampling.sampler import epoch_order, prepare, preview
 
 
 class RecipeTests(unittest.TestCase):
@@ -185,7 +186,24 @@ class RecipeTests(unittest.TestCase):
 
     def test_all_four_cpu_trainers_use_preview_order(self):
         self.supplement()
-        opts = self.options("--cblprd", str(self.extra))
+        self.check_trainers(self.options("--cblprd", str(self.extra)))
+
+    def test_shared_recipe_with_online_augmentation(self):
+        with self.file.open("a") as f:
+            f.write(
+                'max_province_share=1\n[scene]\nfraction=0.5\n[special]\ncharacters="A警"\n'
+                "[deformation]\nsegments=8\nhorizontal=0.2\nvertical=0.045\n"
+                "[jitter]\nprobability=1\nshift_pixels=2\ncorner_pixels=1\n"
+            )
+        opts = self.options()
+        second = preview(parse_args(["sample", *opts, "--epoch", "2"]))
+        plan = prepare(parse_args(["sample", *opts]), self.data, self.root, [1, 2])
+        self.assertEqual(second["epochs"], plan["epochs"][1:])
+        self.assertEqual(second["epochs"][0]["resampled"]["draws"], 6)
+        self.assertIn("crpd", second["quality_thresholds"]["dark"])
+        self.check_trainers(opts)
+
+    def check_trainers(self, opts):
         with redirect_stdout(io.StringIO()) as log:
             main(["sample", *opts])
         expected = json.loads(log.getvalue())

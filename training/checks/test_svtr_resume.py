@@ -44,6 +44,8 @@ class ResumeTests(unittest.TestCase):
         recipe.write_text(
             '[dataset]\ntask="recognition"\nseed=23\n[sampling]\n'
             'strategy="province_balanced"\nsamples_per_epoch=6\nmax_extra_per_number=2\n'
+            "[deformation]\nsegments=8\nhorizontal=0.2\nvertical=0.045\n"
+            "[jitter]\nprobability=0.5\nshift_pixels=2\ncorner_pixels=1\n"
         )
 
         def launch(run, *extra):
@@ -74,8 +76,10 @@ class ResumeTests(unittest.TestCase):
 
         save = checkpoint.save
 
-        def interrupt(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds):
-            save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds)
+        def interrupt(
+            folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds, augmentation=None
+        ):
+            save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds, augmentation)
             if len(report["epochs"]) == 1 and seen == 3:
                 raise InterruptedError
 

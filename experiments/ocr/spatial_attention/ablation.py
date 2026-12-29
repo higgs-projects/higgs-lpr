@@ -9,13 +9,13 @@ import torch.nn.functional as F
 
 from training import file_sha256
 from training.artifacts import write_json
-from training.recipes.sampling import epoch_order
 from training.recognition import SPATIAL_ATTENTION_WEIGHTS, cpu_state
 from training.recognition.color import fine_tune
 from training.recognition.export import export
 from training.recognition.layers.color import class_weights, color_loss
 from training.recognition.spatial_attention.net import SpatialAttention
 from training.recognition.spatial_attention.train import validate
+from training.sampling.sampler import epoch_order
 
 from ..sources import experiment_sources
 

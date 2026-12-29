@@ -8,14 +8,14 @@ from torch.nn import functional as F
 
 from training import PROVINCES, file_sha256
 from training.artifacts import write_json
-from training.recipes.ablation import resolve
-from training.recipes.augmentation import jitter_crops
-from training.recipes.sampling import epoch_order
 from training.recognition import cpu_state
 from training.recognition.images import inputs
 from training.recognition.labels import targets
 from training.recognition.layers.spatial import CosineClassifier
+from training.sampling.augmentation import Augmenter
+from training.sampling.sampler import epoch_order
 
+from ...recipe import resolve
 from ..ablation import BEST, atomic_save, load, supervised_loss
 from ..vision.metrics import measure
 from ..vision.train import optimizer_for, predict, validation_rows
@@ -83,13 +83,13 @@ def train_epoch(model, head, opt, images, labels, train, order, epoch, args, cfg
     params = [p for group in opt.param_groups for p in group["params"]]
     total = torch.zeros(3, device=device)
     batch = args.recognition_batch
-    rng = np.random.default_rng([args.seed, epoch])
+    augment = Augmenter(cfg["recipe"], args.seed, epoch) if cfg["recipe"] else None
     start = time.monotonic()
     for pos in range(0, len(order), batch):
         ids = order[pos : pos + batch]
         rgb = images[train[ids]]
-        if cfg["recipe"]:
-            rgb = jitter_crops(rgb, rng, **cfg["recipe"]["jitter"])
+        if augment:
+            rgb = augment(rgb, ids)
         opt.zero_grad(set_to_none=True)
         terms = loss_terms(model, head, rgb, labels[ids].to(device), cfg)
         terms.sum().backward()

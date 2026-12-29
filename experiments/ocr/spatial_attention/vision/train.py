@@ -7,11 +7,11 @@ import torch
 
 from training import file_sha256
 from training.artifacts import read, write_json
-from training.recipes.sampling import epoch_order
 from training.recognition import cpu_state
 from training.recognition.images import inputs
 from training.recognition.labels import targets, truth
 from training.recognition.spatial_attention.net import SpatialAttention
+from training.sampling.sampler import epoch_order
 
 from ..ablation import BEST, atomic_save, load, supervised_loss
 from .metrics import measure

@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 
 from .data.paths import add_options, configure
-from .recipes import configure as configure_recipe
 from .recognition import WEIGHTS
+from .sampling.recipe import configure as configure_recipe
 
 
 def positive_int(text):

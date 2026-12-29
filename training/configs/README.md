@@ -1,6 +1,6 @@
 # 正式训练与发布
 
-从仓库根目录执行。先用验证集选定方案，冻结配置后再做[独立验收](../../docs/research.md)。全量实验若已产出合适的权重，直接验收该组即可。多项改动组合后需要重新训练和验收。
+从仓库根目录执行。先用验证集选定方案，冻结配置后再做[独立验收](../../docs/research.md)。已有全量训练权重可以直接验收。变更训练方案后需要重新训练和验收。
 
 ## 选择候选模型
 
@@ -8,10 +8,10 @@
 
 若研究方案预先确定采用复核子集，在 `formal` 和每次 `accept` 时显式加 `--score-set reviewed`。以下示例使用该口径。报告保留两套正确数、分母和排除数。复核子集通过不能宣称官方完整集达标。
 
-**复用已有权重。** `--run` 指向含 `run.json`、`recognition/` 和 `models/` 的具体训练组。例如下面的 B 组。`--measure` 用 CPU 补齐缺失的评测，正式评测保存在 `benchmarks/v2/`，按协议校验后复用，保留旧版报告。省略它只检查已有结果。
+**复用已有权重。** `--run` 指向含 `run.json`、`recognition/` 和 `models/` 的训练目录。把下面的 `spatial01` 换成实际运行名。`--measure` 用 CPU 补齐缺失的评测，正式评测保存在 `benchmarks/v2/`，按协议校验后复用，保留旧版报告。省略它只检查已有结果。
 
 ```bash
-run=ocr-05-spatial-attention-b
+run=spatial01
 uv run --locked -m training accept --run "$run" --score-set reviewed --measure
 ```
 
@@ -30,10 +30,10 @@ uv run --locked -m training formal --profile spatial_attention --run "$run" --sc
 | [svtr](svtr.toml) | SVTR-T，开启训练期邻字辅助监督 |
 | [translprnet](translprnet.toml) | TransLPRNet，训练 200 轮 |
 
-以上是常规训练模板。实验专用的逐层解冻、首字监督或 A–F 增强不会由 `mixed` 自动启用。保留这些策略可直接复用实验权重。新策略组合须先在训练器中实现。
+**换用验证过的配方。** 四个配置默认选 `mixed`。若已有完整的 `training/recipes/mixed_enhanced.toml`，把所选配置中的一行改为 `recipe = "mixed_enhanced"`，再执行上面的 `--plan` 核对。也可以写 `recipe = "../recipes/mixed_enhanced.toml"`。正式训练不读取实验目录。
 
 - `--profile` 接受内置名称或 TOML 路径。必填 `recognizer`、`recipe`、`device`、`epochs`、`batch`。选填 `weights`、`seed`、`color_epochs`、`width`、`ctc_scratch`、`svtr_guidance`。指定 `color_epochs` 会补训颜色头。
-- `recipe` 引用[基础配方](../recipes/README.md)，`weights` 和自定义配方路径相对配置文件解析。数据目录沿用 [datasets.toml](../datasets.toml)，可用 `--config` 或 `--root` 指定。训练与验收使用同一份数据。
+- `recipe` 引用[完整训练配方](../recipes/README.md)，`weights` 和自定义配方路径相对配置文件解析。数据目录沿用 [datasets.toml](../datasets.toml)，可用 `--config` 或 `--root` 指定。训练与验收使用同一份数据。
 - `training/output/<run>/` 保存 `formal.toml`、`recipe.toml`、`run.json` 和[训练产物](../README.md#产物与监控)。正式训练和实验队列各自独立，启动前确认 MPS 空闲。
 
 ## 阅读验收报告

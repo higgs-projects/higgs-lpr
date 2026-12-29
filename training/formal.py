@@ -128,14 +128,16 @@ def measure(folder, opts, root, roles):
 
 
 def run(opts, output):
-    from .acceptance import accept, targets
-
     folder = output / opts.run
     if opts.action == "formal":
         args, raw = resolve(opts, output)
         if opts.plan:
             print(json.dumps(vars(args), default=str, ensure_ascii=False, indent=2))
             return
+
+    from .acceptance import accept, targets
+
+    if opts.action == "formal":
         from .evaluation.audit import audit
         from .pipeline import run_pipeline
 

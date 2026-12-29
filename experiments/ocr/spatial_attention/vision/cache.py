@@ -1,33 +1,15 @@
 """Cache rectified RGB pixels, never frozen backbone activations."""
 
-from concurrent.futures import ThreadPoolExecutor
-from itertools import batched, chain
-from math import dist
+from itertools import chain
 
-import cv2
 import numpy as np
 
 from training import file_sha256
 from training.artifacts import write_json
 from training.data.manifest import samples
-from training.recipes.cohort import quality_groups, rebuild
-from training.recognition import INPUTS
+from training.sampling.quality import SIZE, measure
 
-SIZE = INPUTS["spatial_attention"].size
-
-
-def pixels(sample):
-    bgr = sample.read(SIZE)
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    sharpness = cv2.Laplacian(gray, cv2.CV_32F).var()
-    # A relative loss of vertical edges is a proxy for horizontal smear.
-    dx = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0)).mean()
-    dy = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1)).mean()
-    width = np.nan
-    if sample.corners is not None:
-        a, b, c, d = sample.corners
-        width = (dist(a, b) + dist(d, c)) / 2
-    return bgr[:, :, ::-1], (gray.mean(), sharpness, dx / (dy + 1), width)
+from ...inputs import rebuild
 
 
 def build_cache(args, root, previous, index):
@@ -47,28 +29,17 @@ def build_cache(args, root, previous, index):
     path = root / "rgb.npy"
     temp = path.with_suffix(".tmp")
     cache = np.lib.format.open_memmap(temp, mode="w+", dtype=np.uint8, shape=(count, *SIZE[::-1], 3))
-    features = np.full((count, 4), np.nan, dtype=np.float32)
-
-    def eligible():
-        for i, sample in zip(range(count), stream, strict=True):
-            if sample.number != index["numbers"][i]:
-                raise ValueError(f"Unmatched image at {i}")
-            if index["split"][i] != "excluded":
-                yield i, sample
-
-    seen = 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        for batch in batched(eligible(), 128):
-            ids, items = zip(*batch)
-            for i, (rgb, values) in zip(ids, pool.map(pixels, items), strict=True):
-                cache[i], features[i] = rgb, values
-            seen += len(batch)
-            if seen % 8192 == 0:
-                print("RGB", seen, flush=True)
+    groups, limits = measure(
+        stream,
+        index["numbers"],
+        index["sources"],
+        index["split"] == "train",
+        excluded=index["split"] == "excluded",
+        cache=cache,
+    )
     cache.flush()
     del cache
     temp.replace(path)
-    groups, limits = quality_groups(features, index["sources"], index["split"] == "train")
     np.savez(root / "quality.npz", **groups)
     counts = {
         part: {name: int(mask[index["split"] == part].sum()) for name, mask in groups.items()}
@@ -83,4 +54,4 @@ def build_cache(args, root, previous, index):
             hashes={k: file_sha256(root / k) for k in ("rgb.npy", "quality.npz")},
         ),
     )
-    print("RGB complete", seen, counts, flush=True)
+    print("RGB complete", np.count_nonzero(index["split"] != "excluded"), counts, flush=True)

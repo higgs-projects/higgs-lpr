@@ -12,9 +12,9 @@ import numpy as np
 from training import file_sha256
 from training.artifacts import read, verify, write_json
 from training.data.manifest import samples
-from training.recipes.samples import training_samples
-from training.recipes.sampling import prepare
 from training.recognition import INPUTS
+from training.sampling.sampler import prepare
+from training.sampling.samples import training_samples
 
 from . import CONFIG, ROOT, arguments
 

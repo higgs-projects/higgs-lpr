@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,10 +16,12 @@ from training.data.library.audit import held_out_rows
 from training.data.manifest import SPLITS, canonical_number, number_id, records, samples
 from training.data.paths import split_dir
 
+from .province import capped_draws, capped_groups, repeats
+
 EXTERNAL = ("clpr",)
 
 
-def real_pool(data, sources, *, external=(), holdout=None, color_ids=()):
+def real_pool(data, sources, *, external=(), holdout=None, color_ids=(), rows=None):
     """Reserve all main IDs. A conflict on one plate excludes its entire parent image."""
     ids, hashes, candidates, parents = {}, {}, [], set()
     blocked, seen = holdout or (set(), set())
@@ -43,13 +45,15 @@ def real_pool(data, sources, *, external=(), holdout=None, color_ids=()):
                 if sources is None or source in sources:
                     if source in ("cblprd", "glpd"):
                         raise ValueError("Use the synthetic section for generated samples")
-                    candidates.append((number, source, parent))
+                    candidates.append((number, source, parent, digest))
     missing = set(sources or []) - {row[1] for row in candidates} - set(external)
     numbers, counts, selection, excluded = [], Counter(), set(), set()
-    for i, (number, source, parent) in enumerate(candidates):
+    for i, (number, source, parent, digest) in enumerate(candidates):
         if parent in parents:
             excluded.add(number)
             continue
+        if rows is not None:
+            rows.append((number, source, (digest, parent)))
         selection.add(i)
         counts[source] += 1
         numbers.append(number)
@@ -88,80 +92,7 @@ def mine(data, sources, recognizer, scenes, rectification, local=(), selection=N
     return np.asarray(flags), file_sha256(model.path)
 
 
-def repeats(rng, number_ids, weights, count, cap):
-    """Weighted draws with a shared extra-exposure limit across all views of one plate."""
-    remaining = np.full(number_ids.max() + 1, cap, dtype=np.int64)
-    if count > np.count_nonzero(np.bincount(number_ids, weights=weights)) * cap:
-        raise ValueError("Epoch exceeds max_extra_per_number capacity")
-    result = []
-    while len(result) < count:
-        eligible = weights * (remaining[number_ids] > 0)
-        drawn = rng.choice(len(weights), count - len(result), p=eligible / eligible.sum())
-        for i in drawn:
-            key = number_ids[i]
-            if remaining[key]:
-                result.append(i)
-                remaining[key] -= 1
-    return np.asarray(result, dtype=np.int64)
-
-
-def capped_groups(numbers, real, settings, seed, number_ids, weights):
-    """Reserve the synthetic budget first, then rotate oversized provinces across epochs."""
-    limit = int(settings["samples_per_epoch"] * settings["max_province_share"])
-    fixed = Counter(n[0] for n in numbers[real:])
-    if any(fixed[p] > limit for p in PROVINCES):
-        raise ValueError("Synthetic quota exceeds max_province_share")
-    groups = defaultdict(list)
-    for index, number in enumerate(numbers[:real]):
-        groups[number[0]].append(index)
-    budget = settings["samples_per_epoch"] - fixed.total()
-    sizes = {
-        p: min(len(group), limit - fixed[p]) if p in PROVINCES else len(group) for p, group in groups.items()
-    }
-    if sum(sizes.values()) > budget:
-        # If the data outgrows the epoch, first cover smaller provinces, sharing the rest equally.
-        if budget < len(sizes):
-            raise ValueError("Epoch budget cannot cover all represented prefixes")
-        left = budget
-        for remaining, prefix in zip(range(len(sizes), 0, -1), sorted(sizes, key=sizes.get), strict=True):
-            sizes[prefix] = min(sizes[prefix], left // remaining)
-            left -= sizes[prefix]
-    rng = np.random.default_rng(seed)
-    pools = []
-    for p, indices in sorted(groups.items()):
-        order = rng.permutation(indices)
-        room = limit - fixed[p] if p in PROVINCES else len(order)
-        take = sizes[p]
-        _, ids = np.unique(number_ids[order], return_inverse=True)
-        capacity = min(room - take, (ids.max() + 1) * settings["max_extra_per_number"])
-        pools.append((order, take, ids, capacity, weights[order]))
-    return pools
-
-
-def capped_draws(rng, pools, budget, epoch, cap):
-    base = []
-    for order, take, *_ in pools:
-        offset = (epoch - 1) * take
-        base.append(order[(offset + np.arange(take)) % len(order)])
-    base = np.concatenate(base)
-    extra = budget - len(base)
-    capacities = np.array([pool[3] for pool in pools])
-    masses = np.array([pool[4].sum() for pool in pools])
-    if not 0 <= extra <= capacities.sum():
-        raise ValueError("Infeasible epoch budget for max_province_share and max_extra_per_number")
-    quotas = np.zeros(len(pools), dtype=np.int64)
-    while left := extra - int(quotas.sum()):
-        active = masses * (quotas < capacities)
-        quotas += np.minimum(rng.multinomial(left, active / active.sum()), capacities - quotas)
-    drawn = [
-        order[repeats(rng, ids, weights, count, cap)]
-        for (order, _, ids, _, weights), count in zip(pools, quotas, strict=True)
-        if count
-    ]
-    return base, np.concatenate(drawn) if drawn else np.empty(0, dtype=np.int64)
-
-
-def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder):
+def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder, *, adjuster=None):
     """Order the common pool once per epoch. Validation never enters this function."""
     settings = recipe["sampling"]
     extra = settings["samples_per_epoch"] - len(numbers)
@@ -179,7 +110,10 @@ def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder):
             pools = capped_groups(numbers, real, settings, seed, number_ids, weights)
 
     folder.mkdir()
-    for epoch in epochs:
+    # Scene/special replacement protects first visits across epochs. A preview of epoch N
+    # must replay prior visits, but need not write the earlier arrays.
+    requested = set(epochs)
+    for epoch in range(1, max(requested) + 1) if adjuster is not None else sorted(requested):
         rng = np.random.default_rng([seed, epoch])
         base = np.arange(real)
         if pools:
@@ -191,13 +125,22 @@ def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder):
             drawn = rng.integers(real, size=extra)
         order = np.concatenate((base, np.arange(real, len(numbers)), drawn)).astype("<i8")
         rng.shuffle(order)
+        details = {}
+        if adjuster is not None:
+            eligible = order < real
+            selected = adjuster.apply(order[eligible], recipe, seed, epoch)
+            order[eligible] = selected
+            if epoch not in requested:
+                continue
+            details["resampled"] = adjuster.describe(selected)
         file = folder / f"{epoch}.npy"
         np.save(file, order, allow_pickle=False)
         yield dict(
             epoch=epoch,
             draws=len(order),
             prefixes=Counter(numbers[i][0] for i in order),
-            hard_draws=int(hard[base].sum() + hard[drawn].sum()),
+            hard_draws=int(hard[order[order < real]].sum()),
+            **details,
             base=len(base),
             extra=len(drawn),
             rotated_out=real - len(base),
@@ -278,8 +221,9 @@ def prepare(args, data, run, epochs):
     train_digest = file_sha256(split_dir(data, "train") / "labels.jsonl")
     external = [key for key in EXTERNAL if hasattr(args, key)]
     holdout, color_ids, isolation_info = isolation(args, data)
+    rows = [] if "scene" in recipe or "special" in recipe else None
     numbers, counts, reserved, selection, excluded = real_pool(
-        data, sources, external=external, holdout=holdout, color_ids=color_ids
+        data, sources, external=external, holdout=holdout, color_ids=color_ids, rows=rows
     )
     del holdout
     isolation_info["excluded_main_numbers"] = excluded
@@ -291,6 +235,10 @@ def prepare(args, data, run, epochs):
         pool, details[key] = clpr.collect(args.clpr, args.library_root / "originals", reserved, color_ids)
         details[key]["excluded_main_numbers"] = excluded
         counts[key] += len(pool)
+        if rows is not None:
+            rows.extend(
+                (item.number, key, (item.scene_sha256,) if item.scene_sha256 else ()) for item in pool
+            )
         local.extend(pool)
     numbers.extend(sample.number for sample in local)
     if args.action == "train":
@@ -349,8 +297,39 @@ def prepare(args, data, run, epochs):
         )
         info["reference_sha256"] = digest
         info["hard_plates"] = int(hard.sum())
+    adjuster = None
+    if rows is not None:
+        from .scene import Sampler
+
+        origins = np.asarray([source for _, source, _ in rows])
+        flags = np.zeros(real, dtype=np.int32)
+        if "scene" in recipe:
+            from .cohort import partition
+            from .quality import encode_groups, measure
+
+            # Match the visual study: calibrate on train only, never on its dev partition.
+            train = partition(rows, args.seed, (set(), set())) == "train"
+            stream = samples(
+                data,
+                "train",
+                sources=sources,
+                scenes=args.scenes,
+                rectification=args.rectification,
+                selection=selection,
+            )
+            groups, info["quality_thresholds"] = measure(chain(stream, local), numbers[:real], origins, train)
+            flags = encode_groups(groups)
+        adjuster = Sampler(
+            np.asarray(numbers[:real]),
+            origins,
+            flags,
+            recipe.get("special", {}).get("characters", ""),
+            settings["max_extra_per_number"],
+        )
     info["epochs"] = list(
-        plan_orders(numbers, real, support, hard, recipe, args.seed, epochs, run / "sampling")
+        plan_orders(
+            numbers, real, support, hard, recipe, args.seed, epochs, run / "sampling", adjuster=adjuster
+        )
     )
     info["extra"] = info["epochs"][0]["extra"]
     return info

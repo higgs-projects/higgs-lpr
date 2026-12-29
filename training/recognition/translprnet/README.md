@@ -69,9 +69,9 @@ uv run --locked -m training.benchmark all --models training/output/trans01/model
 
 `training/output/trans01/recognition/` 包含 `recog_translprnet.pt` 和 `validation.json`。`models/recog_translprnet.onnx` 输出 `characters [1,8,83]` 和 `colors [1,5]`。使用对应的 `interface.json`，其输入尺寸与空间注意力识别器不同。`test.json` 保存项目测试结果。
 
-## PTN 对照和复现边界
+## PTN 接入与论文实现差异
 
-识别网络有 **4,343,848** 个参数，PTN 另有 **2,091,180** 个。按[PTN 训练说明](../../geometry/README.md)训练校正网络后，可在同一识别权重上比较标注四角、普通外接矩形、外接矩形加 PTN。主训练路径保持识别与几何监督独立。PyTorch 的 `model(image, rectifier=ptn)` 也支持研究联合反传。
+识别网络有 **4,343,848** 个参数，PTN 另有 **2,091,180** 个。识别网络和 [PTN](../../geometry/README.md) 默认独立训练。PyTorch 的 `model(image, rectifier=ptn)` 支持联合反向传播。
 
 论文正文和表 1 对适配器降维过程描述有差异，本实现采用表 1 的 320 → 256 → 128。窗口内部统一用 128 维，加入项目底色头，解码上限按七八位车牌设置。训练清单采用项目公开来源划分，未复用论文修订后的测试集。以上是可复现的项目实现，不能把论文准确率当作本项目实测值。
 

@@ -4,7 +4,7 @@
 
 **建议顺序**　[查训练起点](#哪些模型需要从头训练) → [选数据](#基线和实验分别用哪些数据) → [测现有模型](#先测现有模型) → [按错误选实验](#按错误选实验) → [做第一次对照](#第一个对照实验) → [验收](#怎样确认达到目标)。
 
-复现已有研究，直接看[专项实验和运行命令](#专项实验需要什么)。进入下一阶段前，先核对上一阶段的输出。
+复现已有研究，直接看[专项实验和运行命令](#专项实验需要什么)。用[基础配方](../training/recipes/README.md)选数据，用[实验增量配方](ocr/recipes/README.md)定义各组改动。验证通过后可[导出完整配方](ocr/recipes/README.md#把实验配方交给正式训练)，交给正式训练。
 
 ## 哪些模型需要从头训练
 
@@ -13,7 +13,7 @@
 | [CNN + CTC](../training/recognition/cnn_ctc/README.md#训练与选模) | 用 we0091234 的 plate_color 权重微调，字表从 78 类扩到 86 类 | 原版 `cnn_ctc_ref`。加 `--ctc-scratch` 可另训一组，检查预训练的价值 |
 | [SpatialAttention](../training/recognition/spatial_attention/README.md#运行和产出) | 用 ClearLPR 的读号权重微调，颜色头从头训练 | 原版 `clearlpr`，只比号码 |
 | [SVTR-T](../training/recognition/svtr/README.md#训练与评测) | **从头训练**。可另加 `--svtr-guidance`，观察相邻字符监督是否有用 | 自己训练的第一版。历史 A–F 用的是上一轮最佳权重 |
-| [TransLPRNet](../training/recognition/translprnet/README.md#训练命令) | **从头训练**。可单独训练 [PTN](../training/geometry/README.md#训练评测和-demo) 做透视矫正 | 固定同一个识别器，比较普通矩形裁图和加 PTN 的裁图 |
+| [TransLPRNet](../training/recognition/translprnet/README.md#训练命令) | **从头训练**。可单独训练 [PTN](../training/geometry/README.md#训练评测和-demo) 做透视矫正 | [固定识别器，比较矩形裁图和 PTN 校正](ocr/README.md#ptn-裁图对照) |
 
 [训练初始权重](../training/pretrained/README.md)是 `.pt` 文件。另有一个 `detector.pt` 用于[定位训练](../training/detector/README.md#全量训练与导出)。仓库里的 SVTR-T 和 TransLPRNet 已有能直接读号的 **ONNX 快照**，要继续训练则需自己保存的同架构 `.pt`。
 
@@ -35,7 +35,7 @@
 
 | 保存的运行记录 | 读号训练池 | 选模型 |
 | --- | --- | --- |
-| 三模型 mixed-01 基线、spatial-02、ocr-05 的 B–F | 324,216 块。CCPD2019 141,109、CCPD2020 1,985、CRPD 24,447、CLPR 143,489、历史 custom 13,186 | 22,438 块验证牌 |
+| 三模型 mixed-01 基线、spatial-02、ocr-05 的 B–F | [324,216 块，含历史 custom](ocr/README.md#复现-ocr-05-实验) | 22,438 块验证牌 |
 | spatial-03、spatial-04 | 从上面划出 16,312 块做开发集，剩下 307,904 块训练 | 固定验证集和开发集共同选轮 |
 | context-06 的 frozen 组 | 310,102 块。CCPD2019 141,109、CCPD2020 1,985、CRPD 23,472、CLPR 143,536，不含 custom | 按验证集整牌正确数选轮 |
 
@@ -68,7 +68,7 @@ uv run --locked -m experiments.run compare training/output/check-01
 <details>
 <summary>3. 保存完整的参考成绩（全量评测，耗时较长）</summary>
 
-以原版 ClearLPR 和原版 CNN + CTC 为例。去掉 `--limit` 后会完整评测，耗时较长。两个模型要用相同的评测来源。
+以原版 ClearLPR 和原版 CNN + CTC 为例。去掉 `--limit` 后会完整评测，耗时较长。两个模型要用相同的评测来源。直接调用 [training.benchmark](../training/benchmark.py) 时，用 `--recognizer clearlpr` 或 `--recognizer cnn_ctc_ref` 替换 `--models` 参数及其路径，为每个模型指定独立的 `--output` 目录。
 
 ```bash
 uv run --locked -m experiments.run reference --model clearlpr --source all --output training/output/ref-clear
@@ -89,7 +89,7 @@ uv run --locked -m experiments.run compare training/output/ref-clear training/ou
 | 号码后半段对，首字常错，比如皖读成川 | [省份均衡](#第一个对照实验)，再看[首字单独训练](ocr/spatial_attention/province/README.md#数据与执行) | 看各省首字准确率、皖川双向混淆和其他省份新增错误 |
 | 模糊牌、弱光牌错得多 | [按清晰度分组](ocr/quality/README.md)，比较[补充数据与难例](#换数据做实验) | 同一清晰度下看整牌准确率，检查清晰牌是否退步 |
 | 连续两个 8 只读出一个，或七位变八位 | [SVTR-T 解码检查](ocr/svtr/README.md#长度与重复字符诊断)或 [SpatialAttention 长度实验](ocr/spatial_attention/README.md#全量消融与选模) | 看长度错误数和含连续重复字符的整牌全对率 |
-| 人工裁图读得准，整车照片读错 | [比较裁图和 PTN](../training/geometry/README.md#训练评测和-demo)，再[逐项关闭应用规则](inference/README.md#复现评测) | 另算漏检、救回、误伤和耗时，单模型成绩保持独立 |
+| 人工裁图读得准，整车照片读错 | [比较裁图和 PTN](ocr/README.md#ptn-裁图对照)，再[逐项关闭应用规则](inference/README.md#复现评测) | 另算漏检、救回、误伤和耗时，单模型成绩保持独立 |
 
 ## 第一个对照实验
 
@@ -175,7 +175,9 @@ uv run --locked -m experiments.run compare training/output/ref-clear training/ou
 | 多练错题有用吗 | `synthetic` → `hard_examples` | 数据不变。把参考模型在训练集上读错的样本补抽权重乘 5 |
 | 有更多实拍图后，合成图还有用吗 | `mixed` → `mixed_glpd` 或 `mixed_cblprd` | 两边都用主库和 CLPR。实验组每轮加入 15,500 张 GLPD 或 14,336 张 CBLPRD |
 
-补充源需[单独准备](../training/data/README.md#clpr-与-glpd)，用 CBLPRD 训练还需准备 `datasets/cblprd/crops/`。`mixed` 还限制单省最多占 30%，直接和 `balanced` 比会同时改变数据来源和采样方式。[查看全部配方](../training/recipes/README.md)。
+需要小规模预试时，可在 `training train` 中去掉 `--recipe`，改用 `--recognition-prefix-cap 5000 --seed 3912`。在上述主清单中会保留 31,077 张。训练步数会改变，结果应单列。
+
+补充源需[单独准备](../training/data/README.md#clpr-与-glpd)，用 CBLPRD 训练还需准备 `datasets/cblprd/crops/`。`mixed` 还限制单省最多占 30%，直接和 `balanced` 比会同时改变数据来源和采样方式。要单独看 GLPD 的影响，用 `mixed` 和 `mixed_glpd`，保持验证集、测试集和训练步数一致，按省报告结果。[查看全部配方](../training/recipes/README.md)。
 
 <details>
 <summary>如何比较是否补抽困难样本</summary>
@@ -202,10 +204,12 @@ uv run --locked -m experiments.run train --recipe hard_examples --run sa-hard --
 | spatial-02 | 6 组，对比只练颜色、上下文、分类器、长度、重复及组合 | 与上一轮完全相同的 mixed 样本和顺序，另需五色库、原版报告 | [Mac 准备和启动](ocr/spatial_attention/README.md#全量消融与选模) |
 | spatial-03 | 3 组，依次扩大可训练的网络范围 | 从上一阶段的实拍数据划出开发集，需 02 完成日志和颜色权重 | [Mac 解冻实验](ocr/spatial_attention/vision/README.md#运行与恢复) |
 | spatial-04 | 4 组，分别尝试首字监督、易混淆字、裁框扰动及组合 | 复用 03 的划分和抽样顺序 | [Mac 首字实验](ocr/spatial_attention/province/README.md#数据与执行) |
-| ocr-05 | 三个模型各做 A–F，A 只测，B–F 独立训练 | [旧 mixed-01 样本池](../training/data/README.md#复现-ocr-05-实验)含历史 custom，依赖 04 的计划和上轮权重 | [分组](ocr/README.md#对照设计) · [Mac 运行](ocr/README.md#数据与复现) |
+| ocr-05 | 三个模型各做 A–F，A 只测，B–F 独立训练 | [旧 mixed-01 样本池](ocr/README.md#复现-ocr-05-实验)含历史 custom，依赖 04 的计划和上轮权重 | [分组](ocr/README.md#对照设计) · [Mac 运行](ocr/README.md#运行三模型队列) |
 | context-06 | 冻结上下文、降低学习率、隔离首字、首字加门控 | 当前 mixed 加字符形变，需五色库、D 组记录和逐牌 CSV | [前置文件](ocr/spatial_attention/context/README.md#启动前) · [Mac](ocr/spatial_attention/context/README.md#mac-后台队列) · [Linux 双卡](linux/README.md#双卡实验队列) |
 
 ## 怎样确认达到目标
+
+本机恢复的 `custom` 批次中，5,143 张有牌图里能确认白天的有 166 张，夜晚 0 张，时段未知 4,977 张。另有 46 张无牌图。这个批次无法验证夜晚 98.5% 的目标。白天可用于独立评测的数量还取决于具体模型。
 
 先按[自采测试说明](../training/data/README.md#custom)核查每个模型的训练、验证和调参历史。以下示例中的 `sa-balanced` 是已导出模型的运行名。
 
@@ -229,5 +233,7 @@ uv run --locked -m experiments.run reference --model clearlpr --source custom --
 ```
 
 在各来源的报告里，`total.exact_per_plate` 是整体成绩。昼夜要分别看 `time_of_day.day` 和 `time_of_day.night` 中的 `plates`、`exact` 和 `meets_target`。没有可靠时段的样本归入 `unknown`。没有样本时只能写“未测”。
+
+旧报告里的 `required_995`、`additional_exact`、`gap_pp` 分别表示按统一 99.5% 目标所需的正确数、还需读对的块数和差距（百分点）。昼夜分别按[当前目标](../docs/research.md#判断是否达标)判定。
 
 注意 [CRPD 的 34 条未决标注](../docs/research.md#评测协议)。当前 SpatialAttention 在完整集上的理论上限为 4,330 / 4,364，约 **99.22%**。保留完整集成绩，复核子集另报。这个上限不能替代昼夜成绩。正式发布另有[验收条件](../training/configs/README.md#选择候选模型)。

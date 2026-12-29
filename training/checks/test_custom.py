@@ -23,9 +23,9 @@ from training.cli import parse_args
 from training.data.manifest import record
 from training.data.paths import settings
 from training.data.tasks import check_tasks
-from training.recipes.metrics import ProvinceMetrics
-from training.recipes.sampling import plan_orders, prepare, preview
+from training.evaluation.metrics import ProvinceMetrics
 from training.recognition import INPUTS
+from training.sampling.sampler import plan_orders, prepare, preview
 
 
 class CustomTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class CustomTests(unittest.TestCase):
 
     def test_custom_cannot_enter_training_or_validation(self):
         from training.data.manifest import records
-        from training.recipes import load_recipe
+        from training.sampling.recipe import load_recipe
 
         self.recipe.write_text(self.recipe.read_text().replace('["crpd"]', '["crpd", "custom"]'))
         for recipe in ("custom", str(self.recipe)):
@@ -288,7 +288,7 @@ class CustomTests(unittest.TestCase):
     def test_loose_test_is_reserved_in_recipe_and_plain_training(self):
         from training.detector.train import dataset
         from training.pipeline import prepare_recognition_data, protect_custom_tests
-        from training.recipes.samples import select_prefixes
+        from training.sampling.samples import select_prefixes
 
         self.drop("桂A12345.png", 10)
         self.drop("粤A12345.png", 11)

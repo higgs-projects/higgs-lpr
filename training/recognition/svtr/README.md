@@ -48,23 +48,23 @@ $$
 
 - 每个位置分别读取左侧和右侧最近三个字符。越界补空白，查询中排除目标位置。左右两组查询各自从 42 列视觉特征中提取信息，分类器只能看到加权后的视觉特征。
 - 项目用邻字向量拼接、线性投影和可学习位置向量生成查询。左右预测共同计算交叉熵，忽略七位牌的第八位。总损失为 `0.1 × CTC + 邻字辅助交叉熵 + 0.2 × 底色交叉熵`。第一轮前 1,000 步线性预热，若不足则用完整第一轮。
-- 辅助头只参与反向传播。验证、选模、保存识别权重和导出 ONNX 都只使用原有网络。实验记作 **SVTR-T + 邻字辅助监督**。完整 SVTRv2 的视觉主干和特征重排模块不在本次实验范围内。
+- 辅助头只参与反向传播。验证、选模、保存识别权重和导出 ONNX 都只使用原有网络。视觉主干仍使用 SVTR-T，未引入 SVTRv2 的特征重排模块。
 
 ## 训练与评测
 
 项目使用固定四角校正，另加五色分类头。未提供匹配的预训练权重时随机初始化。可指定 `--recognition-weights`。在项目根目录执行，完整训练前检查 [数据清单](../../data/README.md)。
 
 ```bash
-uv run --locked -m training train --target recognition --recognizer svtr --run svtr-mixed-01 \
+uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \
   --recipe mixed --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32 --color
-uv run --locked -m training evaluate --run svtr-mixed-01
-uv run --locked -m training.benchmark all --models training/output/svtr-mixed-01/models \
-  --by-province --output training/output/svtr-mixed-01/benchmarks
+uv run --locked -m training evaluate --run svtr01
+uv run --locked -m training.benchmark all --models training/output/svtr01/models \
+  --by-province --output training/output/svtr01/benchmarks
 ```
 
 [训练器](../train.py)按 [mixed](../../recipes/README.md) 的顺序取样，更新全部参数。AdamW 目标学习率 0.0005，权重衰减 0.05，余弦退火。以上命令启用邻字辅助监督。去掉 `--svtr-guidance` 后，损失为 CTC 加 0.2 倍加权底色交叉熵。缺少底色时只用号码监督。MPS 模式下 CTC 损失在 CPU 计算并回传梯度。按验证集整牌正确数选模，平分时比较底色正确数。
 
-`training/output/svtr-mixed-01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。Mac 可用[实验快照](../../../models/README.md#mac-实验模型)，手机使用已正式发布的模型。
+`training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。Mac 可用[实验快照](../../../models/README.md#mac-实验模型)，手机使用已正式发布的模型。
 
 ## 查看进度与续训
 
@@ -72,16 +72,14 @@ uv run --locked -m training.benchmark all --models training/output/svtr-mixed-01
 
 使用 `--recipe` 时，读号训练每 512 个批次、每轮最后一个批次和验证结束时原子更新 `recognition/last.pt`。该文件包含模型、辅助头、AdamW、学习率调度、随机数状态、本轮样本位置和历史最佳模型。单独的 `recog_svtr.pt` 用于选模与导出。
 
-确认原训练进程已退出后，保留原始参数并指定一个新的实验名。总轮数填原计划值。下面的命令从最近的完整断点继续，启动时会重新校验清单和每轮采样顺序。
+确认原训练进程已退出后，保留原始参数并指定一个新的运行名。总轮数填原计划值。下面的命令从最近的完整断点继续，启动时会重新校验清单和每轮采样顺序。
 
 ```bash
 uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe mixed \
   --svtr-guidance --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 --color \
-  --resume-from svtr-mixed-01 --run svtr-mixed-01-restart
+  --resume-from svtr01 --run svtr01-restart
 ```
 
-旧实验若只有读号权重和验证报告，显式加 `--resume-best`。这会从选中轮次的下一轮开头重跑，恢复原余弦学习率进度，重置优化器和辅助头。辅助头在预热步数内只学习自身参数，视觉主干仍接收 CTC 和颜色监督。该方式无法还原中断批次，报告中用 `restart` 和 `run.json` 的 `recovery` 记录差异。颜色补训阶段中断时，从最后一个完整读号断点恢复并重跑颜色阶段。
-
-[三模型 A–F](../../../experiments/ocr/README.md)从上一轮最佳 SVTR-T 权重继续微调，不加载邻字辅助头。若只比较编码器，可让两款 CTC 都随机初始化，并同时报告参数量与时间步数。
+旧运行若只有读号权重和验证报告，显式加 `--resume-best`。这会从选中轮次的下一轮开头重跑，恢复原余弦学习率进度，重置优化器和辅助头。辅助头在预热步数内只学习自身参数，视觉主干仍接收 CTC 和颜色监督。该方式无法还原中断批次，报告中用 `restart` 和 `run.json` 的 `recovery` 记录差异。颜色补训阶段中断时，从最后一个完整读号断点恢复并重跑颜色阶段。
 
 [排查长度与重复字符错误](../../../experiments/ocr/svtr/README.md) · [模型总览](../README.md) · [单元测试](../../checks/test_vision.py) · [按来源评测](../../benchmark.py)

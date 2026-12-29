@@ -19,10 +19,11 @@ from training.data.commands import check_data
 from training.data.manifest import rectification_metadata
 from training.evaluation import required
 from training.pipeline import run_metadata
-from training.recipes.cohort import build_index, plan
 from training.recognition.export import export
+from training.sampling.cohort import build_index, plan
 
 from ... import study_input
+from ...inputs import rebuild
 from ...sources import experiment_sources
 from ..ablation import ARMS as PRIOR_ARMS
 from ..ablation import BEST
@@ -36,7 +37,9 @@ from .train import ARMS, initial_model, predict, train_arm, validation_rows
 
 def prepare(args, root, previous):
     if not (root / "split.json").exists():
-        build_index(copy(args), root, previous)
+        pool = copy(args)
+        info = rebuild(pool, previous)
+        build_index(pool, root, info, file_sha256(previous / "run.json"))
     split = read(root / "split.json")
     verify(previous / "run.json", split["baseline_sha256"])
     verify(root / "index.npz", split["index_sha256"])
@@ -178,7 +181,10 @@ def evaluate(run, root, previous, reference):
 
 
 def render(root, previous, reference):
-    runs = {"ClearLPR": reference, "mixed-01": study_input(OUTPUT, read(previous / "run.json")["study"]["previous"])}
+    runs = {
+        "ClearLPR": reference,
+        "mixed-01": study_input(OUTPUT, read(previous / "run.json")["study"]["previous"]),
+    }
     runs.update({arm: previous.with_name(f"{previous.name}-{arm}") for arm in PRIOR_ARMS})
     runs.update({arm: root.with_name(f"{root.name}-{arm}") for arm in ARMS})
     lines = [

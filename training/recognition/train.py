@@ -11,9 +11,10 @@ import torch
 
 from training import COLORS
 from training.data.manifest import samples
-from training.recipes.metrics import ProvinceMetrics
-from training.recipes.samples import training_samples
-from training.recipes.sampling import epoch_order
+from training.evaluation.metrics import ProvinceMetrics
+from training.sampling.augmentation import Augmenter, enabled
+from training.sampling.sampler import epoch_order
+from training.sampling.samples import training_samples
 
 from . import INPUTS, WEIGHTS
 from .cnn_ctc.net import CNNCTC
@@ -31,12 +32,14 @@ from .translprnet.net import TransLPRNet, text_loss
 MODELS = {"cnn_ctc": CNNCTC, "svtr": SVTR, "translprnet": TransLPRNet}
 
 
-def batches(data, batch, device, pool, spec, *, indices=None):
+def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
     if indices is None:
         indices = range(len(data))
     for group in batched(indices, batch):
         items = [data[i] for i in group]
         images = pool.map(lambda item: item.read(spec.size), items)
+        if augment is not None:
+            images = augment(np.stack(list(images)), group)
         if spec.ctc:
             pixels = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous()
         else:
@@ -127,13 +130,16 @@ def fit(model, args, folder):
     print(key, "training", report, flush=True)
     resumable = key == "svtr" and bool(args.recipe)
     seen, total_loss, elapsed = 0, 0.0, 0.0
+    rng_state = None
     if recovery:
-        seen, total_loss, elapsed = checkpoint.restore(
+        seen, total_loss, elapsed, rng_state = checkpoint.restore(
             folder, model, guidance, optimizer, scheduler, report, recovery
         )
         if not 0 <= seen <= budget or (seen != budget and seen % batch):
             raise ValueError("Invalid training cursor")
-        checkpoint.save(folder, model, guidance, optimizer, scheduler, report, seen, total_loss, elapsed)
+        checkpoint.save(
+            folder, model, guidance, optimizer, scheduler, report, seen, total_loss, elapsed, rng_state
+        )
     best = max(((r["exact"], r["correct_color"]) for r in report["epochs"]), default=(-1, -1))
     restart = report.get("restart", {})
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -145,7 +151,15 @@ def fit(model, args, folder):
                 if args.recipe
                 else torch.randperm(len(training)).tolist()
             )
-            for images, numbers, colors in batches(training, batch, device, pool, spec, indices=order[seen:]):
+            augment = None
+            if enabled(args.recipe):
+                if seen and rng_state is None:
+                    raise ValueError("Missing augmentation state for partial epoch")
+                augment = Augmenter(args.recipe, args.seed, epoch, rng_state)
+                rng_state = None
+            for images, numbers, colors in batches(
+                training, batch, device, pool, spec, indices=order[seen:], augment=augment
+            ):
                 # Leave colour BatchNorm statistics and optimizer state untouched without labels.
                 model.color.train(bool((colors >= 0).any()))
                 optimizer.zero_grad(set_to_none=True)
@@ -185,6 +199,7 @@ def fit(model, args, folder):
                         seen,
                         total_loss,
                         monotonic() - start,
+                        augment.state() if augment else None,
                     )
                 if seen == batch * 10 or seen % (batch * 100) == 0:
                     speed = seen / (monotonic() - start)

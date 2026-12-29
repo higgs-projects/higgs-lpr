@@ -17,7 +17,7 @@
 
 ## 验证范围
 
-- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks` 和 `uv run --locked -m unittest experiments.inference.test_ablation`。平台构建见 [Android](../apps/android/README.md)、[iOS](../apps/ios/README.md)、[macOS](../apps/macos/README.md)。
+- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks` 和 `uv run --locked -m unittest discover -s experiments`。平台构建见 [Android](../apps/android/README.md)、[iOS](../apps/ios/README.md)、[macOS](../apps/macos/README.md)。
 - **真机**　检查相机权限、相册方向、切换车牌、前后台恢复和持续运行。按会话记录首次正确确认 P50/P95、误确认及超时，另测无牌误报。
 - **历史**　验证同车去重、多车分别入列、重启回看、修正与删除。第 201 条淘汰最早记录，多牌共用的照片在最后一条记录移除后释放。[样本采集](collection.md)单独验证。
 

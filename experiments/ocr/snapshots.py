@@ -34,6 +34,7 @@ def restore(root, target, kind):
     plan = json.loads(raw)
     meta = plan["metadata"]["cnn_ctc"] if kind == "ocr" else plan
     model_configs = {Path("experiments/ocr") / net / "study.toml" for net in ("cnn_ctc", "spatial_attention", "svtr")}
+    recipes = Path("experiments/ocr/recipes")
     # Only materialize files listed in the original manifest. Never import from output.
     for key, base in (("source", "training"), ("experiment_source", "experiments/ocr")):
         for name, digest in meta.get(key, {}).items():
@@ -41,7 +42,12 @@ def restore(root, target, kind):
             if (
                 path.is_absolute()
                 or ".." in path.parts
-                or (path.suffix != ".py" and path != Path("training/evaluation/crpd_review.json") and path not in model_configs)
+                or not (
+                    path.suffix == ".py"
+                    or path == Path("training/evaluation/crpd_review.json")
+                    or path in model_configs
+                    or (path.parent == recipes and path.suffix == ".toml")
+                )
             ):
                 raise ValueError(f"Invalid snapshot entry: {name}")
             content = (archive / path).read_bytes()
@@ -58,11 +64,12 @@ def restore(root, target, kind):
         if config_data != plan["config"]:
             raise ValueError("Changed study configuration")
         (target / config).write_bytes(content)
-    # New studies also pin the named sampling and augmentation recipes in their plan.
-    folder = Path("training/recipes/ablation")
-    if (target / folder).is_dir():
-        for item in (PROJECT / folder).glob("*.toml"):
-            (target / folder / item.name).symlink_to(item)
+    # Older snapshots froze the resolver under training and pinned TOML hashes in the plan.
+    # Recreate that layout only inside the isolated replay, never in the live training package.
+    legacy = target / "training/recipes/ablation"
+    if legacy.is_dir():
+        for item in (PROJECT / recipes).glob("*.toml"):
+            (legacy / item.name).symlink_to(item)
     # Keep the absolute recipe path and verify the live recipe, lock and data as usual.
     recipe = Path(meta["args"]["recipe"]["path"])
     for path in (Path("uv.lock"), recipe.relative_to(PROJECT)):
@@ -89,6 +96,15 @@ class SnapshotOutput(type(Path())):
         return archived if archived.is_dir() and not run.is_dir() else run
 
 
+def sampling_module(name):
+    """Use the layout of the verified training package in this replay interpreter."""
+    root = Path(import_module("training").__file__).parent
+    if (root / "sampling/recipe.py").is_file():
+        return import_module(f"training.sampling.{name}")
+    # Old snapshots contain both the loader and sampler under recipes/.
+    return import_module({"recipe": "training.recipes", "sampler": "training.recipes.sampling"}[name])
+
+
 def bind_saved_inputs(output, plan, kind):
     """Read relocated inputs from disk but compare the original paths in run metadata."""
     meta = plan["metadata"]["cnn_ctc"] if kind == "ocr" else plan
@@ -98,7 +114,7 @@ def bind_saved_inputs(output, plan, kind):
     if "sha256" in pinned and (
         not original.is_file() or hashlib.sha256(original.read_bytes()).hexdigest() != pinned["sha256"]
     ):
-        recipes = import_module("training.recipes")
+        recipes = sampling_module("recipe")
         # The same mixed recipe was used for the two spatial studies and the OCR cohort.
         candidates = sorted((output / "baselines").glob("*/recipe.toml"))
         previous = plan.get("config", {}).get("training", {}).get("previous")
@@ -174,7 +190,7 @@ def launch(target, kind, stage, root, previous, *reference):
     plan = json.loads((root / manifest).read_bytes())
     bind_saved_inputs(training.OUTPUT, plan, kind)
     if inputs:
-        bind_local_inputs(import_module("training.recipes.sampling"), inputs)
+        bind_local_inputs(sampling_module("sampler"), inputs)
     print(f"Verified source snapshot for {root.name}", flush=True)
     package = "experiments.ocr"
     if kind != "ocr":
