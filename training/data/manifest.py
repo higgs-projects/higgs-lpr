@@ -54,6 +54,8 @@ def records(data, split):
                 item = json.loads(line)
                 if not isinstance(item, dict) or not isinstance(item["plates"], list):
                     raise ValueError("Expected a record with a plates array")
+                if split in ("train", "val") and item.get("source") == "custom":
+                    raise ValueError("custom is test-only")
                 name = Path(item["image"])
                 if "storage" in item and item["storage"] != "originals":
                     raise ValueError("Unknown image storage")
@@ -317,7 +319,7 @@ def samples(data, split, *, selection=None, sources=None, scenes=None, rectifica
         scenes = scene_folders(data)
     parents = SceneIndex(scenes, split)
     for path, item in records(data, split):
-        if sources is not None and item.get("source", "custom") not in sources:
+        if sources is not None and item.get("source", "standalone") not in sources:
             continue
         if item.get("kind") == "color":
             raise ValueError("Colour-only crops cannot supervise plate numbers")

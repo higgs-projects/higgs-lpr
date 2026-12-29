@@ -16,7 +16,7 @@ from training.data.library.audit import held_out_rows
 from training.data.manifest import SPLITS, canonical_number, number_id, records, samples
 from training.data.paths import split_dir
 
-EXTERNAL = ("clpr", "custom")
+EXTERNAL = ("clpr",)
 
 
 def real_pool(data, sources, *, external=(), holdout=None, color_ids=()):
@@ -25,7 +25,7 @@ def real_pool(data, sources, *, external=(), holdout=None, color_ids=()):
     blocked, seen = holdout or (set(), set())
     for split in SPLITS:
         for path, row in records(data, split):
-            source = row.get("source", "custom")
+            source = row.get("source", "standalone")
             digest = row.get("sha256") or file_sha256(path)
             parent = row.get("scene_sha256", digest)
             if hashes.setdefault(digest, split) != split:
@@ -205,15 +205,14 @@ def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder):
         )
 
 
-def isolation(args, data, run, previous):
+def isolation(args, data):
     """Collect holdouts independently of the sources a recipe will train on."""
-    from training.data.versions import freeze
 
     root = getattr(args, "library_root", split_dir(data, "train").resolve().parent.parent.parent)
     paths = dict(getattr(args, "holdouts", {}))
     # Explicit split paths in the same shared library retain its evaluation boundary.
     if (root / "metadata/release.json").is_file():
-        for name in EXTERNAL:
+        for name in (*EXTERNAL, "custom"):
             folder = root / "datasets" / name
             if folder.is_dir():
                 paths.setdefault(name, folder)
@@ -228,10 +227,6 @@ def isolation(args, data, run, previous):
     for key in EXTERNAL:
         if hasattr(args, key):
             paths[key] = getattr(args, key)
-    if hasattr(args, "custom"):
-        if getattr(args, "resume_from", None):
-            previous = run.parent / args.resume_from
-        paths["custom"] = freeze(args.custom, run, getattr(args, "custom_from", None) or previous)
     reserved = set(), set()
     roots = {root, split_dir(data, "train").resolve().parent.parent.parent}
     if args.cblprd:
@@ -246,12 +241,7 @@ def isolation(args, data, run, previous):
     for folder in {paths.get("cblprd"), args.cblprd} - {None}:
         cblprd.reserve(folder, reserved)
     colors = [root / "manifests/color", getattr(args, "color_data", None), getattr(args, "color", None)]
-    _, color_ids, _ = custom.sources(None, reserved, colors, crpd_crops=root / "datasets/crpd/crops")
-    catalog = None
-    if "custom" in paths:
-        folders, extra_ids, files = custom.sources(paths["custom"], reserved, [])
-        color_ids.update(extra_ids)
-        catalog = paths["custom"], folders, files
+    color_ids = custom.reserve(paths.get("custom"), reserved, colors, crpd_crops=root / "datasets/crpd/crops")
     blocked, seen = reserved
     digest = hashlib.sha256()
     for group in (blocked, seen, color_ids):
@@ -274,10 +264,10 @@ def isolation(args, data, run, previous):
             for _, row in records(color, "train")
             if row["sha256"] in seen or row["plates"][0].get("number_sha256") in protected
         }
-    return reserved, color_ids, catalog, report
+    return reserved, color_ids, report
 
 
-def prepare(args, data, run, epochs, *, previous=None):
+def prepare(args, data, run, epochs):
     recipe = args.recipe
     path = Path(recipe["path"])
     raw = path.read_bytes()
@@ -287,7 +277,7 @@ def prepare(args, data, run, epochs, *, previous=None):
     sources = recipe["dataset"].get("sources")
     train_digest = file_sha256(split_dir(data, "train") / "labels.jsonl")
     external = [key for key in EXTERNAL if hasattr(args, key)]
-    holdout, color_ids, custom_catalog, isolation_info = isolation(args, data, run, previous)
+    holdout, color_ids, isolation_info = isolation(args, data)
     numbers, counts, reserved, selection, excluded = real_pool(
         data, sources, external=external, holdout=holdout, color_ids=color_ids
     )
@@ -298,20 +288,8 @@ def prepare(args, data, run, epochs, *, previous=None):
     quota = recipe.get("synthetic", {}).get("samples_per_epoch", 0)
     local, details = [], {}
     for key in external:
-        if key == "clpr":
-            pool, details[key] = clpr.collect(args.clpr, args.library_root / "originals", reserved, color_ids)
-            details[key]["excluded_main_numbers"] = excluded
-        else:
-            catalog, folders, files = custom_catalog
-            pool, details[key] = custom.collect(
-                catalog,
-                reserved,
-                folders,
-                color_ids,
-                files,
-                args.rectification,
-                images=getattr(args, key).resolve(),
-            )
+        pool, details[key] = clpr.collect(args.clpr, args.library_root / "originals", reserved, color_ids)
+        details[key]["excluded_main_numbers"] = excluded
         counts[key] += len(pool)
         local.extend(pool)
     numbers.extend(sample.number for sample in local)

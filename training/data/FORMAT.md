@@ -52,4 +52,4 @@ print(sample["kind"], sample["width"], sample["height"], len(sample["plates"]))
 
 ## 本地来源
 
-`custom` 仅接收自采或自主标注数据。带标注的目录使用分组内的 `labels.jsonl` 和 `split`，Mac 导入批次使用 `split="test"`。显式训练数据使用 `split="train"`。
+`custom` 仅接收自采或自主标注数据。带标注的目录使用分组内的 `labels.jsonl` 和 `split`，Mac 导入批次使用 `split="test"`。`custom` 只用于测试。昼夜字段 `time_of_day` 取 `day`、`night`、`unknown`。历史整车图用 [SHA-256 关联表](README.md#自采数据的昼夜验收)补充时段。

@@ -46,7 +46,7 @@ uv run --locked --no-group train -m tests.demo plate.jpg --crop
 
 [Android](../apps/android/README.md) · [iOS](../apps/ios/README.md) · [macOS](../apps/macos/README.md) · [树莓派](../apps/raspberrypi/README.md)
 
-用手机或树莓派采集照片，在 Mac 上[核对号码并导入自采数据集](collection.md)。自采数据默认只用于测试。
+用手机或树莓派采集照片，在 Mac 上[核对号码并导入自采数据集](collection.md)。自采数据只用于测试，按[模型历史](../training/data/README.md#custom)判断能否独立评测。
 
 ## 文档索引
 

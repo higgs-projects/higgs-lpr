@@ -71,7 +71,7 @@ def fixtures(cfg):
             key = hashlib.sha256(raw).hexdigest()
             number = f"京C1111{i}"
             plate = dict(number=number, corners=None, color=None)
-            row = record("original.png", key, 100, 50, [plate], split=split, kind="crop", source="custom")
+            row = record("original.png", key, 100, 50, [plate], split=split, kind="crop", source="fixture")
             if split != "test":
                 plate["color"] = "蓝"
                 row["color_source"] = "color"
@@ -121,7 +121,7 @@ class TaskTests(unittest.TestCase):
         image = f"{sha}.bmp"
         (folder / image).write_bytes(raw)
         with (folder / "labels.jsonl").open("a", encoding="utf-8") as stream:
-            write_line(stream, record(image, sha, 120, 64, [], split="train", source="custom"))
+            write_line(stream, record(image, sha, 120, 64, [], split="train", source="fixture"))
         result = check_tasks(self.tasks, published=False)
         self.assertEqual(result["detector"]["train"]["images"], 3)
         self.assertEqual(result["detector"]["train"]["plates"], 2)
@@ -148,7 +148,7 @@ class TaskTests(unittest.TestCase):
         args = parse_args(["check", "--data", str(root)])
         self.assertEqual(check_data(args), self.report["recognition"])
         labels = root / "train/labels.jsonl"
-        labels.write_text(labels.read_text().replace('"custom"', '"replaced"'))
+        labels.write_text(labels.read_text().replace('"fixture"', '"replaced"'))
         with self.assertRaisesRegex(ValueError, "changed since publication"):
             check_data(args)
 

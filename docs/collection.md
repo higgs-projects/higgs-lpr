@@ -40,7 +40,7 @@ Android 和 iOS 默认开启「自动采集」。点右上角时钟 →「样本
 
 Mac 校验每张 JPEG 的 SHA-256、尺寸、方向和四角。导入时按 [plate/v1](../training/data/FORMAT.md) 为每张整车图输出一个记录，全部候选处理完后，将已确认车牌一起写入 `plates[]`，四角换算成像素坐标。每块标注的 `capture_index` 对应原始候选顺序（0 为主候选），即使前一块被排除也能追溯。原始字段保存在 `capture`，人工确认时间为 `reviewed_at_ms`。只保存整车图，校正预览不落盘。图片与标注写完后一次发布整个批次。自有清单里的同图、同号以及散图目录中的同号会跳过。跳过的样本留在已确认列表中。
 
-用 `uv run --locked -m training check --source custom` 检查数量和标注。新训练按图片摘要和完整号码保护测试样本。已冻结的实验沿用原清单，评测旧模型前需另核训练重叠。
+用 `uv run --locked -m training check --source custom` 检查数量和标注。新训练按图片摘要和完整号码保护测试样本。`custom` 仅用于测试。评测前按[具体模型](../training/data/README.md#custom)核对训练、验证和调参记录。
 
 ## 隔离验证
 

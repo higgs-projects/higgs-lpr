@@ -207,11 +207,14 @@ uv run --locked -m experiments.run train --recipe hard_examples --run sa-hard --
 
 ## 怎样确认达到目标
 
-先[核对新采集样本](../training/data/README.md#自采数据的昼夜验收)。运行第一行后，确认 `ocr_roles.test` 大于 0，再用同一批独立样本测原版和候选模型。
+先按[自采测试说明](../training/data/README.md#custom)核查每个模型的训练、验证和调参历史。以下示例中的 `sa-balanced` 是已导出模型的运行名。
 
 ```bash
-uv run --locked -m training check --source custom
+uv run --locked -m training.data.custom_history --model models/reference/SunlifeV/recog_clearlpr.onnx
+uv run --locked -m training.data.custom_history --model training/output/sa-balanced/models/recog_spatial_attention.onnx
 ```
+
+只有两边都有 `ocr_roles.test` 时才做独立评测。比较命令会核对实际图片和标注是否相同。独立样本不同的报告分开看。
 
 ```bash
 uv run --locked -m experiments.run reference --model clearlpr --source custom --output training/output/road-ref
@@ -219,7 +222,11 @@ uv run --locked -m experiments.run benchmark --run sa-balanced --source custom -
 uv run --locked -m experiments.run compare training/output/road-ref training/output/road-new
 ```
 
-只有 `diagnostic` 时，给两条评测命令都加 `--diagnostic`，只用来排错，不计入验收。
+原版权重缺少完整历史时，可以这样看排错结果。报告的 `custom_history.roles` 分开统计已知重叠和待核实图，排错成绩不参与验收。
+
+```bash
+uv run --locked -m experiments.run reference --model clearlpr --source custom --diagnostic --output training/output/road-check
+```
 
 在各来源的报告里，`total.exact_per_plate` 是整体成绩。昼夜要分别看 `time_of_day.day` 和 `time_of_day.night` 中的 `plates`、`exact` 和 `meets_target`。没有可靠时段的样本归入 `unknown`。没有样本时只能写“未测”。
 

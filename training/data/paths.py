@@ -148,6 +148,19 @@ def configure(args, parser, *, output=None):
         args.scenes = None
         if getattr(args, "target", None) != "detector" and source in (None, "recognition"):
             args.scenes = scene_folders(args.data, None if standalone else paths.tasks["detector"])
+    if args.action in ("train", "sample") and "custom" in paths.tasks:
+        custom = paths.tasks["custom"]
+        inputs = [paths.splits[k] for k in ("train", "val")] if standalone else [
+            paths.tasks[k] for k in ("detector", "recognition")
+        ]
+        inputs.extend(p for p in (getattr(args, "color", None), args.cblprd) if p)
+        if any(path.resolve().is_relative_to(custom) for path in inputs):
+            parser.error("custom is test-only")
+        if standalone and custom.is_dir():
+            if args.recipe:
+                args.holdouts = {"custom": custom}
+            else:
+                args.custom_tests = custom
     if standalone:
         if source:
             parser.error("--source selects a configured task and cannot override standalone splits")
@@ -170,7 +183,7 @@ def configure(args, parser, *, output=None):
             for key, path in paths.tasks.items()
             if key in ("clpr", "custom", "cblprd") and path.is_dir()
         }
-        for name in ("clpr", "custom", "glpd"):
+        for name in ("clpr", "glpd"):
             if name not in selected:
                 continue
             if name not in paths.tasks:

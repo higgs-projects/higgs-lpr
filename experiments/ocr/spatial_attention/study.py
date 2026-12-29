@@ -53,7 +53,7 @@ def prepare(args, root, previous):
     meta["experiment_source"] = experiment_sources("heads")
     root.mkdir(parents=True, exist_ok=False)
     print("Preparing mixed sampling", flush=True)
-    meta.update(prepare_recognition_data(args, root, previous=previous))
+    meta.update(prepare_recognition_data(args, root))
     meta = json.loads(json.dumps(meta, default=str))
     base = json.loads((previous / "run.json").read_bytes())
     for key in ("initial", "data", "rectification", "sampling", "color"):

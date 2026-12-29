@@ -15,7 +15,6 @@ from .evaluation import protocol, read_plate
 OPTIONS = {
     "recognizer": ("recognizer", str),
     "recipe": ("recipe", str),
-    "custom_from": ("custom-from", str),
     "device": ("device", str),
     "epochs": ("recognition-epochs", int),
     "batch": ("recognition-batch", int),

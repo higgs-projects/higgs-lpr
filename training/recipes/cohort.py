@@ -41,7 +41,7 @@ def partition(rows, seed, reserved):
 def rebuild(args, previous):
     data = args.tasks["recognition"]
     with TemporaryDirectory() as folder:
-        info = sampling.prepare(args, data, Path(folder), [1], previous=previous)
+        info = sampling.prepare(args, data, Path(folder), [1])
     baseline = read(previous / "run.json")
     if info["synthetic"] or any(
         value != (baseline["sampling"][key][:1] if key == "epochs" else baseline["sampling"][key])

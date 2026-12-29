@@ -32,7 +32,7 @@ uv run --locked -m training formal --profile spatial_attention --run "$run" --sc
 
 以上是常规训练模板。实验专用的逐层解冻、首字监督或 A–F 增强不会由 `mixed` 自动启用。保留这些策略可直接复用实验权重。新策略组合须先在训练器中实现。
 
-- `--profile` 接受内置名称或 TOML 路径。必填 `recognizer`、`recipe`、`device`、`epochs`、`batch`。选填 `custom_from`（[冻结版本](../recipes/README.md#固定自有数据版本)）、`weights`、`seed`、`color_epochs`、`width`、`ctc_scratch`、`svtr_guidance`。指定 `color_epochs` 会补训颜色头。
+- `--profile` 接受内置名称或 TOML 路径。必填 `recognizer`、`recipe`、`device`、`epochs`、`batch`。选填 `weights`、`seed`、`color_epochs`、`width`、`ctc_scratch`、`svtr_guidance`。指定 `color_epochs` 会补训颜色头。
 - `recipe` 引用[基础配方](../recipes/README.md)，`weights` 和自定义配方路径相对配置文件解析。数据目录沿用 [datasets.toml](../datasets.toml)，可用 `--config` 或 `--root` 指定。训练与验收使用同一份数据。
 - `training/output/<run>/` 保存 `formal.toml`、`recipe.toml`、`run.json` 和[训练产物](../README.md#产物与监控)。正式训练和实验队列各自独立，启动前确认 MPS 空闲。
 

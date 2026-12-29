@@ -23,7 +23,7 @@ lpr/
 | --- | --- | --- |
 | `manifests/recognition/{train,val,test}/labels.jsonl` | 主库已经隔离的三个划分，每行带来源 | CCPD2019、CCPD2020、CRPD |
 | `manifests/recognition/clpr/index.jsonl` | 每行的 `role` 区分训练、留出等用途 | mixed 取可用训练裁图，留出项参与隔离 |
-| `manifests/recognition/custom/` | 自采批次的 test 清单及独立测试角色 | 默认仅测试；显式选择 custom 配方时才取自采 train |
+| `manifests/recognition/custom/` | 自采批次的 test 清单 | 只测试，按模型判断独立性 |
 
 CLPR、custom 的入口使用相对目录链接，保留原有索引及图片位置。Mac 导入的新批次通过同一入口立即可见。迁移旧库时在共享库根目录执行以下命令一次（已有入口可跳过）：
 
@@ -43,7 +43,7 @@ ln -s ../../datasets/custom manifests/recognition/custom
 
 YOLO 使用 detection 整车清单。OCR 使用 recognition 单牌清单，一个 CRPD 多牌场景会产生多个识别目标。独立颜色头另有训练裁图 14,843 张、验证裁图 719 张；可选 CBLPRD 合成库有训练裁图 325,005 张、验证裁图 17,105 张。
 
-**最终按来源测试**使用下方[五来源评测清单](#分来源评测)，另用独立 [custom 实拍集](#custom)检验部署场景。内部 test 与来源基准分别报告。例如 CCPD2019 内部 OCR test 有 97,222 块，来源基准按六个子集共计 141,982 条。历史 custom 训练池和现有自采测试库按版本区分，已知训练重叠项只做诊断。
+**最终按来源测试**使用下方[五来源评测清单](#分来源评测)，另用 [custom 实拍集](#custom)中通过独立性核查的样本检验部署场景。内部 test 与来源基准分别报告。例如 CCPD2019 内部 OCR test 有 97,222 块，来源基准按六个子集共计 141,982 条。历史 custom 训练池和现有自采测试库按版本区分，已知训练重叠项只做诊断。
 
 ## 从整车图生成识别输入
 
@@ -91,30 +91,47 @@ CLPR 的验证标签和 `modelscope/val` 目录取并集，共留出 55,803 张�
 
 ### custom
 
-自采样本默认用于独立测试。Mac [复核并导入](../../docs/collection.md)后，整车图与四角标注按批次写入。手动添加单牌裁图时，用完整号码命名，例如 `京A12345_01.jpg`。
+`custom` 只做测试，不参与训练、验证、选轮或调参。旧实验用过其中一些图，因此独立性要按实际 ONNX 文件逐个检查。
 
 | 相对 `datasets/custom/` 的路径 | 用途 |
 | --- | --- |
-| `test/` | 测试裁图。存在 `labels.jsonl` 时只按清单读取 |
-| `batches/<ID>/{macos,mobile}/test/` | Mac 和手机复核后的整车图及 [plate/v1](FORMAT.md) 标注 |
-| `<来源>/test/labels.jsonl` | 手工整理的整车图或已标注裁图 |
-| `train/` 或 `<来源>/train/` | 明确用于训练的样本，需配方选中 `custom` |
+| `test/` | 单牌裁图，例如 `京A12345_01.jpg`。有 `labels.jsonl` 时只读清单 |
+| `batches/<ID>/{macos,mobile,raspberrypi}/test/` | Mac [复核导入](../../docs/collection.md)的整车图及四角 |
+| `<来源>/test/labels.jsonl` | 人工标注的整车或裁图，格式见 [plate/v1](FORMAT.md) |
+| `metadata/history/<模型摘要>.json` | [按模型核查](custom_history.py)的记录，保留证据摘要和命中的图片、号码摘要 |
+
+先查数据，再查模型。第一条只统计图片和时段，未指定模型的有牌图默认待核实。第二条按 ONNX 文件内容查历史，不加载模型或启动训练。
 
 ```bash
 uv run --locked -m training check --source custom
-uv run --locked -m training.benchmark custom --by-province --output training/output/custom-test
+uv run --locked -m training.data.custom_history --model models/reference/SunlifeV/recog_clearlpr.onnx
 ```
 
-同图同标注只计一次，标注冲突时停止评测。整车图按人工四角校正，报告统计单模型整牌识别率和首字表现，独立于五个公开来源的 `all` 结果。未带标注的整车目录不会自动入库。新训练隔离测试号码和图像，旧实验使用[冻结版本](../recipes/README.md#固定自有数据版本)，评测旧模型前仍需检查训练重叠。
+| `ocr_roles` | 判断条件 | 评测方式 |
+| --- | --- | --- |
+| `test` | 训练、验证和调参记录齐全，均未命中 | 默认独立评测 |
+| `diagnostic` | 发现同图、同父图、同号关联或人工隔离 | `--diagnostic` |
+| `unverified` | 没有已知命中，但历史不全或测试名单变了 | `--diagnostic` |
+| `negative` | 无牌 | 不计 OCR |
 
-恢复的整车标注放在 `scene/test/labels.jsonl`，图片路径相对该目录。`split` 记录当前划分，`origin_split` 保留历史划分。已知与训练或开发组重叠的有牌图标为 `ocr_role="diagnostic"`，同号图片一起隔离。用 `uv run --locked -m training.benchmark custom --diagnostic` 单独检查这批图。无牌图保留 `plates: []`，只用于定位误检分析。核验命令的 `ocr_roles` 分列独立测试、诊断和无牌数量。
+`history.matches` 分列训练、验证（含开发组）和调参命中的图片数，各列可重叠。一图多牌只要一块命中，整图和关联同号图一起隔离。历史 `overlap.study` 只说明当时对照的实验。新增图片或修改号码后重新核查。单改时段不改变独立性。
+
+**登记完整历史**
+
+以下变量指模型和该模型实际使用的 JSONL 清单。训练和验证清单要包括上游预训练、微调及补充来源，多份清单重复传同一参数。调参包括据此改过模型或筛选方案的样本。只有能确认没有额外调参数据时才用 `--no-tuning` 代替 `--tuning "$TUNE"`。上游来源未知时保留待核实，不能用当前配方推断旧模型的经历。
+
+```bash
+uv run --locked -m training.data.custom_history --model "$MODEL" \
+  --train "$TRAIN" --val "$VAL" --tuning "$TUNE"
+```
+
+工具检查清单划分和内容，清单是否覆盖所有阶段需要由实验记录证明。只传 `--model` 就是只读查询。`--root` 可指定共享库根目录。
 
 ### 自采数据的昼夜验收
 
-1. 在 Mac [复核新采集的照片](../../docs/collection.md)。留出从未用于训练、开发或选模型的一批车牌，检查同号车辆和相邻帧有无泄漏。
-2. 在新批次的 `test/labels.jsonl` 中，给每张图的记录加 `"time_of_day": "day"` 或 `"time_of_day": "night"`，与 `plates` 同级。一图多牌共用拍摄时段。根据拍摄记录和原图核实，不确定时省略。保留原始数据和旧批次的隔离标记。
-3. 执行 `uv run --locked -m training check --source custom`。在 `ocr_roles` 里，`test` 是独立有牌图，`diagnostic` 是排错图，`negative` 是无牌图。不存在的项按 0 算。这里数的是图片，评测报告数的是车牌。
-4. 仅在有独立测试图时做[昼夜验收](../../experiments/README.md#怎样确认达到目标)。不能把历史排错图改成独立样本。同一车牌若已进入排错组，其他同号图也会被隔离。
+新批次把 `time_of_day` 写在 `plates` 同级。旧图通过 `scene/test/time_of_day.jsonl` 按图片 SHA-256 关联，保留原始号码和四角。日间填 `day`，夜间填 `night`，无法确定填 `unknown`。仅有车灯、地沟补光或画面偏暗时保留未知。已知时段冲突会停止评测。
+
+恢复批次有 5,143 张有牌图，其中白天 166 张，夜晚 0 张，未知 4,977 张。另有 46 张无牌图。只有独立测试中时段明确的车牌才分别检验白天 99.5%、夜晚 98.5%。未知仍计入总体整牌识别率。见[验收命令](../../experiments/README.md#怎样确认达到目标)。
 
 ### 评测隔离
 

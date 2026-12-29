@@ -4,13 +4,12 @@
 
 ## 配方关系图
 
-根目录的 9 份基础配方各自完整。图中方框按用途归类，实线箭头表示 TOML 的 `include`（从组合指向被引用的配方），虚线表示实验选择。主库指 CCPD2019、CCPD2020 和 CRPD。节点中的配方名对应同名 `.toml`。
+根目录的 8 份基础配方各自完整。图中方框按用途归类，实线箭头表示 TOML 的 `include`（从组合指向被引用的配方），虚线表示实验选择。主库指 CCPD2019、CCPD2020 和 CRPD。节点中的配方名对应同名 `.toml`。
 
 ```mermaid
 flowchart TB
-    subgraph base["recipes/ · 9 份独立基础配方"]
+    subgraph base["recipes/ · 8 份独立基础配方"]
         public["主库对照<br/>baseline · 自然采样<br/>balanced · 分省均衡<br/>synthetic · 加 CBLPRD<br/>hard_examples · 加 CBLPRD，难例补抽权重 ×5"]
-        real["自采补充<br/>custom · 主库 + 自采训练图"]
         mixed["mixed · 主库 + CLPR"]
         synth["合成补充<br/>glpd · 主库 + GLPD<br/>mixed_glpd · 主库 + CLPR + GLPD<br/>mixed_cblprd · 主库 + CLPR + CBLPRD"]
     end
@@ -50,15 +49,14 @@ uv run --locked --no-sync -m training sample --recipe mixed_glpd --epoch 1
 
 | 配方 | 实拍补充来源，按取样顺序排列 | 每轮合成图 |
 | --- | --- | ---: |
-| [custom](custom.toml) | 仅自采训练图 | 0 |
 | [mixed](mixed.toml) | CLPR | 0 |
 | [glpd](glpd.toml) | 无 | GLPD 15,500 |
 | [mixed_glpd](mixed_glpd.toml) | CLPR | GLPD 15,500 |
 | [mixed_cblprd](mixed_cblprd.toml) | CLPR | CBLPRD 14,336 |
 
-`sources` 是各来源入选数，`real` 是整个实拍池。自采默认用于测试。只有显式放入 `train` 组的自采图参与训练。自采训练组为空时，`custom` 配方仍包含已隔离的主库。
+`sources` 是各来源入选数，`real` 是整个实拍池。[custom](../data/README.md#custom) 只做测试。所有配方都排除同图、同父图或同号的训练样本。
 
-1. [采样器](sampling.py)先保护留出组，再依次处理主库、CLPR、自采训练图和合成来源。主库保留同号多帧，补充来源每号取一张。
+1. [采样器](sampling.py)先保护留出组，再依次处理主库、CLPR和合成来源。主库保留同号多帧，补充来源每号取一张。
 2. 每轮抽 262,144 次。`mixed` 单省最多 30%（78,643 次）。合成图先占用对应省份的额度，主库和补充图按省轮换。预算不足时先覆盖小省，有余时按独立号码加权补抽，每号最多额外 8 次。
 3. GLPD 本机每省选 500 张。`mixed_cblprd` 每轮七类各 2,048 张，含双层黄牌和拖拉机绿牌。合成图在同一次实验内固定。批量 32 时各方案每轮都是 8,192 步。
 
@@ -83,7 +81,7 @@ CBLPRD 仅使用 train，优先补数量少的牌型，同牌型省份权重为 
 
 | 配置 | 说明 |
 | --- | --- |
-| `dataset.sources` | 省略时只取主清单，显式加入 `clpr` 或 `custom` 才会从对应来源选训练图 |
+| `dataset.sources` | 省略时只取主清单，显式加入 `clpr` 才会选 CLPR 训练图。禁止选择 `custom` |
 | `dataset.seed` | 默认 3912，命令行 `--seed` 优先 |
 | `sampling.samples_per_epoch` | 每轮总曝光次数。未开启轮换时须覆盖所有选中图片和合成配额 |
 | `sampling.max_province_share` | 单省占每轮预算的上限，取值大于 0 且不超过 1。只用于省份均衡策略，启用跨轮轮换 |
@@ -96,19 +94,7 @@ CBLPRD 仅使用 train，优先补数量少的牌型，同牌型省份权重为 
 
 - `recipe.toml` 和 `run.json` 的 `sampling` 记录原配置、生效种子、来源、计数和摘要。
 - `sampling.isolation` 记录留出组摘要、来源版本及排除的主库号码数。对照实验应核对隔离摘要和任务清单。
-- `sampling/<轮次>.npy` 保存从 0 开始的有序索引。样本池依次为主库、选中的 CLPR、自采训练图、可选的 GLPD 或 CBLPRD。跨模型对照需核对各轮顺序摘要。
+- `sampling/<轮次>.npy` 保存从 0 开始的有序索引。样本池依次为主库、选中的 CLPR、可选的 GLPD 或 CBLPRD。跨模型对照需核对各轮顺序摘要。
 - `recognition/validation.json` 记录各轮选模指标。`province_accuracy` 是首字准确率，`province_macro_accuracy` 是各省**整牌全对率**的等权平均，`non_wan_accuracy` 是非皖整牌全对率。详见[统计代码](metrics.py)。
 
 [读取训练图](samples.py) · [开发集与质量分组](cohort.py) · [增强](augmentation.py) · [三模型 A–F](../../experiments/ocr/README.md)
-
-## 固定自有数据版本
-
-启用 `custom` 后，训练把来源清单、散图文件名及图片摘要固定到运行目录的 `dataset/custom/`，在 `dataset/version.json` 列出各文件摘要。`run.json` 的 `custom_version` 标识这个版本。图片仍从原路径读取，保留原文件，内容变化会触发校验错误。主库、公开来源和每轮抽样顺序另有各自摘要。
-
-新建训练读取已完成批次，用于排除测试号码和图片。断点续训和配对实验复用父运行清单。手动复用时，向 `sample` 或 `train` 传入已生成版本的运行名。
-
-```bash
-uv run --locked -m training sample --recipe custom --custom-from spatial01
-```
-
-这个参数只固定自有数据。复现实验还需保持主库、公开来源、配方、种子及模型配置一致。旧版实验按原有受校验的清单重建，勿修改其原始文件。

@@ -121,9 +121,9 @@ class PublicSourceTests(unittest.TestCase):
         self.glpd_archive()
         cv2.imwrite(str(self.custom / "train/桂A11111.jpg"), np.full((40, 90, 3), 73, np.uint8))
         cv2.imwrite(str(self.custom / "train/青A12345.jpg"), np.full((40, 90, 3), 92, np.uint8))
-        flags = self.options(["crpd", "clpr", "custom"], 2)
+        flags = self.options(["crpd", "clpr"], 2)
         info = preview(parse_args(["sample", *flags]))
-        self.assertEqual(info["sources"], {"crpd": 1, "clpr": 2, "custom": 2})
+        self.assertEqual(info["sources"], {"crpd": 1, "clpr": 2})
         self.assertEqual(info["clpr"]["excluded_main_numbers"], 1)
         self.assertEqual(info["glpd"]["prefixes"], {"京": 1, "粤": 1})
         args = parse_args(["train", "--run", "unit", *flags])
@@ -133,20 +133,19 @@ class PublicSourceTests(unittest.TestCase):
         (run / "run.json").write_text(json.dumps(dict(sampling=info)))
         args.data = self.data
         pool = list(training_samples(args, run))
-        self.assertEqual([p.number for p in pool[:4]], ["京B11220", "京C11110", "桂A11111", "云A55555"])
-        self.assertEqual(len({p.number for p in pool}), 7)
+        self.assertEqual([p.number for p in pool[:3]], ["京B11220", "桂A11111", "云A55555"])
+        self.assertEqual(len({p.number for p in pool}), 5)
         for sample in pool:
             self.assertEqual(sample.read((128, 40)).shape, (40, 128, 3))
         (run / "glpd.jsonl").write_text("changed")
         with self.assertRaisesRegex(ValueError, "Synthetic manifest"):
             list(training_samples(args, run))
 
-    def test_independent_clpr_and_custom_recipes(self):
+    def test_clpr_isolation_ignores_legacy_custom_training(self):
         self.clpr_archive()
         cv2.imwrite(str(self.custom / "train/赣A12345.jpg"), np.full((40, 90, 3), 44, np.uint8))
-        info = preview(parse_args(["sample", *self.options(["crpd", "custom"])]))
-        self.assertNotIn("clpr", info)
-        self.assertEqual(info["custom"]["images"], 1)
+        info = preview(parse_args(["sample", *self.single_province_options(["crpd"])]))
+        self.assertNotIn("custom", info)
         self.assertEqual(info["sources"]["crpd"], 1)
         self.assertEqual(info["isolation"]["excluded_main_numbers"], 1)
         isolation = info["isolation"]
@@ -180,13 +179,6 @@ class PublicSourceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed"):
                 glpd.check(folder, self.originals)
 
-    def test_public_source_in_custom_fails(self):
-        row = json.loads((self.data / "train/labels.jsonl").read_text().splitlines()[-1])
-        row["source"] = "CLPR_base"
-        (self.custom / "train/labels.jsonl").write_text(json.dumps(row))
-        with self.assertRaisesRegex(ValueError, "Public dataset"):
-            preview(parse_args(["sample", *self.options(["crpd", "custom"])]))
-
     def single_province_options(self, sources):
         options = self.options(sources)
         self.recipe.write_text(
@@ -195,17 +187,6 @@ class PublicSourceTests(unittest.TestCase):
             .replace("samples_per_epoch=8", "samples_per_epoch=3")
         )
         return options
-
-    def test_clpr_holdout_blocks_matching_bytes_both_in_custom_and_main_only(self):
-        self.clpr_archive()
-        with tarfile.open(self.originals / clpr.ARCHIVE, "r:gz") as archive:
-            raw = archive.extractfile("images/base/f.jpg").read()
-        (self.custom / "train/闽A12345.jpg").write_bytes(raw)
-        current = preview(parse_args(["sample", *self.single_province_options(["crpd", "custom"])]))
-        self.assertEqual(current["custom"]["excluded"], {"reserved": 1})
-        public = preview(parse_args(["sample", *self.single_province_options(["crpd"])]))
-        self.assertEqual(public["isolation"], current["isolation"])
-        self.assertEqual(public["sources"], {"crpd": 1})
 
     def test_parent_and_colour_holdout_protect_all_siblings(self):
         from training.data import color
@@ -217,7 +198,7 @@ class PublicSourceTests(unittest.TestCase):
         rows[1]["scene_sha256"] = rows[0]["scene_sha256"]
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         _, counts, _, selection, excluded = real_pool(self.data, None, color_ids={number_id("京A11220")})
-        self.assertEqual((counts, selection, excluded), ({"custom": 1}, {2}, 2))
+        self.assertEqual((counts, selection, excluded), ({"fixture": 1}, {2}, 2))
         protected = self.custom / "test"
         protected.mkdir()
         row = record("photo.jpg", "f" * 64, 100, 50, [dict(number="京C11110")], split="test", source="local")

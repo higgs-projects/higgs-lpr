@@ -18,9 +18,6 @@ def positive_int(text):
 
 def add_recipe_options(parser, *, preview=False):
     parser.add_argument(
-        "--custom-from", help="reuse the frozen custom manifests of a training run", default=argparse.SUPPRESS
-    )
-    parser.add_argument(
         "--recipe", required=preview, help="OCR sampling preset in training/recipes or .toml file"
     )
     parser.add_argument("--seed", type=int, help="override recipe seed (otherwise 3912)")
@@ -230,14 +227,4 @@ def parse_args(argv=None, *, output=None):
         validate_train_options(args, parser)
     if args.action not in ("export", "publish", "formal", "accept"):
         configure(args, parser, output=output)
-    if hasattr(args, "custom_from"):
-        from . import OUTPUT
-
-        if not hasattr(args, "custom") or getattr(args, "resume_from", None):
-            parser.error("--custom-from needs a custom recipe and cannot override resume data")
-        if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.custom_from):
-            parser.error("--custom-from expects a run name")
-        args.custom_from = (output or OUTPUT) / args.custom_from
-        if not (args.custom_from / "dataset/version.json").is_file():
-            parser.error("No frozen custom version in that run")
     return args

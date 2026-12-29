@@ -11,7 +11,6 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from zipfile import ZipFile
 
 import cv2
 import numpy as np
@@ -21,14 +20,12 @@ from training.__main__ import main
 from training.benchmark import measure
 from training.checks.test_tasks import add_image, fixtures
 from training.cli import parse_args
-from training.data.library import ARCHIVES
-from training.data.manifest import number_id, record
+from training.data.manifest import record
 from training.data.paths import settings
 from training.data.tasks import check_tasks
 from training.recipes.metrics import ProvinceMetrics
 from training.recipes.sampling import plan_orders, prepare, preview
 from training.recognition import INPUTS
-from training.recognition.samples import training_samples
 
 
 class CustomTests(unittest.TestCase):
@@ -46,9 +43,9 @@ class CustomTests(unittest.TestCase):
         self.train.mkdir(parents=True)
         self.recipe = self.root / "recipe.toml"
         self.recipe.write_text(
-            '[dataset]\ntask="recognition"\nsources=["crpd","custom"]\n'
+            '[dataset]\ntask="recognition"\nsources=["crpd"]\n'
             '[sampling]\nstrategy="province_balanced"\nsamples_per_epoch=8\n'
-            "max_extra_per_number=3\nmax_province_share=0.5\n"
+            "max_extra_per_number=8\nmax_province_share=1\n"
         )
         self.options = ["--recipe", str(self.recipe)]
 
@@ -57,170 +54,39 @@ class CustomTests(unittest.TestCase):
         self.assertTrue(cv2.imwrite(str(path), np.full((40, 120, 3), value, np.uint8)))
         return path
 
-    def test_saved_membership_survives_new_loose_images_and_batches(self):
-        from training.artifacts import read, write_json
-        from training.recipes.cohort import rebuild
+    def test_custom_cannot_enter_training_or_validation(self):
+        from training.data.manifest import records
+        from training.recipes import load_recipe
 
-        self.drop("桂A12345.png", 8)
-        args = parse_args(["train", "--run", "unit", *self.options])
-        run = self.root / "first"
-        run.mkdir()
-        info = prepare(args, self.data, run, [1])
-        version = read(run / "dataset/version.json")
-        write_json(run / "run.json", dict(sampling=info, custom_version=version["sha256"]))
-        self.drop("苏B12345.png", 9)
-        batch = self.custom / "batches/first/macos/train"
-        batch.mkdir(parents=True)
-        path = batch / "local.png"
-        cv2.imwrite(str(path), np.full((40, 120, 3), 11, np.uint8))
-        row = record(
-            path.name,
-            file_sha256(path),
-            120,
-            40,
-            [dict(number="云A12345", color="蓝", corners=None)],
-            split="train",
-            source="custom",
-            kind="crop",
-        )
-        (batch / "labels.jsonl").write_text(json.dumps(row))
-        replay = parse_args(["train", "--run", "replay", *self.options])
-        self.assertEqual(rebuild(replay, run), info)
-        pinned = parse_args(["sample", *self.options, "--custom-from", "first"], output=self.root)
-        self.assertEqual(preview(pinned), info)
-        self.assertEqual([item.number for item in replay._source_samples], ["桂A12345"])
-        self.assertEqual(replay._source_samples[0].read((160, 64)).shape, (64, 160, 3))
-        self.assertEqual(preview(parse_args(["sample", *self.options]))["custom"]["images"], 3)
-        (run / "dataset/custom/train/labels.jsonl").write_text("")
-        with self.assertRaisesRegex(ValueError, "version changed"):
-            rebuild(replay, run)
+        self.recipe.write_text(self.recipe.read_text().replace('["crpd"]', '["crpd", "custom"]'))
+        for recipe in ("custom", str(self.recipe)):
+            with self.assertRaisesRegex(ValueError, "test-only"):
+                load_recipe(recipe)
+        for split in ("train", "val"):
+            path = self.data / split / "labels.jsonl"
+            path.write_text(path.read_text().replace('"fixture"', '"custom"'))
+            with self.assertRaisesRegex(ValueError, "test-only"):
+                list(records(self.data, split))
+            with self.assertRaises(SystemExit):
+                parse_args(["train", "--run", "unit", f"--{split}-dir", str(self.custom / "test")])
 
-    def test_replay_excludes_local_imports_and_loose_crops(self):
-        from experiments.inference.ablation import blocked
+    def register(self, model, tuning=None):
+        import sys
 
-        self.drop("桂A12345.png", 8)
-        for source in ("glpd", "clpr"):
-            path = self.root / f"datasets/{source}/index.jsonl"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
-        for index, source in enumerate(("macos", "mobile", "batches/abc/macos", "batches/.partial/mobile")):
-            folder = self.custom / source / "train"
-            folder.mkdir(parents=True)
-            (folder / "labels.jsonl").write_text(
-                json.dumps(dict(sha256=str(index) * 64, plates=[dict(number=f"川A1234{index}")]))
-            )
-        hashes, numbers = blocked(self.root)
-        self.assertTrue({"桂A12345", "川A12340", "川A12341", "川A12342"} <= numbers)
-        self.assertNotIn("川A12343", numbers)
-        self.assertIn("2" * 64, hashes)
+        from training.data.custom_history import main as register
 
-    def test_discovery_exclusions_and_pixel_integrity(self):
-        self.drop("桂A12345.png", 8)
-        self.drop("桂A12345_02.jpg", 9)
-        self.drop("京A11222.png", 11)  # main test number
-        self.drop("云A12345.png", 12)
-        (self.train / "宁A12345.png").write_bytes((self.data / "val/original.png").read_bytes())
-        holdout = self.custom / "city/test"
-        holdout.mkdir(parents=True)
-        row = record(
-            "other.png", "a" * 64, 64, 24, [dict(number="云A12345")], split="test", source="city", kind="crop"
-        )
-        (holdout / "labels.jsonl").write_text(json.dumps(row))
-        self.drop("青A12345.png", 13)
-        color = self.custom / "color/val"
-        color.mkdir(parents=True)
-        row = dict(
-            row, kind="color", split="val", plates=[dict(number=None, number_sha256=number_id("青A12345"))]
-        )
-        (color / "labels.jsonl").write_text(json.dumps(row))
-        before = file_sha256(self.data / "train/labels.jsonl")
-        args = parse_args(["sample", *self.options])
-        first = preview(args)
-        self.assertEqual(first["custom"]["prefixes"], {"桂": 1})
-        self.assertEqual(first["custom"]["excluded"], {"reserved": 4, "same_number": 1})
-        image = self.drop("琼B12345.jpg", 40)
-        result = preview(args)
-        self.assertEqual(result["custom"]["images"], 2)
-        self.assertEqual(result["real"], 5)
-        self.assertNotEqual(first["custom"]["sha256"], result["custom"]["sha256"])
-        self.assertEqual(before, file_sha256(self.data / "train/labels.jsonl"))
-        args = parse_args(["train", "--run", "unit", *self.options])
-        run = self.root / "plan"
-        run.mkdir()
-        info = prepare(args, self.data, run, [1])
-        self.assertEqual(info, result)
-        (run / "run.json").write_text(json.dumps(dict(sampling=info)))
-        args.data = self.data
-        pool = list(training_samples(args, run))
-        self.assertEqual([s.color for s in pool[-2:]], [-1, -1])
-        image.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "changed"):
-            pool[-1].read((160, 64))
-        self.assertFalse((self.root / "manifests/supplements").exists())
-
-    def test_local_scene_and_labeled_crop_use_original_pixels(self):
-        raw = cv2.imencode(".png", np.full((52, 124, 3), 105, np.uint8))[1].tobytes()
-        name = "scene/train/images/plate.png"
-        plate = dict(
-            number="宁A87654", color="蓝", double_row=False, corners=[[5, 4], [115, 6], [116, 43], [5, 44]]
-        )
-        row = record(name, hashlib.sha256(raw).hexdigest(), 124, 52, [plate], split="train", source="custom")
-        row["origin_split"] = row.pop("split")
-        (self.custom / name).parent.mkdir(parents=True)
-        (self.custom / name).write_bytes(raw)
-        (self.custom / "index.jsonl").write_text(json.dumps(row))
-        raw = cv2.imencode(".png", np.full((30, 80, 3), 80, np.uint8))[1].tobytes()
-        plate = dict(number="新B12345", color=None, corners=None)
-        crop = record(
-            "x.png",
-            hashlib.sha256(raw).hexdigest(),
-            80,
-            30,
-            [plate],
-            split="train",
-            source="local",
-            kind="crop",
-        )
-        add_image(self.custom / "city/train", raw, crop)
-        args = parse_args(["train", "--run", "unit", *self.options, "--color"])
-        run = self.root / "plan"
-        run.mkdir()
-        result = prepare(args, self.data, run, [1])
-        self.assertEqual(result["custom"]["kinds"], {"crop": 1, "scene": 1})
-        self.assertEqual(args._source_samples[0].color, -1)
-        scene = args._source_samples[1]
-        self.assertEqual(scene.corners, row["plates"][0]["corners"])
-        self.assertEqual(scene.read((256, 64)).shape, (64, 256, 3))
-        self.assertGreaterEqual(scene.color, 0)
-
-    def test_default_recipe_ignores_custom_and_invalid_files_are_reported(self):
-        self.drop("unlabeled.jpg", 1)
-        with self.assertRaisesRegex(ValueError, "NUMBER_view"):
-            preview(parse_args(["sample", *self.options]))
-        self.recipe.write_text(
-            self.recipe.read_text()
-            .replace(',"custom"', "")
-            .replace("max_province_share=0.5", "max_province_share=1")
-        )
-        info = preview(parse_args(["sample", *self.options]))
-        self.assertNotIn("custom", info)
-
-    def test_external_holdout_and_parent_hash_are_reserved(self):
-        self.drop("青A12345.jpg", 11)
-        self.drop("桂A12345.png", 12)
-        with ZipFile(self.root / "originals" / ARCHIVES["crpd"]) as archive:
-            (self.train / "鲁A12345.jpg").write_bytes(archive.read("single/B2.jpg"))
-        metadata = self.root / "metadata"
-        metadata.mkdir()
-        (metadata / "release.json").write_text(json.dumps(dict(benchmarks=dict(clpd={}))))
-        row = dict(sha256="a" * 64, plates=[dict(number="青A12345")])
-        with (
-            patch("training.recipes.sampling.ARCHIVES", ["clpd"]),
-            patch("training.recipes.sampling.held_out_rows", return_value=[row]),
-        ):
-            info = preview(parse_args(["sample", *self.options]))
-        self.assertEqual(info["custom"]["prefixes"], {"桂": 1})
-        self.assertEqual(info["custom"]["excluded"], {"reserved": 2})
+        values = [
+            "audit",
+            "--model",
+            str(model),
+            "--train",
+            str(self.data / "train/labels.jsonl"),
+            "--val",
+            str(self.data / "val/labels.jsonl"),
+        ]
+        values += ["--tuning", str(tuning)] if tuning else ["--no-tuning"]
+        with patch.object(sys, "argv", values), redirect_stdout(io.StringIO()):
+            register()
 
     def test_rotation_capacity_and_synthetic_quota(self):
         numbers = ["皖" + str(i) for i in range(6)] + ["京1", "云1", "皖9"]
@@ -315,7 +181,7 @@ class CustomTests(unittest.TestCase):
             json.dumps(dict(version=3, custom=dict(path="datasets/custom", sha256=file_sha256(release))))
         )
         self.drop("桂A12345.png", 43)
-        self.assertIn("custom", preview(parse_args(["sample", *self.options]))["sources"])
+        self.assertNotIn("custom", preview(parse_args(["sample", *self.options]))["sources"])
         release.write_text("{}")
         with self.assertRaisesRegex(ValueError, "Changed local release: custom"):
             preview(parse_args(["sample", *self.options]))
@@ -331,9 +197,9 @@ class CustomTests(unittest.TestCase):
         self.drop("桂A12345.png", 120)
         test = self.custom / "test"
         test.mkdir()
-        path = test / "京A11220.png"
+        path = test / "京A11229.png"
         self.assertTrue(cv2.imwrite(str(path), np.full((30, 80, 3), 45, np.uint8)))
-        (test / "京A11220_02.png").write_bytes(path.read_bytes())
+        (test / "京A11229_02.png").write_bytes(path.read_bytes())
         raw = cv2.imencode(".png", np.full((40, 120, 3), 95, np.uint8))[1].tobytes()
         quad = [[1, 1], [118, 1], [118, 38], [1, 38]]
         plate = dict(number="苏A11220", corners=quad, double_row=False, color="蓝")
@@ -348,12 +214,15 @@ class CustomTests(unittest.TestCase):
         self.assertEqual(protocol["duplicates"], 1)
         model = SimpleNamespace(
             size=(160, 64),
-            alphabet="苏京A11220",
+            alphabet="苏京A11229",
             recognizer="stub",
             path=path,
-            read=lambda _: ("京A11220", None, 1),
+            read=lambda _: ("京A11229", None, 1),
         )
         with patch("training.benchmark.RecognitionModel", return_value=model):
+            with self.assertRaisesRegex(ValueError, "No independent"):
+                benchmark(self.root, "custom")
+            self.register(path)
             result = benchmark(self.root, "custom", by_province=True)
         self.assertEqual(result["split"], "test")
         self.assertEqual(result["index_sha256"], protocol["index_sha256"])
@@ -382,7 +251,7 @@ class CustomTests(unittest.TestCase):
                 split="test",
                 source="custom",
             )
-            scene.update(origin_split="train", ocr_role="diagnostic")
+            scene.update(origin_split="train", ocr_role="diagnostic", time_of_day="day")
             add_image(scenes, raw, scene)
         with self.assertRaisesRegex(ValueError, "No independent"):
             benchmark(self.root, "custom")
@@ -395,7 +264,7 @@ class CustomTests(unittest.TestCase):
         for i, number in enumerate(("桂A12345", "粤A12345"), 2):
             self.assertTrue(cv2.imwrite(str(test / f"{number}.png"), np.full((30, 80, 3), i, np.uint8)))
         protocol, _ = test_catalog(self.custom)
-        self.assertEqual(protocol["ocr_roles"], {"test": 1, "negative": 1, "diagnostic": 2})
+        self.assertEqual(protocol["ocr_roles"], {"unverified": 1, "negative": 1, "diagnostic": 2})
         model = SimpleNamespace(
             size=(160, 64),
             alphabet="桂粤A12345",
@@ -404,6 +273,7 @@ class CustomTests(unittest.TestCase):
             read=lambda _: ("桂A12345", None, 1),
         )
         with patch("training.benchmark.RecognitionModel", return_value=model):
+            self.register(model.path)
             independent = benchmark(self.root, "custom")
             report = benchmark(self.root, "custom", diagnostic=True)
         self.assertEqual(independent["total"]["plates"], 1)
@@ -411,8 +281,11 @@ class CustomTests(unittest.TestCase):
         self.assertEqual(report["split"], "diagnostic")
         self.assertEqual(report["total"]["plates"], 2)
         self.assertEqual(report["total"]["exact"], 2)
+        self.assertEqual(report["time_of_day"]["day"]["plates"], 1)
+        self.assertIsNone(report["time_of_day"]["day"]["meets_target"])
+        self.assertIsNone(report["time_of_day"]["day"]["required_exact"])
 
-    def test_loose_test_is_reserved_in_frozen_and_plain_training(self):
+    def test_loose_test_is_reserved_in_recipe_and_plain_training(self):
         from training.detector.train import dataset
         from training.pipeline import prepare_recognition_data, protect_custom_tests
         from training.recipes.samples import select_prefixes
@@ -428,18 +301,8 @@ class CustomTests(unittest.TestCase):
         run = self.root / "first"
         run.mkdir()
         info = prepare(args, self.data, run, [1])
-        self.assertEqual(info["custom"]["prefixes"], {"冀": 1})
+        self.assertNotIn("custom", info)
         self.assertEqual(info["isolation"]["excluded_main_numbers"], 1)
-        self.assertEqual(len((run / "dataset/custom/test/labels.jsonl").read_text().splitlines()), 3)
-        self.recipe.write_text(
-            self.recipe.read_text()
-            .replace(',"custom"', "")
-            .replace("samples_per_epoch=8", "samples_per_epoch=2")
-            .replace("max_province_share=0.5", "max_province_share=1")
-        )
-        self.assertEqual(
-            preview(parse_args(["sample", *self.options]))["isolation"]["excluded_main_numbers"], 1
-        )
         plain = parse_args(["train", "--run", "plain", "--target", "both"])
         protect_custom_tests(plain, {})
         prepare_recognition_data(plain, run)
@@ -447,3 +310,96 @@ class CustomTests(unittest.TestCase):
         self.assertEqual(select_prefixes(self.data, 10, 12, plain._main_selection)[0], {1, 2})
         dataset(plain.tasks["detector"], self.root / "pose", holdout=plain._test_holdout)
         self.assertEqual(len(list((self.root / "pose/labels/train").iterdir())), 1)
+
+    def test_history_matches_image_parent_number_and_tuning_per_export(self):
+        from training.data.custom import test_catalog
+        from training.data.custom_history import path_for
+
+        scenes = self.custom / "scene/test"
+        periods = []
+        for i, number in enumerate(("京A11220", "京B11221", "粤A12345", "桂A12345", "冀A12345")):
+            raw = cv2.imencode(".png", np.full((30, 80, 3), i, np.uint8))[1].tobytes()
+            row = record(
+                f"images/{i}.png",
+                hashlib.sha256(raw).hexdigest(),
+                80,
+                30,
+                [dict(number=number, corners=[[2, 3], [76, 3], [76, 27], [2, 27]], double_row=False)],
+                split="test",
+                source="custom",
+            )
+            row.update(ocr_role="diagnostic", origin_split="train", overlap={"study": "old"})
+            add_image(scenes, raw, row)
+            periods.append(dict(sha256=row["sha256"], time_of_day="day" if i else "night"))
+        (scenes / "time_of_day.jsonl").write_text("".join(json.dumps(r) + "\n" for r in periods))
+        tune = self.root / "tuning.jsonl"
+        tune.write_text(
+            json.dumps(
+                dict(sha256="a" * 64, scene_sha256=periods[2]["sha256"], plates=[dict(number="桂A12345")])
+            )
+        )
+        self.register(tune, tune)
+        model = file_sha256(tune)
+        result, rows = test_catalog(self.custom, model=model, ocr_role="test")
+        self.assertEqual(result["history"]["matches"], dict(train=1, val=1, tuning=2))
+        self.assertEqual(result["time_of_day"], {"day": 1})
+        self.assertEqual(rows[0]["plates"][0]["number"], "冀A12345")
+        self.assertEqual(test_catalog(self.custom, model="b" * 64)[0]["ocr_roles"]["unverified"], 5)
+        self.register(self.recipe)
+        self.assertEqual(test_catalog(self.custom, model=file_sha256(self.recipe))[0]["ocr_roles"]["test"], 3)
+        path = path_for(self.custom, model)
+        history = json.loads(path.read_bytes())
+        del history["val"]
+        path.write_text(json.dumps(history))
+        self.assertEqual(test_catalog(self.custom, model=model)[0]["ocr_roles"]["unverified"], 2)
+        (self.custom / "test").mkdir()
+        cv2.imwrite(str(self.custom / "test/津B12345.png"), np.ones((33, 80, 3), np.uint8))
+        self.assertFalse(test_catalog(self.custom, model=file_sha256(self.recipe))[0]["history"]["current"])
+
+    def test_history_propagates_across_sibling_plates_and_preserves_old_exposures(self):
+        from training.data.custom_history import audit, inventory, matches, path_for, scope
+
+        ids = ["a" * 64, "b" * 64, "c" * 64, "d" * 64]
+        groups = [["桂A11111"], ["桂A11111", "京A12345"], ["京A12345"], ["沪B12345"]]
+        rows = [
+            dict(sha256=sha, plates=[dict(number=n) for n in group])
+            for sha, group in zip(ids, groups, strict=True)
+        ]
+        model = "e" * 64
+        subjects = inventory(rows)
+        path = path_for(self.custom, model)
+        path.parent.mkdir(parents=True)
+        stage = matches(subjects, {ids[2]}, set(), evidence=["verified"], complete=True)
+        empty = matches(subjects, set(), set(), evidence=["verified"], complete=True)
+        path.write_text(
+            json.dumps(
+                dict(
+                    version=1,
+                    model_sha256=model,
+                    scope_sha256=scope(subjects),
+                    train=empty,
+                    val=empty,
+                    tuning=stage,
+                )
+            )
+        )
+        decisions, _ = audit(self.custom, rows, model, set())
+        self.assertEqual(list(decisions.values()), ["diagnostic"] * 3 + ["test"])
+        decisions, _ = audit(self.custom, rows[:3], model, set())
+        self.assertEqual(list(decisions.values()), ["diagnostic"] * 3)
+
+    def test_daylight_annotations_must_agree(self):
+        from training.data.custom import test_catalog
+
+        scenes = self.custom / "scene/test"
+        raw = cv2.imencode(".png", np.zeros((30, 80, 3), np.uint8))[1].tobytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        row = record("negative.png", sha, 80, 30, [], split="test", source="custom")
+        add_image(scenes, raw, dict(row, time_of_day="night"))
+        meta = scenes / "time_of_day.jsonl"
+        meta.write_text(json.dumps(dict(sha256=sha, time_of_day="day")))
+        with self.assertRaisesRegex(ValueError, "Conflicting time_of_day"):
+            test_catalog(self.custom)
+        meta.write_text(json.dumps(dict(sha256="c" * 64, time_of_day="unknown")))
+        with self.assertRaisesRegex(ValueError, "Unknown image"):
+            test_catalog(self.custom)

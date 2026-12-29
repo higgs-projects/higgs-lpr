@@ -5,18 +5,14 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from training import COLORS, PROVINCES, file_sha256
+from training import file_sha256
 
-from .library import ARCHIVES
 from .manifest import (
-    LEGACY_CROP_SIZE,
     SCHEMA,
     SUFFIXES,
-    PlateSample,
     canonical_number,
     inspect,
     load,
-    number_id,
     record,
     records,
 )
@@ -38,7 +34,7 @@ def indexed_rows(index):
             yield index.parent / path, dict(row, split=split)
 
 
-def crops(folder, split="train"):
+def crops(folder, split="test"):
     """Drop-in single-plate crops use NUMBER.ext or NUMBER_view.ext."""
     for path in sorted(folder.rglob("*")):
         if path.suffix.lower() not in SUFFIXES or path.name.startswith("."):
@@ -106,12 +102,12 @@ def manifests(root):
             yield path
 
 
-def sources(root, reserved, color_roots, *, crpd_crops=None):
+def reserve(root, reserved, color_roots, *, crpd_crops=None):
     """Read all holdouts before taking any training samples."""
     if root is not None and not root.is_dir():
         raise ValueError(f"Missing custom directory: {root}")
     blocked, seen = reserved
-    color_ids, files = set(), {}
+    color_ids = set()
 
     def protect(row):
         seen.add(row["sha256"])
@@ -132,116 +128,35 @@ def sources(root, reserved, color_roots, *, crpd_crops=None):
             for _, row in records(folder, "val"):
                 protect(row)
     if root is None:
-        return [], color_ids, files
+        return color_ids
 
-    folders = folders_for(root)
-    for split in ("val", "test"):
-        for _, row in loose(root, split):
-            protect(row)
+    for _, row in loose(root, "test"):
+        protect(row)
     for path in manifests(root):
         if path.name == "index.jsonl":
             for _, row in indexed_rows(path):
-                if row["split"] != "train":
+                if row["split"] == "test":
                     protect(row)
-        elif path.parent.name != "train":
-            for _, row in records(path.parent.parent, path.parent.name):
+        elif path.parent.name == "test":
+            for _, row in records(path.parent.parent, "test"):
                 protect(row)
-        if path != root / "color/val/labels.jsonl":
-            files[path.relative_to(root).as_posix()] = file_sha256(path)
-    return folders, color_ids, files
+    return color_ids
 
 
-def candidates(root, folders):
-    if folders:
-        yield from loose(root, "train")
-    for folder in folders:
-        if (folder / "train/labels.jsonl").is_file():
-            yield from records(folder, "train")
-    index = root / "index.jsonl"
-    if index.is_file():
-        for path, row in indexed_rows(index):
-            if row["split"] == "train" and row["kind"] != "color" and row["plates"]:
-                yield path, row
+def periods(root):
+    path = root / "scene/test/time_of_day.jsonl"
+    values = {}
+    if path.exists():
+        with path.open(encoding="utf-8") as f:
+            for row in map(json.loads, f):
+                key = row["sha256"]
+                if key in values or row["time_of_day"] not in ("day", "night", "unknown"):
+                    raise ValueError(f"Invalid or duplicate time_of_day in {path}")
+                values[key] = row["time_of_day"]
+    return values
 
 
-def collect(root, reserved, folders, color_ids, files, rectification, *, images=None):
-    """Choose a single picture per new number, in stable source order."""
-    blocked, seen = reserved
-    selected, rejected = {}, Counter()
-    for path, row in candidates(root, folders):
-        if any(
-            row.get(key, "").lower().split("_")[0] in (*ARCHIVES, "clpr", "glpd")
-            for key in ("source", "origin_source")
-        ):
-            raise ValueError(f"Public dataset mislabeled as custom: {path}")
-        if (
-            row.get("schema") != SCHEMA
-            or row["split"] != "train"
-            or row.get("origin_split", "train") != "train"
-            or row["kind"] not in ("crop", "scene")
-            or len(row["plates"]) != 1
-            or "storage" in row
-            or "scene_sha256" in row
-            or "plate_index" in row
-            or path.suffix.lower() not in SUFFIXES
-            or not path.is_relative_to(root)
-            or path.resolve() != path
-        ):
-            raise ValueError(f"Expected a local crop or single-plate scene in custom/train: {path}")
-        number = canonical_number(row["plates"][0]["number"])
-        if number[0] not in PROVINCES:
-            rejected["other_prefix"] += 1
-        elif number in blocked or number_id(number) in color_ids or row["sha256"] in seen:
-            rejected["reserved"] += 1
-        elif number in selected:
-            rejected["same_number"] += 1
-        else:
-            selected[number] = path, row
-
-    pool, digest = [], hashlib.sha256()
-    origins, kinds, prefixes, colors = Counter(), Counter(), Counter(), Counter()
-    for number, (path, row) in selected.items():
-        if row["sha256"] in seen:
-            raise ValueError("Conflicting numbers for the same custom image")
-        original = (images or root) / path.relative_to(root)
-        if original.resolve() != original or not original.is_relative_to(images or root):
-            raise ValueError("Indirect custom image")
-        inspect(original, row)
-        blocked.add(number)
-        seen.add(row["sha256"])
-        plate = row["plates"][0]
-        color = COLORS.index(plate["color"]) if plate.get("color") else -1
-        pool.append(
-            PlateSample(
-                original,
-                plate.get("corners"),
-                number,
-                color,
-                row["sha256"],
-                LEGACY_CROP_SIZE if rectification == "crop" else None,
-                plate.get("double_row"),
-            )
-        )
-        digest.update(json.dumps([path.relative_to(root).as_posix(), row], sort_keys=True).encode())
-        origins[row.get("origin_source", row["source"])] += 1
-        kinds[row["kind"]] += 1
-        prefixes[number[0]] += 1
-        colors[plate.get("color") or "unknown"] += 1
-    if any(file_sha256(root / name) != sha for name, sha in files.items()):
-        raise ValueError("Custom input changed during sampling")
-    return pool, dict(
-        images=len(pool),
-        origins=origins,
-        kinds=kinds,
-        prefixes=prefixes,
-        colors=colors,
-        excluded=rejected,
-        sha256=digest.hexdigest(),
-        inputs=files,
-    )
-
-
-def test_catalog(root, *, ocr_role=None):
+def test_catalog(root, *, ocr_role=None, model=None):
     """Validate all holdouts. OCR scoring selects either independent or diagnostic positives."""
     if ocr_role not in (None, "test", "diagnostic"):
         raise ValueError("Unknown custom OCR role")
@@ -270,11 +185,15 @@ def test_catalog(root, *, ocr_role=None):
                     inspect(path, item)
                     yield path, item
 
+    from .custom_history import audit
+
+    labels = periods(root)
     unique = {}
     diagnostic_numbers = set()
     duplicates = 0
     for path, item in items():
-        if item.get("ocr_role") == "diagnostic":
+        # A study-specific overlap is evidence for that study only. Keep manual exclusions.
+        if item.get("ocr_role") == "diagnostic" and not item.get("overlap", {}).get("study"):
             diagnostic_numbers.update(p["number"] for p in item["plates"])
         row = dict(
             image=path.relative_to(root).as_posix(),
@@ -287,8 +206,14 @@ def test_catalog(root, *, ocr_role=None):
             origin_split="test",
             subset=item.get("origin_source", item["source"]),
         )
-        if item.get("time_of_day") in ("day", "night"):
-            row["time_of_day"] = item["time_of_day"]
+        period = item.get("time_of_day", "unknown")
+        if period not in ("day", "night", "unknown"):
+            raise ValueError(f"Invalid time_of_day for {path}")
+        extra = labels.get(row["sha256"], "unknown")
+        if extra != "unknown" and period not in ("unknown", extra):
+            raise ValueError(f"Conflicting time_of_day for {path}")
+        if period != "unknown" or extra != "unknown":
+            row["time_of_day"] = extra if period == "unknown" else period
         previous = unique.setdefault(row["sha256"], row)
         if previous is not row:
             if "time_of_day" in row:
@@ -298,24 +223,21 @@ def test_catalog(root, *, ocr_role=None):
                 raise ValueError(f"Conflicting custom test labels for {path}")
             duplicates += 1
     rows = sorted(unique.values(), key=lambda r: r["image"])
-    roles = Counter()
-    for row in rows:
-        if not row["plates"]:
-            role = "negative"
-        elif any(p["number"] in diagnostic_numbers for p in row["plates"]):
-            role = "diagnostic"
-        else:
-            role = "test"
-        roles[role] += 1
-        if role != "test":
-            row["ocr_role"] = role
+    if labels.keys() - unique.keys():
+        raise ValueError("Unknown image in custom time_of_day annotations")
+    decisions, history = audit(root, rows, model, diagnostic_numbers)
+    roles = Counter(decisions.values())
+    roles["negative"] = len(rows) - len(decisions)
     if ocr_role:
-        rows = [r for r in rows if r.get("ocr_role", "test") == ocr_role]
+        allowed = {"test"} if ocr_role == "test" else {"diagnostic", "unverified"}
+        rows = [r for r in rows if decisions.get(r["sha256"]) in allowed]
     digest = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode())
     protocol = dict(
         source="custom",
         origin_split=ocr_role or "test",
         ocr_roles=roles,
+        history=history,
+        time_of_day=Counter(r.get("time_of_day", "unknown") for r in rows if r["plates"]),
         images=len(rows),
         duplicates=duplicates,
         plates=sum(len(row["plates"]) for row in rows),

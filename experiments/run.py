@@ -60,7 +60,7 @@ def arguments():
             p.add_argument("--output", type=Path, required=True, help="新建的报告目录")
             p.add_argument("--limit", type=positive_int, help="每个来源只测前几张图，仅用于试跑")
             p.add_argument("--workers", type=positive_int, default=1, help="CPU 并行数，默认 1")
-            p.add_argument("--diagnostic", action="store_true", help="仅测 custom 中有重叠风险的样本")
+            p.add_argument("--diagnostic", action="store_true", help="仅测 custom 中已知重叠或历史待核实的样本")
     args = parser.parse_args()
     if args.step == "train":
         if args.ctc_scratch and args.model != "cnn_ctc":
@@ -137,7 +137,7 @@ def compare(folders):
             total, lighting = row["total"], row["time_of_day"]
             source = row["source"]
             # 同一来源只比较相同划分和裁图方式，试跑不与完整集混排。
-            diagnostic = ".diagnostic." in path.name
+            diagnostic = row.get("split") == "diagnostic" or ".diagnostic." in path.name
             key = (
                 row["index_sha256"],
                 row["evaluation"],

@@ -8,6 +8,8 @@ from training import ROOT
 
 
 def load_recipe(name):
+    if name == "custom":
+        raise ValueError("custom is test-only")
     path = Path(name).expanduser()
     if path.suffix != ".toml":
         if path.name != name or not name:
@@ -29,6 +31,8 @@ def load_recipe(name):
     if data.get("task") != "recognition":
         raise ValueError("Recipes require dataset.task = 'recognition'")
     sources = data.get("sources")
+    if isinstance(sources, list) and "custom" in sources:
+        raise ValueError("custom is test-only")
     if sources is not None and not (
         isinstance(sources, list)
         and sources

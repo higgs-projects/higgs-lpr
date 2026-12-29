@@ -72,15 +72,19 @@ def benchmark(
         raise ValueError("--diagnostic is only valid for custom")
     cropper = Cropper(box=box, ptn=ptn)
     geometry = "original_crop" if key == "cblprd" else cropper.mode
+    recognition = RecognitionModel(models or MODELS, recognizer=recognizer, threads=1 if workers > 1 else 2)
+    name, digest = recognition.recognizer, file_sha256(recognition.path)
+
     if key == "custom":
         root = settings(root=root).tasks.get("custom", root / "datasets/custom")
-        protocol, rows = test_catalog(root, ocr_role="diagnostic" if diagnostic else "test")
+        protocol, rows = test_catalog(root, model=digest, ocr_role="diagnostic" if diagnostic else "test")
         if not rows:
             if diagnostic:
                 raise ValueError("No diagnostic custom images with plate labels.")
-            if protocol["ocr_roles"]["diagnostic"]:
+            if protocol["ocr_roles"]["diagnostic"] or protocol["ocr_roles"]["unverified"]:
                 raise ValueError(
-                    "No independent custom OCR samples. Use --diagnostic to inspect overlap cases."
+                    "No independent custom OCR samples. Check training.data.custom_history "
+                    "or use --diagnostic for overlaps and unverified history."
                 )
             raise ValueError("No labelled custom/test images. Import a reviewed batch or add test crops.")
         if protocol["kinds"]["crop"]:
@@ -92,9 +96,6 @@ def benchmark(
         if protocol != release["benchmarks"][key] or file_sha256(index) != protocol["index_sha256"]:
             raise ValueError("Protocol or source index changed")
         rows = official_rows(index, protocol["origin_split"])
-    recognition = RecognitionModel(models or MODELS, recognizer=recognizer, threads=1 if workers > 1 else 2)
-    name, digest = recognition.recognizer, file_sha256(recognition.path)
-
     if layout not in ("annotated", "raw"):
         raise ValueError("Unknown plate layout protocol")
     audit = review(key, protocol)
@@ -133,7 +134,12 @@ def benchmark(
         or {k: v["images"] for k, v in groups.items()} != protocol["groups"]
     ):
         raise ValueError("Upstream denominator changed")
+    scores = {period: lighting_score(lighting[period], period) for period in ("day", "night", "unknown")}
+    if key == "custom" and (diagnostic or limit is not None):
+        for score in scores.values():
+            score.update(required_exact=None, meets_target=None)
     return dict(
+        **({"custom_history": protocol["history"]} if key == "custom" else {}),
         task="annotated_crop_ocr",
         evaluation=evaluation_protocol(audit, layout),
         geometry=geometry,
@@ -146,7 +152,7 @@ def benchmark(
         runtime="onnx-cpu",
         index_sha256=protocol["index_sha256"],
         total=metrics(total),
-        time_of_day={period: lighting_score(lighting[period], period) for period in ("day", "night", "unknown")},
+        time_of_day=scores,
         subsets={name: metrics(value) for name, value in groups.items()},
         **(provinces.report() if by_province else {}),
     )

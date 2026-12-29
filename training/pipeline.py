@@ -78,7 +78,7 @@ def protect_custom_tests(args, meta):
         )
 
 
-def prepare_recognition_data(args, run, *, previous=None):
+def prepare_recognition_data(args, run):
     """Filter optional recognition supplements against all splits before starting either job."""
     data = args.tasks.get("recognition", args.data)
     summary = {
@@ -90,12 +90,7 @@ def prepare_recognition_data(args, run, *, previous=None):
     if args.recipe:
         from .recipes.sampling import prepare
 
-        summary["sampling"] = prepare(
-            args, data, run, range(1, args.recognition_epochs + 1), previous=previous
-        )
-        version = run / "dataset/version.json"
-        if version.is_file():
-            summary["custom_version"] = json.loads(version.read_bytes())["sha256"]
+        summary["sampling"] = prepare(args, data, run, range(1, args.recognition_epochs + 1))
         if "synthetic" in args.recipe:
             synthetic = run / (args.recipe["synthetic"]["source"] + ".jsonl")
     elif holdout := getattr(args, "_test_holdout", None):
