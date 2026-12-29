@@ -57,10 +57,16 @@ uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc
 
 ## 训练与评测
 
+先选训练机器。数据和 `training/output/` 都放在运行训练的机器上。**只在 Mac 查看 Linux 进度时，直接[连接远端看板](experiments/linux/README.md#在-mac-查看远端看板)**，无需启动本地训练或监控。
+
+| 运行位置 | 启动训练 | 查看进度 |
+| --- | --- | --- |
+| Mac · Apple Silicon | [MPS 单模型训练](training/README.md#mac-本地训练) · [后台实验队列](experiments/ocr/spatial_attention/context/README.md#mac-后台队列) | [本地看板](training/README.md#训练看板) · `8765` |
+| Linux · NVIDIA | [CUDA 单模型训练](experiments/linux/README.md#单模型训练) · [双卡实验队列](experiments/linux/README.md#双卡实验队列) | [远端看板](experiments/linux/README.md#在-mac-查看远端看板) · `18765` |
+
 | 想做什么 | 入口 |
 | --- | --- |
-| 训练检测器或识别器 | [准备数据](training/data/README.md) → [选择采样配方](training/recipes/README.md) → [本地训练](training/README.md) |
-| 在 Linux 上并行训练识别模型 | [双 GPU 调度、断点恢复与监控](experiments/linux/README.md) |
+| 准备训练 | [准备数据](training/data/README.md) → [选择采样配方](training/recipes/README.md) → [选择模型](training/README.md#选择模型) |
 | 比较模型能否读对整块车牌 | [识别模型训练消融](experiments/ocr/README.md) · 固定评测裁图，对比三种模型的 A–F 组 |
 | 将候选权重交付应用 | [正式训练或复用实验权重](training/configs/README.md) → 自动验收 → 真机复核 → 人工发布 |
 | 判断扩框或补读是否值得开启 | [推理策略消融](experiments/inference/README.md) · 固定权重，比较整车识别的救回、误伤和耗时 |

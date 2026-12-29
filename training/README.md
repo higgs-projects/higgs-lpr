@@ -40,11 +40,26 @@ uv run --locked -m training sample --recipe mixed
 
 [统一评测](../docs/research.md#评测协议)区分原裁图、标注版式和预测版式。正式训练前用 `uv run --locked -m training.evaluation` 检查各来源的标注和字表上限。
 
+### Mac 本地训练
+
+在 Mac 终端进入项目根目录，先完成[数据准备](#准备数据)。以下前台命令逐条执行，训练完成后再做评测。需要关掉终端继续跑四组消融时，使用 [Mac 后台队列](../experiments/ocr/spatial_attention/context/README.md#mac-后台队列)。
+
 以 SpatialAttention 为例。每次新训练使用不同的 `--run` 名称。`--device mps` 使用 Mac GPU，省略时默认 CPU。CTC 损失和 ONNX 验证在 CPU 上执行。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer spatial_attention \
   --run spatial01 --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32 --color
+```
+
+### Linux GPU 训练
+
+在服务器上[准备 CUDA 环境并提交训练](../experiments/linux/README.md)。启动器用物理卡号分配任务，每张卡独立训练。`context-06` 队列会自动评测并汇总。
+
+### 单模型评测
+
+普通训练完成后，在训练机器的项目根目录执行。将下方的 `spatial01` 换成实际运行名。
+
+```bash
 uv run --locked -m training evaluate --run spatial01
 uv run --locked -m training.benchmark all --models training/output/spatial01/models \
   --by-province --workers 4 --output training/output/spatial01/benchmarks
@@ -81,7 +96,9 @@ uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/mo
 
 ## 训练看板
 
-[本机看板](http://127.0.0.1:8765/) 每 5 秒读取一次 `training/output/`，关闭网页不影响训练。未使用后台服务时，在项目根目录运行 `uv run --locked --no-sync --offline -m training.monitor`。
+**Mac 本地训练**时，另开终端在项目根目录运行 `uv run --locked --no-sync --offline -m training.monitor`，再打开[本机看板](http://127.0.0.1:8765/)。每 5 秒刷新一次，按 Ctrl+C 只关闭此看板。
+
+**Linux 服务器训练**时，通过 [SSH 转发](../experiments/linux/README.md#在-mac-查看远端看板)访问服务器的 `18765`。本机看板只读本机的 `training/output/`。
 
 「任务队列」显示当前阶段、等待条件和已完成组数。「展开明细」可查看各实验组，手动切换后点「跟随任务」返回当前实验。基线只评测，不计入训练组数。队列状态以运行锁和阶段记录为准，独立实验超过 5 分钟未写入记录时显示「等待更新」。
 
