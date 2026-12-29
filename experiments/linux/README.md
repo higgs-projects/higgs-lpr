@@ -17,12 +17,14 @@ nvidia-smi
 
 ## 单模型训练
 
+首次训练只需[公开主库](../../training/data/README.md#从原包建库)。若数据放在其他目录，每次加载 `env.sh` 后重新导出 `PLATE_ROOT`，用 `training paths` 核对。已准备 CLPR 和独立五色库时，可将下方的 `--recipe baseline` 换成 `--recipe mixed --color`。
+
 以 SpatialAttention 为例。先看 `systemctl --user list-units 'higgs-lpr-*'` 和 `nvidia-smi`，确认卡 0 空闲，选择新的运行名。加 `start` 后由 systemd 在后台运行，去掉 `start` 就在前台执行。后台运行需确认 `loginctl show-user "$USER" -p Linger` 显示 `Linger=yes`，以便退出登录后继续训练。
 
 ```bash
 experiments/linux/run start 0 train spatial01 --recognizer spatial_attention \
-  --recipe mixed --recognition-epochs 15 --recognition-batch 32 --color
-tail -f training/output/spatial01.log
+  --recipe baseline --recognition-epochs 15 --recognition-batch 32
+tail -F training/output/spatial01.log
 ```
 
 Ctrl+C 退出日志查看。训练完成后在同一台机器上[评测该模型](../../training/README.md#单模型评测)，结果保存在 `training/output/spatial01/`。单模型任务不依赖历史消融结果。

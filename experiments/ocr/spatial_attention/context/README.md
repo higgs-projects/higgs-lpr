@@ -1,6 +1,8 @@
 # SlotContextBlock 消融
 
-[四组配置](study.toml) · [全量比较](../../../../training/output/context-06/comparison.md) · [分省首字](../../../../training/output/context-06/provinces.csv) · [误伤与救回](../../../../training/output/context-06/harm.csv)
+[四组配置](study.toml) · [实验前置条件](../../../README.md#专项实验需要什么)
+
+每组评测结束后，在训练机器的 `training/output/context-06/` 查看全量比较 `comparison.md`、分省首字 `provinces.csv` 和误伤与救回 `harm.csv`。
 
 检验相邻字符槽对首字的影响。每组独立载入原版 ClearLPR 和同一颜色头。全网按 D 组分层学习率微调，固定 BN 统计量。颜色头在读号选模后单独训练。
 
@@ -13,7 +15,7 @@
 
 首槽隔离只作用于字符槽之间的卷积，视觉主干与注意力仍然可以看到整牌。门控可以减弱或增强残差。四组均用当前 [mixed](../../../../training/recipes/mixed.toml) 实拍训练池与 [D 组形变](../../../../training/recipes/ablation/deformation.toml)，共享 15 轮采样顺序。各轮 262,144 次采样，批量 32。按验证集整牌正确数选模，同分优先颜色正确数，再取较早轮次。
 
-每组导出 ONNX 后在原始标注裁图上跑完整公开划分。用来源索引、图像摘要、牌序及真值与 [上轮逐牌结果](../../../../training/output/ocr-05/module-swap/) 对齐。分省首字和皖川混淆率以真实省份计分母。其他省份误伤率以对应对照原先读对的非皖非川牌为分母，首字与整牌分开算。主表取四个实拍来源等权均值，CBLPRD 合成验证单列。历史 D 和换回上下文的模型用过旧训练池，跨轮差异包含数据变化。
+每组导出 ONNX 后在原始标注裁图上跑完整公开划分。用来源索引、图像摘要、牌序及真值与上轮逐牌结果 `training/output/ocr-05/module-swap/` 对齐。分省首字和皖川混淆率以真实省份计分母。其他省份误伤率以对应对照原先读对的非皖非川牌为分母，首字与整牌分开算。主表取四个实拍来源等权均值，CBLPRD 合成验证单列。历史 D 和换回上下文的模型用过旧训练池，跨轮差异包含数据变化。
 
 ## 启动前
 

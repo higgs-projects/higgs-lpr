@@ -19,7 +19,7 @@
 
 ## 运行与恢复
 
-示例依赖上一阶段新运行的完成日志、六组评测、颜色权重及原版报告。归档的 `spatial-02` 仅保留清单、完成日志和独立的颜色权重。历史对比见[解冻实验汇总](../../../../training/output/spatial-03/comparison.md)。`--after` 指向实际前置运行名。保留 `queue.log`，供[首字实验](../province/README.md)判断完成状态。
+示例依赖上一阶段新运行的完成日志、六组评测、颜色权重及原版报告。归档的 `spatial-02` 仅保留清单、完成日志和独立的颜色权重。历史对比见 `training/output/spatial-03/comparison.md`。`--after` 指向实际前置运行名。保留 `queue.log`，供[首字实验](../province/README.md)判断完成状态。
 
 ```bash
 module=experiments.ocr.spatial_attention.vision

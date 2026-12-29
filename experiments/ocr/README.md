@@ -6,11 +6,12 @@
 
 [CNN + CTC](cnn_ctc/README.md) · [SpatialAttention](spatial_attention/README.md) · [SVTR-T](svtr/README.md)
 
-各模型目录提供实验配置和本机结果入口。三者共用[训练器](paired.py)、[评测器](evaluation.py)和[分组配置](study.toml)。输出目录由队列负责写入，模型页面链接到同一份结果。
+各模型目录提供实验配置和结果路径。三者共用[训练器](paired.py)、[评测器](evaluation.py)和[分组配置](study.toml)。结果由队列写入训练机器。首次使用且没有历史产物时，从[第一个对照实验](../README.md#第一个对照实验)开始。
 
 ## 专项实验
 
 - [清晰度、模糊类型和昼夜](quality/README.md)按同一批裁图对比三个 D 组的整牌、首字、长度错误和皖川混淆，附原版对照及错例。
+- [字符上下文四组消融](spatial_attention/context/README.md)用 D 组和模块交叉替换结果做对照，支持 Mac 串行或 Linux 双卡并行。
 - SpatialAttention 按[长度与重复字符](spatial_attention/README.md) → [逐层解冻](spatial_attention/vision/README.md) → [省份首字](spatial_attention/province/README.md)运行。后一阶段复用前一阶段的结果。
 - [SVTR-T 诊断](svtr/README.md)区分 CTC 解码错误和模型打分错误。
 

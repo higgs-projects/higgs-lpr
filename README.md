@@ -2,6 +2,8 @@
 
 **Higgs LPR** 在 Android、iPhone 和 Mac 上离线识别中国车牌，读出**号码、底色和单双层布局**。手机默认在四帧内三次读到同一号码后，用更高分辨率复核。Mac 版支持多选图片、批量扫描文件夹、按号码搜索和导出 CSV。
 
+**[从零开始与文档导航](docs/README.md)**　·　[不下载数据集跑通训练](training/README.md#快速验证)　·　[第一次做对照实验](experiments/README.md#第一个对照实验)
+
 [Android](apps/android/README.md)　·　[iOS](apps/ios/README.md)　·　[macOS 批量识别](apps/macos/README.md)　·　[树莓派车载采集](apps/raspberrypi/README.md)　·　[训练指南](training/README.md)　·　[模型发布](models/README.md)　·　[评测方法](docs/research.md)
 
 ## 实拍演示

@@ -55,6 +55,8 @@ YOLO 使用 detection 整车清单。OCR 使用 recognition 单牌清单，一�
 
 ## 配置与校验
 
+首次使用原始压缩包请先[建库](#从原包建库)。接入已有库时，先运行 `paths` 确认实际目录。只有公开主库时，将下方的 `check` 改为 `check --source detection`，跳过对独立颜色库的检查。
+
 在项目根目录执行。`PLATE_ROOT` 或 `--root` 设置共享根目录，`PLATE_CONFIG` 或 `--config` 指定其他配置。独立数据集用 `--data` 指定，再用 `--train-dir`、`--val-dir`、`--test-dir` 分别覆盖路径。单独检查某项任务时，在 `paths` 或 `check` 后加 `--source`，可选 `detection`、`recognition`、`color`、`cblprd`、`clpr`、`glpd` 或 `custom`。
 
 ```bash
@@ -166,9 +168,36 @@ uv run --locked --no-group train -m training.benchmark all --models training/out
 
 ## 从原包建库
 
-在新根目录放入 `originals/` 和五个原包，另备固定的三份 CCPD 划分清单。以下命令重建公开来源，独立颜色库、自有照片与合成裁图副本需单独保留。
+已有 `metadata/release.json` 时，先[核对数据路径](#配置与校验)，无需重建。新库按以下顺序准备。
+
+先在当前终端指定一个新目录。若在 Linux 上使用 `experiments/linux/env.sh`，先加载脚本，再设置 `PLATE_ROOT`，避免脚本将目录改回默认值。
 
 ```bash
-uv run --locked --no-group train -m training.data.library --root /path/to/new-lpr \
-  --split-dir "$HOME/Documents/data/datasets/lpr/metadata/ccpd-split"
+export PLATE_ROOT="$HOME/Documents/data/datasets/lpr-new"  # 换成实际新目录
+mkdir -p "$PLATE_ROOT/originals/ccpd-split"
 ```
+
+1. 从[来源表](#分来源评测)对应的项目取得原包，保留 ZIP 内部结构，放在 `$PLATE_ROOT/originals/` 下。文件名须与[建库器](library/__init__.py)一致。
+2. 从 [CCPD 固定版本的 split 目录](https://github.com/detectRecog/CCPD/tree/02aaea15137c4d2fe662e57d257c6822356e9304/split) 取得 `train.txt`、`val.txt`、`test.txt`，放到 `$PLATE_ROOT/originals/ccpd-split/`。保留原始字节，[索引器](library/catalog.py)会校验摘要。
+3. 在项目根目录执行下方命令。建库器会拒绝覆盖已有的 `datasets/`、`benchmarks/`、`metadata/` 或 `manifests/`。CLPR、GLPD 等补充源在主库建好后再接入。
+
+```text
+originals/
+├── CCPD_2019.zip
+├── CCPD2020.zip
+├── CRPD_all.zip
+├── CLPD.zip
+├── CBLPRD-330k_v1.zip
+└── ccpd-split/
+    ├── train.txt
+    ├── val.txt
+    └── test.txt
+```
+
+```bash
+uv run --locked --no-group train -m training.data.library --split-dir "$PLATE_ROOT/originals/ccpd-split"
+uv run --locked --no-group train -m training.data.library.audit
+uv run --locked --no-group train -m training sample --recipe baseline
+```
+
+成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续做[第一个对照实验](../../experiments/README.md#第一个对照实验)。主库不生成独立五色库、custom 或 CBLPRD 补训裁图副本。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。

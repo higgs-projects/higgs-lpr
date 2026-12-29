@@ -9,7 +9,7 @@ taskpolicy -b nice -n 18 .venv/bin/python -Bu -m experiments.ocr.quality.scan
 .venv/bin/python -B -m experiments.ocr.quality.report
 ```
 
-[本机报告](../../../training/output/ocr-05/quality/report.html)可切换来源、时段、指标和去重口径。输入依赖 ocr-05 的 ONNX 与各来源原始评测报告，以及 module-swap 逐牌 CSV 和协议摘要。以原始索引行号、牌序、摘要、标注和可裁状态核对上轮读号。每个模型回验来源总数、可裁数、整牌全对数、词表内首字正确数及长度错误数。
+本机报告 `training/output/ocr-05/quality/report.html` 可切换来源、时段、指标和去重口径。输入依赖 ocr-05 的 ONNX 与各来源原始评测报告，以及 module-swap 逐牌 CSV 和协议摘要。以原始索引行号、牌序、摘要、标注和可裁状态核对上轮读号。每个模型回验来源总数、可裁数、整牌全对数、词表内首字正确数及长度错误数。
 
 - [scan.py](scan.py) 从原图提取场景光照和统一尺寸的裁图特征。每个来源的原始输出保留在同名 CSV。
 - [grade.py](grade.py) 在查看 OCR 成败前按图像特征分五档。类型可重叠，方向性拖影、整体软化、暗部高频及块效应是图像特征，不能单独证明相机运动、失焦、感光噪声或编码来源。L4 表示细节极少，未作人工不可读判定。

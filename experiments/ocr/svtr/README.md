@@ -2,9 +2,9 @@
 
 A 组评测上一轮最佳权重，B–F 均从该权重起步。 [模型实验配置](study.toml)记录上一轮运行和优化器设置；轮数、批量及 B–F 采样方案见[共用实验表](../study.toml)。
 
-**本机 ocr-05 结果**　[A 基线](../../../training/output/ocr-05/baselines/svtr/A/) · [B](../../../training/output/ocr-05-svtr-b/) · [C](../../../training/output/ocr-05-svtr-c/) · [D](../../../training/output/ocr-05-svtr-d/) · [E](../../../training/output/ocr-05-svtr-e/) · [F](../../../training/output/ocr-05-svtr-f/)
+**ocr-05 结果位置**　相对训练机器的 `training/output/`，A 组在 `ocr-05/baselines/svtr/A/`，B–F 组在 `ocr-05-svtr-{b,c,d,e,f}/`。首次实验见[入门对照](../../README.md#第一个对照实验)。
 
-看识别率打开[按数据集对比表](../../../training/output/ocr-05/comparison.md)中的 SVTR-T 行。各训练组目录内，`recognition/validation.json` 记录逐轮验证，`benchmarks/` 保存完成后的分来源整牌 OCR 成绩。
+按数据集对比时查看 `ocr-05/comparison.md` 中的 SVTR-T 行。各训练组目录内，`recognition/validation.json` 记录逐轮验证，`benchmarks/` 保存完成后的分来源整牌 OCR 成绩。
 
 ## 长度与重复字符诊断
 

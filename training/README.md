@@ -1,5 +1,7 @@
 # 模型训练与评测
 
+[文档导航](../docs/README.md) · [没有数据集，先跑一次](#快速验证) · [首次建库](data/README.md#从原包建库) · [对照实验](../experiments/README.md#第一个对照实验)
+
 YOLO 从整车图中找车牌，OCR 从车牌裁图中读号码。两者各自训练，都按下面三步走。
 
 | 阶段 | YOLO 定位 | OCR 读号 |
@@ -19,11 +21,11 @@ YOLO 从整车图中找车牌，OCR 从车牌裁图中读号码。两者各自�
 ```bash
 uv sync --locked
 uv run --locked -m training paths
-uv run --locked -m training check
-uv run --locked -m training sample --recipe mixed
+uv run --locked -m training check --source detection
+uv run --locked -m training sample --recipe baseline
 ```
 
-[数据清单](data/README.md)划分训练、验证和测试集。[配方](recipes/README.md)控制训练来源、采样和增强。`sample` 只预览抽样计划。`mixed` 组合主库和 CLPR，custom 默认用于独立测试，`mixed_glpd` 按相同步数加入合成图。只有公开主库时可先用 `baseline`，并在下方示例中去掉 `--color`。
+[数据清单](data/README.md)划分训练、验证和测试集。[配方](recipes/README.md)控制训练来源、采样和增强。`sample` 只预览抽样计划。下文带 `--recipe mixed --color` 的示例需要 CLPR 和独立五色库。只有公开主库时改用 `--recipe baseline` 并去掉 `--color`，或直接跑[第一个对照实验](../experiments/README.md#第一个对照实验)。
 
 ## 选择模型
 
@@ -48,7 +50,7 @@ uv run --locked -m training sample --recipe mixed
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer spatial_attention \
-  --run spatial01 --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32 --color
+  --run spatial01 --recipe baseline --device mps --recognition-epochs 15 --recognition-batch 32
 ```
 
 ### Linux GPU 训练
@@ -104,10 +106,21 @@ uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/mo
 
 ## 快速验证
 
-无数据集时，用 12 张合成图检查训练、导出和评测流程。道路准确率需另测。
+从[示例识别](../docs/README.md#第一次运行)进入仓库后，用 CPU 训练一轮 SpatialAttention。以下命令不依赖共享库。Mac 默认使用系统字体，Linux 需先将 `PLATE_CJK_FONT` 和 `PLATE_LATIN_FONT` 分别设为本机支持中文和拉丁字符的字体文件路径。
 
 ```bash
+uv sync --locked
 uv run --locked -m training.data.synthetic training/output/toy-data
+uv run --locked -m training train --target recognition --data training/output/toy-data \
+  --run toy-ocr --recognizer spatial_attention --device cpu --recognition-epochs 1 --recognition-batch 2
+uv run --locked -m training evaluate --data training/output/toy-data --run toy-ocr
+```
+
+训练、验证、测试各 4 张。检查 `training/output/toy-ocr/` 下的 `recognition/validation.json`、`models/recog_spatial_attention.onnx` 和 `test.json`。测试报告的 `counts.plates` 应为 4。这里只验证流程，整牌正确数为零也可能正常。再次运行可复用已有的 `toy-data`，跳过生成命令，换一个新的运行名并同步更改评测命令。
+
+需要同时验证检测器时，复用同一份合成数据。
+
+```bash
 uv run --locked -m training train --data training/output/toy-data --run toy --parallel \
   --detector-epochs 1 --detector-size 320 --detector-batch 2 --recognition-epochs 1 --recognition-batch 2
 uv run --locked -m training evaluate --data training/output/toy-data --run toy
