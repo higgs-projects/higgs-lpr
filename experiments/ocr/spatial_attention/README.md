@@ -41,4 +41,6 @@ uv run --locked --no-sync --offline -m "$module" queue --run "$run" \
   >> "$out/$run/queue.log" 2>&1
 ```
 
+`prepare` 比对样本并缓存特征，`queue` 执行六组训练和评测。`--run` 指定新实验名，`--previous` 指定要匹配的旧训练名。`--reference` 是原版 ClearLPR 的报告目录，`--svtr` 是上一轮 SVTR-T 的运行目录。
+
 中断后只重跑 `queue`，从最近完整轮次恢复。汇总见 `training/output/<run>/comparison.md`，各组断点见 `<run>-<组名>/recognition/last.pt`。将 `queue` 换为 `report` 可重建汇总，换为 `replay` 可复算历史分项，单独执行时去掉日志重定向。

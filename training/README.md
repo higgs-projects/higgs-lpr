@@ -1,22 +1,41 @@
-# 模型训练与评测
+# 训练一个车牌识别模型
 
-[文档导航](../docs/README.md) · [没有数据集，先跑一次](#快速验证) · [首次建库](data/README.md#从原包建库) · [对照实验](../experiments/README.md#第一个对照实验)
+一张整车照片要经过两步。**检测器**找出车牌的四个角，**识别器**读出裁图上的号码。这里先练第二步，用标注好的位置裁图，这样就能单独看出读号有没有进步。
 
-YOLO 从整车图中找车牌，OCR 从车牌裁图中读号码。两者各自训练，都按下面三步走。
+已准备好数据集？直接跳到[用真实照片训练](#准备数据)。只想看服务器上的进度？[在 Mac 打开远端看板](../experiments/linux/README.md#在-mac-查看远端看板)。
 
-| 阶段 | YOLO 定位 | OCR 读号 |
-| --- | --- | --- |
-| 训练 train · 学习 | 用整车训练图和标注四角更新权重 | 用训练配方选中的车牌和号码更新权重 |
-| 验证 val · 选权重 | 用固定验证图比较各轮定位效果 | 用固定验证牌比较各轮整牌全对率，选出权重 |
-| 测试 test · 报成绩 | 在留出的整车图上报定位精确率、召回率 | 固定权重后，在留出的车牌上报整牌全对率 |
+## 快速验证
 
-**研究目标是单模型读号：白天 ≥99.5%，夜晚 ≥98.5%。** 输入标注裁图，一块牌的号码全部读对才算成功。整车图从定位到读号的成绩单列，漏检计错。
+先按[第一次运行](../docs/README.md#第一次运行)进入项目目录。这次只用 CPU，程序自己画 12 张车牌。
 
-查看每个来源的用途和数量见[数据清单](data/README.md#训练验证测试清单)。内部 test 用于项目内对照，公开基准用于逐来源比较，自采 custom 用于实拍检验。三份成绩分别报告。
+- **4 张训练图**让模型练习读号。
+- **4 张验证图**用来比较每轮成绩，选出表现最好的那一轮。这次只跑一轮。
+- **4 张测试图**留到最后打分，不参与训练和选轮。
+
+Mac 可以直接运行。Linux 先把 `PLATE_CJK_FONT` 和 `PLATE_LATIN_FONT` 分别设为中文和拉丁字体文件的路径。
+
+```bash
+uv sync --locked
+uv run --locked -m training.data.synthetic training/output/toy-data
+uv run --locked -m training train --target recognition --data training/output/toy-data \
+  --run toy-ocr --recognizer spatial_attention --device cpu --recognition-epochs 1 --recognition-batch 2
+uv run --locked -m training evaluate --data training/output/toy-data --run toy-ocr
+```
+
+打开 `training/output/toy-ocr/test.json`。找到 `counts`，其中 `plates` 应为 **4**，`recognition_exact` 是整牌读对的张数。这里仅检查流程能否跑完，4 张图不足以判断模型好坏。
+
+`--data` 指向这 12 张图，`--target recognition` 只训练读号，`--recognizer` 选择模型。`--recognition-epochs 1` 表示一轮，`--recognition-batch 2` 表示每次更新用两张图。
+
+训练好的模型在 `training/output/toy-ocr/models/recog_spatial_attention.onnx`。想再跑一次，跳过生成图片那行，把训练和评测命令中的 `toy-ocr` 一起换成新名字。
 
 ## 准备数据
 
-所有命令在仓库根目录运行。首次使用时，用 uv 同步 Python 3.12 环境。默认数据根目录为 `~/Documents/data/datasets/lpr`，可用 `PLATE_ROOT` 或 [datasets.toml](datasets.toml) 修改。
+接下来用真实照片训练 15 轮。按手里的数据选一种做法。
+
+- **刚下载了 ZIP 文件**，先[从原包建库](data/README.md#从原包建库)，保留当前终端里设置的 `PLATE_ROOT`。
+- **已经建好库**，让 `PLATE_ROOT` 指向包含 `manifests/` 的目录。Mac 默认读取 `~/Documents/data/datasets/lpr`。Linux 先按[服务器环境](../experiments/linux/README.md#服务器环境)设置路径。
+
+在训练机器的项目根目录执行以下命令。先看 `paths` 打印的目录对不对，再检查整车数据和第一轮的抽样情况。
 
 ```bash
 uv sync --locked
@@ -25,9 +44,54 @@ uv run --locked -m training check --source detection
 uv run --locked -m training sample --recipe baseline
 ```
 
-[数据清单](data/README.md)划分训练、验证和测试集。[配方](recipes/README.md)控制训练来源、采样和增强。`sample` 只预览抽样计划。下文带 `--recipe mixed --color` 的示例需要 CLPR 和独立五色库。只有公开主库时改用 `--recipe baseline` 并去掉 `--color`，或直接跑[第一个对照实验](../experiments/README.md#第一个对照实验)。
+`baseline` 是一份[训练配方](recipes/README.md)，规定从 CCPD2019、CCPD2020 和 CRPD 里抽哪些车牌。上面的 `sample` 只预览，不会启动训练。
+
+## 训练与评测
+
+两种平台选一个即可。下面把这次训练叫作 `spatial01`。如果已经用过这个名字，训练和评测时都要换成同一个新名字。
+
+### Mac 本地训练
+
+在 Apple Silicon 的 Mac 上，`--device mps` 让训练使用本机 GPU。保持终端打开，等命令结束。
+
+```bash
+uv run --locked -m training train --target recognition --recognizer spatial_attention \
+  --run spatial01 --recipe baseline --device mps --recognition-epochs 15 --recognition-batch 32
+```
+
+### Linux GPU 训练
+
+在服务器上按[单模型训练](../experiments/linux/README.md#单模型训练)启动同一组实验。等日志显示训练和导出完成，再在服务器上执行下面的评测。
+
+### 单模型评测
+
+```bash
+uv run --locked -m training evaluate --run spatial01
+```
+
+打开 `training/output/spatial01/test.json`，看 **`metrics.whole_plate_accuracy`**。比如 100 块牌中，99 块全部读对，另 1 块只错了首字，整牌识别率就是 99%。
+
+这里给模型看的是按标注裁好的车牌。要知道从整车照片开始能读对多少，还要把漏检和裁歪的情况算进去，见[端到端评测](../docs/research.md#指标与分母)。
+
+想知道模型在哪个数据集上容易出错，再跑下面这条。各来源的成绩会写到 `training/output/spatial01/benchmarks/`。
+
+```bash
+uv run --locked -m training.benchmark all --models training/output/spatial01/models \
+  --by-province --workers 4 --output training/output/spatial01/benchmarks
+```
+
+`all` 表示五个公开来源，`--models` 指向模型目录，`--by-province` 增加分省统计，`--workers 4` 开四个 CPU 线程，`--output` 指定报告目录。
+
+下一步可以[比较两种抽样方法](../experiments/README.md#第一个对照实验)，或[准备正式训练和发布](configs/README.md)。训练完成后，手机上的模型不会自动更换。
+
+## 训练看板
+
+- **训练在 Mac 上**，另开终端进入项目目录，运行 `uv run --locked --no-sync --offline -m training.monitor`，打开[本机看板](http://127.0.0.1:8765/)。按 Ctrl+C 只关闭看板。
+- **训练在 Linux 上**，在 Mac 上[连接服务器看板](../experiments/linux/README.md#在-mac-查看远端看板)。本机看板只能看到本机的训练。
 
 ## 选择模型
+
+仓库提供 YOLO、CNN + CTC 和 SpatialAttention 的训练初始权重。SVTR-T 和 TransLPRNet 首次训练从随机参数开始。要比较不同方案，先看[基线、数据和实验脚本](../experiments/README.md)。
 
 | 模型与完整训练命令 | 训练方式 | 主要产物 |
 | --- | --- | --- |
@@ -37,52 +101,6 @@ uv run --locked -m training sample --recipe baseline
 | [SVTR-T](recognition/svtr/README.md) | 全网训练，可加邻字辅助监督 | `recog_svtr.onnx` |
 | [TransLPRNet](recognition/translprnet/README.md#训练命令) | 联合训练视觉编码器和逐字解码器 | `recog_translprnet.onnx` |
 | [PTN](geometry/README.md) | 先训练正视图分类器，再训练角点回归器 | `ptn.onnx` |
-
-## 训练与评测
-
-[统一评测](../docs/research.md#评测协议)区分原裁图、标注版式和预测版式。正式训练前用 `uv run --locked -m training.evaluation` 检查各来源的标注和字表上限。
-
-### Mac 本地训练
-
-在 Mac 终端进入项目根目录，先完成[数据准备](#准备数据)。以下前台命令逐条执行，训练完成后再做评测。需要关掉终端继续跑四组消融时，使用 [Mac 后台队列](../experiments/ocr/spatial_attention/context/README.md#mac-后台队列)。
-
-以 SpatialAttention 为例。每次新训练使用不同的 `--run` 名称。`--device mps` 使用 Mac GPU，省略时默认 CPU。CTC 损失和 ONNX 验证在 CPU 上执行。
-
-```bash
-uv run --locked -m training train --target recognition --recognizer spatial_attention \
-  --run spatial01 --recipe baseline --device mps --recognition-epochs 15 --recognition-batch 32
-```
-
-### Linux GPU 训练
-
-在服务器上[准备 CUDA 环境并提交训练](../experiments/linux/README.md)。启动器用物理卡号分配任务，每张卡独立训练。`context-06` 队列会自动评测并汇总。
-
-### 单模型评测
-
-普通训练完成后，在训练机器的项目根目录执行。将下方的 `spatial01` 换成实际运行名。
-
-```bash
-uv run --locked -m training evaluate --run spatial01
-uv run --locked -m training.benchmark all --models training/output/spatial01/models \
-  --by-province --workers 4 --output training/output/spatial01/benchmarks
-```
-
-`evaluate` 评内部留出集。`benchmark all` 用标注裁图逐一评测[五个公开来源](data/README.md#分来源评测)，`--by-province` 另列各省首字和整牌全对率。要对照原版，使用 `--recognizer clearlpr` 或 `--recognizer cnn_ctc_ref` 替代 `--models`。
-
-## 组合训练与可选参数
-
-检测器使用整车图，识别器按标注四角取图，两者可独立训练。需要同时验证定位和读号时运行以下命令。
-
-```bash
-uv run --locked -m training train --target both --run exp01 --parallel --device mps \
-  --recognizer spatial_attention --recipe mixed --detector-batch 8 --recognition-batch 32
-uv run --locked -m training evaluate --run exp01
-uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/models
-```
-
-- 去掉 `--parallel` 可串行训练。用 `--detector-device` 和 `--recognition-device` 分别指定设备。省略 `--target` 时，有配方只训识别器，无配方默认两者都训。
-- `--recognition-weights` 指定初始权重，优化器重新初始化。续训 SVTR-T 见[断点恢复](recognition/svtr/README.md#查看进度与续训)。仅导出已有权重用 `training export`。
-- `--color` 选模后冻结读号参数，默认用[五色库](data/README.md#颜色辅助训练)补训颜色头 15 轮。`--color-only` 只训颜色头，需指定 `--target recognition` 并去掉 `--recipe`。
 
 ## 产物与监控
 
@@ -96,27 +114,23 @@ uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/mo
 | `models/` | 检测或识别 ONNX，识别器配套 `interface.json` |
 | `test.json`、`benchmarks/` | 内部与分来源结果，组合实验另有 [`cascade_accuracy`](../docs/research.md#指标与分母) |
 
-## 训练看板
+<details>
+<summary>同时训练检测和识别、颜色补训、续训与导出</summary>
 
-**Mac 本地训练**时，另开终端在项目根目录运行 `uv run --locked --no-sync --offline -m training.monitor`，再打开[本机看板](http://127.0.0.1:8765/)。每 5 秒刷新一次，按 Ctrl+C 只关闭此看板。
+## 组合训练与可选参数
 
-**Linux 服务器训练**时，通过 [SSH 转发](../experiments/linux/README.md#在-mac-查看远端看板)访问服务器的 `18765`。本机看板只读本机的 `training/output/`。
-
-「任务队列」显示当前阶段、等待条件和已完成组数。「展开明细」可查看各实验组，手动切换后点「跟随任务」返回当前实验。基线只评测，不计入训练组数。队列状态以运行锁和阶段记录为准，独立实验超过 5 分钟未写入记录时显示「等待更新」。
-
-## 快速验证
-
-从[示例识别](../docs/README.md#第一次运行)进入仓库后，用 CPU 训练一轮 SpatialAttention。以下命令不依赖共享库。Mac 默认使用系统字体，Linux 需先将 `PLATE_CJK_FONT` 和 `PLATE_LATIN_FONT` 分别设为本机支持中文和拉丁字符的字体文件路径。
+检测器使用整车图，识别器按标注四角取图，两者可独立训练。下面使用含 CLPR 的 `mixed` 配方。只有公开主库时换成 `baseline`。
 
 ```bash
-uv sync --locked
-uv run --locked -m training.data.synthetic training/output/toy-data
-uv run --locked -m training train --target recognition --data training/output/toy-data \
-  --run toy-ocr --recognizer spatial_attention --device cpu --recognition-epochs 1 --recognition-batch 2
-uv run --locked -m training evaluate --data training/output/toy-data --run toy-ocr
+uv run --locked -m training train --target both --run exp01 --parallel --device mps \
+  --recognizer spatial_attention --recipe mixed --detector-batch 8 --recognition-batch 32
+uv run --locked -m training evaluate --run exp01
+uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/models
 ```
 
-训练、验证、测试各 4 张。检查 `training/output/toy-ocr/` 下的 `recognition/validation.json`、`models/recog_spatial_attention.onnx` 和 `test.json`。测试报告的 `counts.plates` 应为 4。这里只验证流程，整牌正确数为零也可能正常。再次运行可复用已有的 `toy-data`，跳过生成命令，换一个新的运行名并同步更改评测命令。
+- 去掉 `--parallel` 可串行训练。用 `--detector-device` 和 `--recognition-device` 分别指定设备。省略 `--target` 时，有配方只训识别器，无配方默认两者都训。
+- `--recognition-weights` 指定初始权重，优化器重新初始化。续训 SVTR-T 见[断点恢复](recognition/svtr/README.md#查看进度与续训)。仅导出已有权重用 `training export`。
+- `--color` 选模后冻结读号参数，默认用[五色库](data/README.md#颜色辅助训练)补训颜色头 15 轮。`--color-only` 只训颜色头，需指定 `--target recognition` 并去掉 `--recipe`。
 
 需要同时验证检测器时，复用同一份合成数据。
 
@@ -127,4 +141,13 @@ uv run --locked -m training evaluate --data training/output/toy-data --run toy
 uv run --locked -m unittest discover -s training/checks
 ```
 
-[参数定义](cli.py) · [模型原理](recognition/README.md) · [训练消融](../experiments/ocr/README.md) · [推理消融](../experiments/inference/README.md)
+</details>
+
+<details>
+<summary>对比原版模型和检查评测数据</summary>
+
+正式训练前用 `uv run --locked -m training.evaluation` 检查标注和字表。对照原版时，将上面 `benchmark all` 命令的 `--models training/output/spatial01/models` 换成 `--recognizer clearlpr` 或 `--recognizer cnn_ctc_ref`，并为每个模型指定独立的 `--output` 目录。
+
+[五个公开来源](data/README.md#分来源评测) · [评测方法](../docs/research.md#评测协议) · [参数说明](cli.py) · [Mac 后台实验队列](../experiments/ocr/spatial_attention/context/README.md#mac-后台队列)
+
+</details>

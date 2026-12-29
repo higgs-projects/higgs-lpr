@@ -27,6 +27,8 @@ experiments/linux/run start 0 train spatial01 --recognizer spatial_attention \
 tail -F training/output/spatial01.log
 ```
 
+`start` 表示交给 systemd 后台运行，`0` 是物理显卡编号，`train` 指单模型训练，`spatial01` 是新运行名。`--recognizer` 选识别网络，`--recipe` 选训练数据和采样方法，`--recognition-epochs` 是轮数，`--recognition-batch` 是每批车牌数。
+
 Ctrl+C 退出日志查看。训练完成后在同一台机器上[评测该模型](../../training/README.md#单模型评测)，结果保存在 `training/output/spatial01/`。单模型任务不依赖历史消融结果。
 
 ## 双卡实验队列

@@ -22,11 +22,11 @@
 ```bash
 module=experiments.ocr.spatial_attention.province
 run=spatial-04-next
-uv run --offline --locked --no-sync python -Bu -m "$module" plan --run "$run" --after spatial-03
-uv run --offline --locked --no-sync python -Bu -m "$module" queue --run "$run" --after spatial-03
+uv run --offline --locked --no-sync python -Bu -m "$module" plan --run "$run" --after spatial-03-next
+uv run --offline --locked --no-sync python -Bu -m "$module" queue --run "$run" --after spatial-03-next
 ```
 
-`--after` 指向实际解冻实验。`plan` 固定输入，`queue` 等待上轮完成并释放锁，核验报告后开始训练。中断后重复 `queue` 从完整轮次恢复。队列停止后用 `report` 重建汇总。
+`--run` 是本轮新名称，`--after` 指向实际解冻实验。若使用已保存的 `spatial-03`，两行都改为 `--after spatial-03`。`plan` 固定输入，`queue` 等待上轮完成并释放锁，核验报告后开始训练。中断后重复 `queue` 从完整轮次恢复。队列停止后用 `report` 重建汇总。
 
 ## 阅读结果
 

@@ -10,9 +10,11 @@ A 组评测上一轮最佳权重，B–F 均从该权重起步。 [模型实验�
 
 [诊断工具](diagnose.py)在 CPU 上按公开来源的子集等量随机抽图。多车图保留图中所有有效车牌，因此抽图数与读号数可以不同。先将 42 步贪心路径与独立的连续分组实现核对，再对字符表内的错误预测用 CTC 前向算法分别累加真值和预测串的所有路径概率。空白分开的相同字符保留两次。若真值总概率仍更低，单靠更精确地搜索同一个 CTC 分布无法让真值胜过该预测。
 
+这条命令使用仓库附带的 SVTR-T 快照。`--models` 指向含 ONNX 和 `interface.json` 的目录。复现上轮时换成 `training/output/baselines/svtr-mixed-01-r2/models`。`--per-subset` 限制每个子集抽图数，`--seed` 固定抽样，`--output` 指定新报告路径。
+
 ```bash
-uv run --locked --no-sync --offline -m experiments.ocr.svtr.diagnose \
-  --models training/output/baselines/svtr-mixed-01-r2/models --per-subset 160 --seed 3912 \
+uv run --locked -m experiments.ocr.svtr.diagnose \
+  --models models/experimental/svtr --per-subset 160 --seed 3912 \
   --output training/output/ctc-analysis-02/sample.json
 ```
 

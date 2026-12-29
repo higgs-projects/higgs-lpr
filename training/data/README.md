@@ -109,6 +109,13 @@ uv run --locked -m training.benchmark custom --by-province --output training/out
 
 恢复的整车标注放在 `scene/test/labels.jsonl`，图片路径相对该目录。`split` 记录当前划分，`origin_split` 保留历史划分。已知与训练或开发组重叠的有牌图标为 `ocr_role="diagnostic"`，同号图片一起隔离。用 `uv run --locked -m training.benchmark custom --diagnostic` 单独检查这批图。无牌图保留 `plates: []`，只用于定位误检分析。核验命令的 `ocr_roles` 分列独立测试、诊断和无牌数量。
 
+### 自采数据的昼夜验收
+
+1. 在 Mac [复核新采集的照片](../../docs/collection.md)。留出从未用于训练、开发或选模型的一批车牌，检查同号车辆和相邻帧有无泄漏。
+2. 在新批次的 `test/labels.jsonl` 中，给每张图的记录加 `"time_of_day": "day"` 或 `"time_of_day": "night"`，与 `plates` 同级。一图多牌共用拍摄时段。根据拍摄记录和原图核实，不确定时省略。保留原始数据和旧批次的隔离标记。
+3. 执行 `uv run --locked -m training check --source custom`。在 `ocr_roles` 里，`test` 是独立有牌图，`diagnostic` 是排错图，`negative` 是无牌图。不存在的项按 0 算。这里数的是图片，评测报告数的是车牌。
+4. 仅在有独立测试图时做[昼夜验收](../../experiments/README.md#怎样确认达到目标)。不能把历史排错图改成独立样本。同一车牌若已进入排错组，其他同号图也会被隔离。
+
 ### 评测隔离
 
 所有识别配方先保护五个官方来源的留出组、CLPR 留出组、CRPD 复核裁图、本地验证与测试组及颜色验证组，再筛选训练来源。即使某来源不参加训练，也使用其已登记的评测清单。主清单自身跨组重复会报错。补充来源还避开主库所有划分和此前已选样本。

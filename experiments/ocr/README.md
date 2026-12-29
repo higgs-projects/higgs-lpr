@@ -2,6 +2,8 @@
 
 比较省份配额、场景分层、字符形变和特殊牌补抽对整牌及首字的影响。用标注裁图评测单个模型，定位和补读另做[推理策略消融](../inference/README.md)。
 
+每组的角色很简单。**A** 保留原来的读数，**B** 限制单省占比，**C** 在 B 上加场景分层，**D** 改字符形状，**E** 多抽特殊牌，**F** 把 C、D、E 的做法放在一起。F 从同一份起始权重重新训练。想看场景分层是否有用，就比较同一模型的 C 和 B。
+
 ## 按模型查看
 
 [CNN + CTC](cnn_ctc/README.md) · [SpatialAttention](spatial_attention/README.md) · [SVTR-T](svtr/README.md)
@@ -40,6 +42,8 @@
 
 ## 数据与复现
 
+**第一次使用请先确认数据版本。** 此处运行的是依赖历史文件的 Mac 队列。只有公开数据时可以直接[跑一组新的基线与对照](../README.md#第一个对照实验)。B–F 是实验表里的分组，不能当作基础配方传给 `--recipe`。
+
 - **样本**　`ocr-05` 使用 `mixed-01` 的 324,216 个训练样本和 22,438 个验证样本。前者包含 SpatialAttention 专项曾留作开发集的 16,312 个样本。测试集仅用于最终报告。
 - **预算**　种子 3912，批量 32，每轮抽取 262,144 次，共 15 轮。三种模型共用同组逐轮索引。SpatialAttention 复用 `spatial-03` 像素缓存，两款 CTC 共用约 8.4 GB 的 BGR 缓存。
 - **选模**　[训练器](paired.py)在 MPS 上更新参数。SpatialAttention 用八位置交叉熵，两款 CTC 在 CPU 计算 CTC 损失，有颜色标注时加 0.2 倍颜色损失。按验证集整牌正确数、底色正确数、较早轮次依次选优，再单独补训颜色头 15 轮。无蒸馏，不自动发布。
@@ -52,6 +56,8 @@
 uv run --offline --locked --no-sync python -Bu -m experiments.ocr plan --run ocr-next --after spatial-04
 uv run --offline --locked --no-sync python -Bu -m experiments.ocr queue --run ocr-next --after spatial-04
 ```
+
+`--run` 是新实验名称，`--after` 指向已完成的首字实验。若沿用各页的示例名称，两条命令都改为 `--after spatial-04-next`。
 
 `plan` 在 CPU 上核对数据、权重和采样顺序。`queue` 每分钟检查前置任务，待其完成并释放锁后核验 48 份评测，再启动训练。[评测器](scoring.py)在 CPU 上运行 ONNX。
 

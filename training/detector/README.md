@@ -57,6 +57,8 @@ uv run --locked -m training train --target detector --run det01 \
 uv run --locked -m training evaluate --run det01
 ```
 
+`--target detector` 只训练定位器，使用 CCPD2019、CCPD2020 和 CRPD 的 detection 整车划分。`--run` 指定训练名，`--device mps` 使用 Mac GPU，Linux 单卡可用 `--device 0`。`--detector-epochs` 是训练轮数，`--detector-batch` 是每批整车图数，`--detector-size` 是模型输入边长，单位为像素。
+
 从 `training/pretrained/detector.pt` 初始化，`fraction=1.0` 使用完整训练组，`freeze=0` 不指定冻结层。关闭水平和垂直翻转、Mosaic 和混合精度。为避免训练工具改写原图，训练器会临时暂存训练和验证图，结束时清理，运行前应预留磁盘空间。Mac 上个别不支持的算子允许回退到 CPU。
 
 仅验证初始权重和导出流程可运行 `uv run --locked -m training export --target detector --run det_base`。两条路径都在 CPU 上做 ONNX 格式、形状和有限值检查。

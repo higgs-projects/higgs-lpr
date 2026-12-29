@@ -42,4 +42,6 @@ uv run --locked python -m experiments.ocr.spatial_attention.context.stage
 
 ## Linux 双卡队列
 
+在 Linux 上，`experiments/linux/run start 0 context slow gated` 表示交给后台，在物理卡 0 上先跑 slow 再跑 gated。末尾可选 `frozen`、`slow`、`isolated`、`gated`，含义见上表。
+
 在服务器上按[双卡实验队列](../../../linux/README.md#双卡实验队列)为每张卡指定分组。两卡共享训练池和采样顺序，各自保存断点。服务器重启恢复需单独启用[开机续训](../../../linux/README.md#context-06-开机续训)。在 Mac 上只需[打开远端看板](../../../linux/README.md#在-mac-查看远端看板)。

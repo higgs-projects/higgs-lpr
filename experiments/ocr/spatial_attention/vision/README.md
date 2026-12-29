@@ -29,6 +29,8 @@ uv run --offline --locked --no-sync python -Bu -m "$module" queue --run "$run" -
   >> "training/output/$run/queue.log" 2>&1
 ```
 
+`plan` 核对划分和每轮抽样，`queue` 在前置实验完成后依次训练三组。`--run` 是本轮新名称，`--after` 是上一步的名称。
+
 中断后重跑原 `queue` 命令。`training/output/<run>/` 内，`split.json`、`orders.json`、`cache.json` 记录划分、采样和质量分组。`rgb.npy` 约 10.65 GB，`index.npz` 含号码，仅供本地研究。
 
 `comparison.md` 按来源汇总，`comparison.json` 另列字表内指标和[达标缺口](../../../../docs/research.md#判断是否达标)。各组在同级 `<run>-<组名>/` 下保存 `recognition/` 断点、验证记录和 `models/` 导出文件。
