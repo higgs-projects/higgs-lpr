@@ -51,7 +51,7 @@ uv run --locked --no-group train -m tests.demo
 uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc
 ```
 
-点顶部模型名即可切换。[Mac 版](apps/macos/README.md#识别模型)另含 SVTR-T 和 TransLPRNet。六款识别器共用一个 39.16 MB 的检测器。
+点顶部模型名即可切换。[Mac 版](apps/macos/README.md#识别模型)按可用权重列出模型。四款内置识别器共用一个 39.16 MB 的检测器。
 
 </details>
 

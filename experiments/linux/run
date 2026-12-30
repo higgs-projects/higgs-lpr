@@ -18,7 +18,7 @@ case "${1:-}" in
         ;;
 esac
 if [[ ! ${1:-} =~ ^(0|[1-9][0-9]*)$ || $# -lt 3 ]]; then
-    echo 'Usage: run [start] GPU {context ARM...|smoke ARM...|train RUN [options...]}' >&2
+    echo 'Usage: run [start] GPU {robust ARM...|context ARM...|smoke ARM...|train RUN [options...]}' >&2
     exit 2
 fi
 gpu=$1
@@ -35,6 +35,13 @@ export HIGGS_GPU="$gpu" CUDA_VISIBLE_DEVICES="$uuid"
 echo "$(date -Is) GPU $gpu $uuid $task $*"
 module=experiments.ocr.spatial_attention.context
 case "$task" in
+    robust)
+        for arm in "$@"; do
+            [[ $arm =~ ^[abcde]$ ]] || exit 2
+            if [[ ! -f "$out/robust-07/completed/$arm" ]]; then
+                "$python" -m experiments.ocr.spatial_attention.robust --arm "$arm"
+            fi
+        done ;;
     context)
         for arm in "$@"; do
             "$python" -m "$module" --device cuda --arm "$arm"
@@ -43,7 +50,7 @@ case "$task" in
     train)
         name=$1
         shift
-        [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && $name != context-06* ]] || exit 2
+        [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && $name != context-06* && $name != robust-07* ]] || exit 2
         for opt in "$@"; do
             case "$opt" in --run*|--device*|--target*|--recognition-device*) exit 2 ;; esac
         done

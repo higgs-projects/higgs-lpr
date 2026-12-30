@@ -102,13 +102,19 @@ class BundleTests(unittest.TestCase):
         library = self.root / "library"
         output = self.root / "app"
         shutil.copytree(MODELS, library)
-        selected = stage(output, models=library, macos=True, recognizer="translprnet")
+        # Simulate a preview using a copy of a published model, independent of training outputs.
+        preview = library / "experimental/cnn_ctc"
+        release = library / "recognition/cnn_ctc"
+        preview.parent.mkdir(exist_ok=True)
+        release.rename(preview)
+        selected = stage(output, models=library, macos=True, recognizer="cnn_ctc")
         catalog = json.loads((output / CATALOG).read_bytes())
-        self.assertEqual(selected, "translprnet")
+        self.assertEqual(selected, "cnn_ctc")
         self.assertEqual(catalog["default"], selected)
         entries = {e["recognizer"]: e for e in catalog["recognizers"]}
         self.assertEqual(len(entries), len(catalog["recognizers"]))
-        self.assertEqual(set(entries), {*INPUTS, "cnn_ctc_ref", "clearlpr"})
+        expected = {n for n in INPUTS if any((library / d / n).is_dir() for d in ("recognition", "experimental"))}
+        self.assertEqual(set(entries), expected | {"cnn_ctc_ref", "clearlpr"})
         self.assertEqual(entries["clearlpr"]["color_order"], [])
         self.assertEqual(entries["clearlpr"]["alphabet"], ALPHABET)
         self.assertTrue(all("detail" not in entry for entry in entries.values()))
@@ -123,16 +129,13 @@ class BundleTests(unittest.TestCase):
         (output / CATALOG).write_text(json.dumps(catalog))
 
         # A formal release supersedes its preview, even if the old snapshot is damaged.
-        preview = library / "experimental/svtr"
-        release = library / "recognition/svtr"
-        if not release.exists():
-            shutil.copytree(preview, release)
+        shutil.copytree(preview, release)
         (preview / "interface.json").write_text("{}")
-        stage(output, models=library, macos=True, recognizer="svtr")
+        stage(output, models=library, macos=True, recognizer="cnn_ctc")
         recognizers = json.loads((output / CATALOG).read_bytes())["recognizers"]
         self.assertFalse(retired.exists())
         self.assertEqual({r["recognizer"] for r in recognizers}, set(entries))
-        self.assertEqual([r["name"] for r in recognizers if r["recognizer"] == "svtr"], ["SVTR-T"])
+        self.assertEqual([r["name"] for r in recognizers if r["recognizer"] == "cnn_ctc"], ["CNN + CTC"])
         # Without the release, the damaged preview must block the Mac build.
         release.rename(self.root / "held-release")
         with self.assertRaisesRegex(ValueError, "differs from"):

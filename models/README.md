@@ -7,7 +7,7 @@
 | [detector](detector/) | `pose26.onnx` 检测框、角点和布局 |
 | [recognition/spatial_attention](recognition/spatial_attention/) | 默认识别器。160 × 64 RGB 输入，八位置解码 |
 | [recognition/cnn_ctc](recognition/cnn_ctc/) | 168 × 48 BGR 输入，21 步 CTC 解码 |
-| [experimental](experimental/) | Mac 实验模型和已完成验证的训练快照，独立于手机发布目录 |
+| 可选的 `experimental/` | Mac 实验模型和已完成验证的训练快照，独立于手机发布目录 |
 | [reference/we0091234](reference/we0091234/) | 原版 CNN + CTC，78 类字表，配置值 `cnn_ctc_ref` |
 | [reference/SunlifeV](reference/SunlifeV/) | 原版 ClearLPR，只读号码，配置值 `clearlpr` |
 | [licenses](licenses/) | 各客户端随包分发的许可与来源 |
@@ -26,7 +26,7 @@
 
 ## Mac 实验模型
 
-[Mac 构建](../apps/macos/README.md#识别模型)以 `--macos` 打包六个识别器。优先使用 `recognition/` 下同名正式发布版。SVTR-T 和 TransLPRNet 正式发布前使用 `experimental/` 的快照，菜单显示验证集选中的轮次。原版 CNN + CTC 和 ClearLPR 来自 `reference/`。缺文件、摘要错误或接口不匹配会中止构建。
+[Mac 构建](../apps/macos/README.md#识别模型)以 `--macos` 打包已发布模型、原版及可用预览模型。优先使用 `recognition/` 下同名正式发布版。如有 SVTR-T 或 TransLPRNet 的实验快照，可从 `experimental/` 加载，菜单显示验证集选中的轮次。原版 CNN + CTC 和 ClearLPR 来自 `reference/`。缺文件、摘要错误或接口不匹配会中止构建。
 
 构建已附带的模型只需要 Xcode 和系统 Python。要更新快照，在有对应实验目录的机器上按需运行以下命令，再执行 `bash apps/macos/build.sh`。
 
@@ -42,7 +42,7 @@ uv run --locked -m training.experimental translprnet training/output/trans01
 | 使用位置 | 覆盖方式 |
 | --- | --- |
 | [本机 Demo 和测速](../tests/README.md) | `--recognizer cnn_ctc` |
-| [按来源评测](../training/data/README.md) | `uv run --locked -m training.benchmark clpd --recognizer cnn_ctc` |
+| [按来源评测](../training/data/README.md) | `uv run --locked -m training.benchmark crpd --recognizer cnn_ctc` |
 | [Android](../apps/android/README.md) | `./gradlew :app:assembleDebug -PLPR_RECOGNIZER=cnn_ctc` |
 | [iOS](../apps/ios/README.md) | 在 `xcodebuild` 命令中加入 `LPR_RECOGNIZER=cnn_ctc` |
 | [macOS](../apps/macos/README.md) | `LPR_RECOGNIZER=cnn_ctc bash apps/macos/build.sh` |

@@ -64,7 +64,7 @@ def real_pool(data, sources, *, external=(), holdout=None, color_ids=(), rows=No
 
 
 def reserve_benchmarks(roots, reserved):
-    """Protect complete official splits, including CLPD and rows excluded from mixed manifests."""
+    """Protect complete official splits, including rows excluded from mixed manifests."""
     blocked, seen = reserved
     for root in sorted(roots):
         release = root / "metadata/release.json"

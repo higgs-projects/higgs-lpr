@@ -17,9 +17,11 @@ from .data.custom import test_catalog
 from .data.library import ARCHIVES
 from .data.library.storage import ArchiveImage
 from .data.paths import settings
+from .data.quality import quality_index, tagged_rows
 from .evaluation import protocol as evaluation_protocol
-from .evaluation import review
+from .evaluation import SOURCES, review
 from .evaluation.metrics import PrefixMetrics
+from .evaluation.quality import QualityMetrics
 from .evaluation.scoring import measure, metrics
 from .evaluation.scoring import record as record
 from .evaluation.scoring import targets as targets
@@ -41,8 +43,8 @@ def load_image(root, key, row):
 
 
 def official_rows(index, split):
-    with index.open(encoding="utf-8") as source:
-        yield from (row for row in map(json.loads, source) if row["origin_split"] == split)
+    for row, _ in tagged_rows(index, split):
+        yield row
 
 
 def lighting_score(counts, period):
@@ -75,6 +77,7 @@ def benchmark(
     recognition = RecognitionModel(models or MODELS, recognizer=recognizer, threads=1 if workers > 1 else 2)
     name, digest = recognition.recognizer, file_sha256(recognition.path)
 
+    quality = None
     if key == "custom":
         root = settings(root=root).tasks.get("custom", root / "datasets/custom")
         protocol, rows = test_catalog(root, model=digest, ocr_role="diagnostic" if diagnostic else "test")
@@ -89,28 +92,34 @@ def benchmark(
             raise ValueError("No labelled custom/test images. Import a reviewed batch or add test crops.")
         if protocol["kinds"]["crop"]:
             geometry = "original_crop" + (f"+{cropper.mode}" if protocol["kinds"]["scene"] else "")
+        rows = ((row, ()) for row in rows)
     else:
         protocol = json.loads((root / "benchmarks" / f"{key}.json").read_bytes())
         release = json.loads((root / "metadata/release.json").read_bytes())
         index = root / "datasets" / key / "index.jsonl"
         if protocol != release["benchmarks"][key] or file_sha256(index) != protocol["index_sha256"]:
             raise ValueError("Protocol or source index changed")
-        rows = official_rows(index, protocol["origin_split"])
+        quality = quality_index(root, key, protocol)
+        rows = tagged_rows(index, protocol["origin_split"], quality)
     if layout not in ("annotated", "raw"):
         raise ValueError("Unknown plate layout protocol")
     audit = review(key, protocol)
+    breakdown = QualityMetrics(quality)
 
-    def process(row):
+    def process(item):
+        row, tags = item
         image = load_image(root, key, row)
         local = PrefixMetrics() if by_province else None
         predictions = [] if on_predictions is not None else None
+        hits = set() if tags else None
         return (
             row["subset"],
             row.get("time_of_day", "unknown"),
             measure(row, image, recognition, cropper, local, audit=audit, layout=layout,
-                    predictions=predictions),
+                    predictions=predictions, hits=hits),
             local,
             predictions,
+            hits,
         )
 
     total, groups = Counter(), defaultdict(Counter)
@@ -118,7 +127,9 @@ def benchmark(
     provinces = PrefixMetrics() if by_province else None
     with ThreadPoolExecutor(workers) as pool:
         for chunk in batched(islice(rows, limit), max(64, 4 * workers)):
-            for row, (subset, period, result, local, predictions) in zip(chunk, pool.map(process, chunk), strict=True):
+            for (row, tags), output in zip(chunk, pool.map(process, chunk), strict=True):
+                subset, period, result, local, predictions, hits = output
+                breakdown.add(tags, hits)
                 if on_predictions is not None:
                     # Deliver valid plates in source order, independent of thread completion order.
                     on_predictions(row, predictions)
@@ -152,6 +163,7 @@ def benchmark(
         runtime="onnx-cpu",
         index_sha256=protocol["index_sha256"],
         total=metrics(total),
+        **breakdown.report(total),
         time_of_day=scores,
         subsets={name: metrics(value) for name, value in groups.items()},
         **(provinces.report() if by_province else {}),
@@ -176,7 +188,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.diagnostic and args.source != "custom":
         parser.error("--diagnostic is only valid for custom")
-    sources = ("clpd", "crpd", "ccpd2020", "cblprd", "ccpd2019") if args.source == "all" else (args.source,)
+    sources = SOURCES if args.source == "all" else (args.source,)
     if args.output:
         args.output = args.output.expanduser()
         args.output.mkdir(parents=True, exist_ok=True)

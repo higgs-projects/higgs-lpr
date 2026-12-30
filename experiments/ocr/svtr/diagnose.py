@@ -92,7 +92,7 @@ def main():
         raise ValueError("Incompatible CTC alphabet")
     report = dict(sha256=file_sha256(model.path), seed=args.seed, per_subset=args.per_subset, groups={})
     args.output.parent.mkdir(exist_ok=True, parents=True)
-    for key in ("cblprd", "ccpd2019", "ccpd2020", "crpd", "clpd"):
+    for key in ("cblprd", "ccpd2019", "ccpd2020", "crpd"):
         for subset, rows in sample_groups(root, key, args.per_subset, args.seed).items():
             counts = Counter(images=len(rows))
             for row in rows:

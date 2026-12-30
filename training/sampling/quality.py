@@ -16,16 +16,28 @@ SIZE = INPUTS["spatial_attention"].size
 
 def pixels(sample):
     bgr = sample.read(SIZE)
+    return bgr[:, :, ::-1], characteristics(bgr, sample.corners)
+
+
+def characteristics(bgr, corners, *, extended=False):
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     sharpness = cv2.Laplacian(gray, cv2.CV_32F).var()
     # A relative loss of vertical edges is a proxy for horizontal smear.
     dx = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0)).mean()
     dy = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1)).mean()
     width = np.nan
-    if sample.corners is not None:
-        a, b, c, d = sample.corners
+    if corners is not None:
+        a, b, c, d = corners
         width = (dist(a, b) + dist(d, c)) / 2
-    return bgr[:, :, ::-1], (gray.mean(), sharpness, dx / (dy + 1), width)
+    values = (gray.mean(), sharpness, dx / (dy + 1), width)
+    if not extended:
+        return values
+    tilt = perspective = np.nan
+    if corners is not None:
+        tilt = abs((b[1] + c[1]) - (a[1] + d[1])) / (2 * max(width, 1))
+        left, right = dist(a, d), dist(b, c)
+        perspective = abs(left - right) / max(left, right, 1)
+    return (*values, gray.std(), (gray >= 248).mean(), tilt, perspective)
 
 
 def quality_groups(features, sources, train):

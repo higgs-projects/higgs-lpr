@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# The systemd unit runs from a separate, verified snapshot, including this script.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/../.."
+source experiments/linux/env.sh
+case "$1" in
+    0) arms=(a c d) ;;
+    1) arms=(b e) ;;
+    *) exit 2 ;;
+esac
+sha256sum -c --quiet files.sha256
+# The first worker builds a single shared plan. Both workers can recover after a reboot.
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+out=training/output/robust-07
+mkdir -p "$out"
+(
+    flock 8
+    if [[ ! -e plan.sha256 ]]; then
+        while [[ ! -f "$out/pool/seal.json" ]] && systemctl --user is-active --quiet higgs-lpr-robust-prepare.service; do
+            sleep 10
+        done
+        if [[ ! -f "$out/pool/seal.json" ]]; then
+            .venv/bin/python -Bu -m experiments.ocr.spatial_attention.robust.prepare
+        fi
+        .venv/bin/python -Bu -m experiments.ocr.spatial_attention.robust --plan
+        sha256sum "$out/plan.json" > plan.sha256.tmp
+        mv plan.sha256.tmp plan.sha256
+    fi
+    sha256sum -c --quiet plan.sha256
+) 8>"$out/bootstrap.lock"
+exec experiments/linux/run "$1" robust "${arms[@]}"

@@ -107,7 +107,7 @@ def ratio(n, d):
     return n / d if d else None
 
 
-def table(key, runs):
+def table(key, runs, *, compare_against=REFS):
     refs = references(key)
     truth = np.array([r["truth"] for r in refs])
     valid = np.array([r["valid"] == "1" for r in refs])
@@ -166,7 +166,7 @@ def table(key, runs):
             mistakes = count((province == a) & (first[arm] == b))
             row.update({name: n, name + "_cross": mistakes, name + "_rate": ratio(mistakes, n)})
         summary.append(row)
-        for ref in REFS:
+        for ref in compare_against:
             if arm == ref:
                 continue
             pair = dict(**identity, reference=ref, other=count(other))
@@ -206,16 +206,16 @@ def render(runs):
         "",
         f"已完成全量评测 {len(runs)} / {len(ARMS)} 组。按验证集选权重。标注裁图单模型 OCR，含无效样本。",
         "历史 D 含已清理的旧数据。当前四组仅使用公开实拍训练池，组间共享采样和增强。",
-        "四库等权均值不含合成验证集。未标注昼夜，不能据此验收昼夜目标。",
+        "三库等权均值不含合成验证集。未标注昼夜，不能据此验收昼夜目标。",
         "",
         "[分省首字](provinces.csv) · [双向混淆与分母](summary.csv) · [误伤和救回](harm.csv)",
         "",
-        "| 组合 | CCPD2019 | CCPD2020 | CRPD | CLPD | 四库等权 | CBLPRD 合成 |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| 组合 | CCPD2019 | CCPD2020 | CRPD | 三库等权 | CBLPRD 合成 |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for a in (*REFS, *runs):
         acc = {r["source"]: r["accuracy"] for r in summary if r["arm"] == a}
-        real = [acc[k] for k in ("ccpd2019", "ccpd2020", "crpd", "clpd")]
+        real = [acc[k] for k in ("ccpd2019", "ccpd2020", "crpd")]
         lines.append(
             "| " + LABELS[a] + " | " + " | ".join(map(pct, [*real, mean(real), acc["cblprd"]])) + " |"
         )

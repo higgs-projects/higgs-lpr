@@ -67,3 +67,51 @@ def make_orders(root, old, numbers, sources, quality, base, recipes, epochs):
         raise ValueError("Training pool was not covered")
     write_json(root / "orders.json", dict(covered=n, arms=info))
     return info
+
+
+def shared_orders(root, rows, recipes, epochs, seed):
+    """Plan once per index policy. Image-only changes share the exact same files."""
+    train = rows["split"] == "train"
+    n = int(train.sum())
+    if not n or not train[:n].all():
+        raise ValueError("Training rows must form a contiguous prefix")
+    numbers = rows["numbers"][:n]
+    support = Counter(s[0] for s in set(numbers))
+    schedules = {}
+    for name, recipe in recipes.items():
+        if any(k in recipe for k in ("synthetic", "special", "hard_examples")):
+            raise ValueError("Expected only real samples with optional scene stratification")
+        key = (tuple(sorted(recipe["sampling"].items())), recipe.get("scene", {}).get("fraction"))
+        if key not in schedules:
+            adjuster = None
+            if "scene" in recipe:
+                adjuster = Sampler(
+                    numbers,
+                    rows["sources"][:n],
+                    rows["quality"][:n],
+                    "",
+                    recipe["sampling"]["max_extra_per_number"],
+                )
+            dest = root / name
+            seen = np.zeros(n, dtype=bool)
+            history = []
+            for item in plan_orders(
+                numbers.tolist(),
+                n,
+                support,
+                np.zeros(n, dtype=bool),
+                recipe,
+                seed,
+                range(1, epochs + 1),
+                dest,
+                adjuster=adjuster,
+            ):
+                ids = np.load(dest / f"{item['epoch']}.npy", allow_pickle=False)
+                if len(ids) != recipe["sampling"]["samples_per_epoch"] or ids.min() < 0 or ids.max() >= n:
+                    raise ValueError("Invalid sampling budget or validation leakage")
+                seen[ids] = True
+                history.append(item)
+            if not seen.all():
+                raise ValueError("Incomplete training coverage")
+            schedules[key] = dict(folder=name, epochs=history, real=n, synthetic=0, covered=int(seen.sum()))
+        yield name, schedules[key]

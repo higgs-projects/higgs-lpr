@@ -1,6 +1,5 @@
 recognizer = "spatial_attention"
-recipe = "mixed"
+recipe = "synthetic"
 device = "mps"
 epochs = 15
 batch = 32
-color_epochs = 15

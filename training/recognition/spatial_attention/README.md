@@ -70,13 +70,13 @@ $K$ 只包括初始权重读对的字符位置。$p_i^0$ 和 $p_i$ 分别为初�
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer spatial_attention --run spatial01 \
-  --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32 --color
+  --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32
 uv run --locked -m training evaluate --run spatial01
 uv run --locked -m training.benchmark all --models training/output/spatial01/models \
   --output training/output/spatial01/benchmarks
 ```
 
-只补训颜色头时去掉 `--recipe mixed --color`，改用 `--color-only`。`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
+如另有独立颜色库，单独补训时去掉 `--recipe mixed`，改用 `--color-only`。`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
 
 在 `training/output/spatial01/` 下，`recognition/validation.json` 记录各轮选模指标，`recognition/recog_spatial_attention.pt` 保存最佳权重。`models/recog_spatial_attention.onnx` 输出 `characters [1,8,83]` 和 `colors [1,5]`。与 `interface.json` 一起使用。`test.json` 保存留出集结果，`benchmarks/` 保存按来源统计的整牌全对率。训练不会自动覆盖手机资源。
 

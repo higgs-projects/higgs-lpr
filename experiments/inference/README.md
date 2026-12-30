@@ -11,7 +11,7 @@ uv run --locked --no-sync python -B -m unittest experiments.inference.test_ablat
 uv run --locked --no-sync bash experiments/inference/run.sh experiments/inference/build/study-01 --per-source 96
 ```
 
-`study-01` 是本次运行目录名。`--per-source 96` 表示从 CCPD2019、CCPD2020、CRPD、CLPD 各抽取最多 96 张主评测图片。
+`study-01` 是本次运行目录名。`--per-source 96` 表示从 CCPD2019、CCPD2020、CRPD 各抽取最多 96 张主评测图片。
 
 [脚本](run.sh)校验规则、编译[回放程序](Replay.cpp)并准备模型。输出目录默认是 `experiments/inference/build/run`，重复实验请换新目录。用 `--root /path/to/lpr` 指定数据集。
 
@@ -29,7 +29,7 @@ uv run --locked --no-sync python -B -m experiments.inference.report experiments/
 
 ## 抽样与计分
 
-[抽样器](ablation.py)以种子 3912 从 CLPD 留出集和 CRPD、CCPD2019、CCPD2020 测试集默认各抽最多 96 张有效单牌图，额外特殊牌单列。按号码、图像和父图摘要排除本地检测与识别训练集、验证集及 CLPR、GLPD 索引和 custom 的索引、散图、各来源清单与已发布采集批次，再跨来源去重。精确查重无法排除近重复帧和未知的预训练重叠。
+[抽样器](ablation.py)以种子 3912 从 CRPD、CCPD2019、CCPD2020 测试集默认各抽最多 96 张有效单牌图，额外特殊牌单列。按号码、图像和父图摘要排除本地检测与识别训练集、验证集及 custom 的索引、散图、各来源清单与已发布采集批次，再跨来源去重。精确查重无法排除近重复帧和未知的预训练重叠。
 
 - **单模型**　`ocr` 用标注四角直接读号，跳过检测、格式过滤、补读和 0/O 修正。
 - **端到端**　`full` 使用默认流程。`base` 保留常规 640、960 定位和格式筛选，关闭强光补扫、暗牌提亮、扩框、强光 CTC 补读、单行补读、警牌补读、格式异常补读和 0/O 修正。其余组各关一项。未返回有效读数计错，待核对裁图不算成功。

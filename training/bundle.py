@@ -101,7 +101,7 @@ def app_files(models, default, recognition, *, macos, candidate=False):
                 title += " · 候选"
         elif name in REFERENCE_DIRS or (name in INPUTS and (models / "recognition" / name).is_dir()):
             _, path = recognition_path(models, name)
-        elif macos:
+        elif macos and (models / "experimental" / name).is_dir():
             path = models / "experimental" / name / ONNX_FILES[name]
             spec = INPUTS[name]
             source = published(path.parent, [path.name, "interface.json"])

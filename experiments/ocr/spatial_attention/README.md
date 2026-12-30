@@ -19,6 +19,10 @@ uv run --locked --no-group train -m training.benchmark crpd --recognizer spatial
 
 `--workers 4` 使用四个评测线程。可将 `crpd` 换为 `all` 逐一评测[五个来源](../../../training/data/README.md#分来源评测)。加 `--by-province` 可查看各省首字识别率和混淆矩阵。比较自己的训练结果时，把第二次调用的 `--recognizer spatial_attention` 换成 `--models training/output/spatial01/models`，另设报告目录。结果不含定位误差、强光补读或底色评分。官方模型联合训练使用过 CCPD 和 CBLPRD，报告时应区分同来源评测和跨来源评测。
 
+## 困难场景消融
+
+[robust-07 五组实验](robust/README.md)在固定验证集上比较模糊、光照和同省质量分层。
+
 ## 字符上下文消融
 
 [SlotContextBlock 四组消融](context/README.md)比较冻结、低学习率、首字独立和首字残差门控。`training/output/context-06/comparison.md` 随每组全量评测更新。

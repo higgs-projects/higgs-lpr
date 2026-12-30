@@ -82,7 +82,7 @@ class StudyTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 resolve("first", self.root)
         with self.assertRaises(ValueError):
-            paired_recipes(load_recipe("mixed_glpd"), self.config["arms"])
+            paired_recipes(load_recipe("mixed_cblprd"), self.config["arms"])
 
     def test_gate_requires_status_and_free_lock(self):
         with (self.root / "queue.lock").open("a") as lock:
@@ -117,7 +117,7 @@ class StudyTests(unittest.TestCase):
             if path.name == "validation.json":
                 return dict(epochs=[{}], selected=1)
             calls.append(path)
-            if len(calls) == 48:
+            if len(calls) == 8 * len(SOURCES):
                 raise FileNotFoundError("last evaluation missing")
             return dict(limited=False, recognition_sha256=digest, total=dict(plates=2, exact=1))
 
@@ -127,7 +127,7 @@ class StudyTests(unittest.TestCase):
         ):
             with self.assertRaises(FileNotFoundError):
                 study.verify_previous(self.root, previous, plan)
-        self.assertEqual(len(set(calls)), 48)
+        self.assertEqual(len(set(calls)), 8 * len(SOURCES))
 
     def test_same_provinces_and_coverage_despite_replacements(self):
         numbers = np.array(["桂A12345", "桂A1234警", "皖A12345", "皖A1234学"])
@@ -287,14 +287,14 @@ class StudyTests(unittest.TestCase):
                     },
                     confusion=dict(columns=COLUMNS, rows=matrix),
                 )
-                path = evaluation.destination(self.root, net, name, "clpd")
+                path = evaluation.destination(self.root, net, name, "crpd")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 write_json(path, row)
-        report = render(self.root)["clpd"]
+        report = render(self.root)["crpd"]
         for net in NETWORKS:
             self.assertEqual(report[net]["B"]["need_995"], 0)
             self.assertAlmostEqual(report[net]["B"]["changes_pp"]["A"]["accuracy"], 9.5)
-            self.assertTrue((self.root / f"matrices/clpd/{net}/B.csv").exists())
+            self.assertTrue((self.root / f"matrices/crpd/{net}/B.csv").exists())
 
 
 if __name__ == "__main__":

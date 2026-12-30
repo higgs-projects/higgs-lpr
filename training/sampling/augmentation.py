@@ -3,6 +3,8 @@
 import cv2
 import numpy as np
 
+from .degradation import blur, lighting
+
 
 def jitter_crops(rgb, rng, *, probability, shift_pixels, corner_pixels):
     """Perturb only training crops, in rectified input pixels. Never mutate the shared cache."""
@@ -43,11 +45,11 @@ def view(image, kind, rng, *, segments, horizontal, vertical):
 
 
 def enabled(recipe):
-    return bool(recipe and ("deformation" in recipe or "jitter" in recipe))
+    return bool(recipe and any(k in recipe for k in ("deformation", "jitter", "blur", "lighting")))
 
 
 class Augmenter:
-    """One pair of RNG streams per epoch, shared by cached and on-demand input paths."""
+    """Independent RNG streams per epoch, shared by cached and on-demand input paths."""
 
     def __init__(self, recipe, seed, epoch, state=None):
         self.deformation = recipe.get("deformation")
@@ -55,11 +57,18 @@ class Augmenter:
         self.offset = seed + epoch
         self.shape_rng = np.random.default_rng([seed, epoch, 391])
         self.crop_rng = np.random.default_rng([seed, epoch])
+        self.effects = [
+            (op, recipe[key]["probability"], np.random.default_rng([seed, epoch, stream]))
+            for key, op, stream in (("blur", blur, 581), ("lighting", lighting, 582))
+            if key in recipe
+        ]
+        self.streams = [self.shape_rng, self.crop_rng, *(item[2] for item in self.effects)]
         if state is not None:
-            self.shape_rng.bit_generator.state, self.crop_rng.bit_generator.state = state
+            for rng, saved in zip(self.streams, state, strict=True):
+                rng.bit_generator.state = saved
 
     def state(self):
-        return self.shape_rng.bit_generator.state, self.crop_rng.bit_generator.state
+        return tuple(rng.bit_generator.state for rng in self.streams)
 
     def __call__(self, frames, ids):
         # Callers supply a fresh batch, never a writable slice of the pixel cache.
@@ -69,12 +78,16 @@ class Augmenter:
             for i, idx in enumerate(ids):
                 kind = (int(idx) + self.offset) % 3
                 frames[i] = view(frames[i], kind, self.shape_rng, **self.deformation)
+        for transform, probability, rng in self.effects:
+            for i in np.flatnonzero(rng.random(len(frames)) < probability):
+                frames[i] = transform(frames[i], rng)
         return frames
 
 
-def augmented_batches(images, order, batch, *, seed, epoch, deformation=None):
+def augmented_batches(images, order, batch, *, seed, epoch, deformation=None, recipe=None):
     """Gather fresh copies from a read-only pixel cache."""
-    augment = Augmenter({"deformation": deformation}, seed, epoch) if deformation else None
+    policy = recipe or ({"deformation": deformation} if deformation else {})
+    augment = Augmenter(policy, seed, epoch) if enabled(policy) else None
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
         frames = images[ids]

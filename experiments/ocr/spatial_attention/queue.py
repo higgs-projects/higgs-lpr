@@ -22,7 +22,7 @@ def execute(run, module, *args):
 
 
 def evaluate(run, root, reference, svtr):
-    for source in ("clpd", "crpd", "ccpd2020", "cblprd", "ccpd2019"):
+    for source in ("crpd", "ccpd2020", "cblprd", "ccpd2019"):
         if not (run / "benchmarks" / f"{source}.province.json").exists():
             execute(
                 run,

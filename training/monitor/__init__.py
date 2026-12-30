@@ -7,7 +7,7 @@ import time
 
 from training import OUTPUT
 
-SOURCE_NAMES = ("ccpd2019", "ccpd2020", "crpd", "clpd", "cblprd")
+SOURCE_NAMES = ("ccpd2019", "ccpd2020", "crpd", "cblprd")
 PROGRESS = re.compile(r"^(\w+) (\d+) (\d+) / (\d+) loss=(\d+\.\d+) (\d+\.\d+) plates/s$", re.MULTILINE)
 FIELDS = ("epoch", "trained", "loss", "seconds", "plates", "exact", "province_accuracy", "color_accuracy")
 

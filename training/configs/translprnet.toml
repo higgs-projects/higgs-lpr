@@ -1,6 +1,5 @@
 recognizer = "translprnet"
-recipe = "mixed"
+recipe = "synthetic"
 device = "mps"
 epochs = 200
 batch = 32
-color_epochs = 15

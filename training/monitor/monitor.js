@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const names = {svtr:"SVTR-T", cnn_ctc:"CNN + CTC", spatial_attention:"SpatialAttention", translprnet:"TransLPRNet"};
-const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", clpd:"CLPD", cblprd:"CBLPRD · 合成", internal:"内部测试"};
+const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", cblprd:"CBLPRD · 合成", internal:"内部测试"};
 const fmt = n => n == null ? "—" : n.toLocaleString("en-US");
 const pct = n => n == null ? "—" : (n * 100).toFixed(2) + "%";
 const time = epoch => new Date(epoch * 1000).toLocaleTimeString("zh-CN", {hour12:false});

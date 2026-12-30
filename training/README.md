@@ -82,7 +82,9 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
   --by-province --workers 4 --output training/output/spatial01/benchmarks
 ```
 
-`all` 表示五个公开来源，`--models` 指向模型目录，`--by-province` 增加分省统计，`--workers 4` 开四个 CPU 线程，`--output` 指定报告目录。
+`all` 表示四个公开来源，`--models` 指向模型目录，`--by-province` 增加分省统计，`--workers 4` 开四个 CPU 线程，`--output` 指定报告目录。
+
+本机共享库有 [`quality/`](data/README.md#测试集质量分级) 时，三个实拍来源的报告自动附带 `quality.groups`。官方整牌识别率仍看 `total.exact_per_plate`。
 
 下一步可以[比较两种抽样方法](../experiments/README.md#第一个对照实验)，或[准备正式训练和发布](configs/README.md)。训练完成后，手机上的模型不会自动更换。
 
@@ -121,7 +123,7 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
 
 ## 组合训练与可选参数
 
-检测器使用整车图，识别器按标注四角取图，两者可独立训练。下面使用含 CLPR 的 `mixed` 配方。只有公开主库时换成 `baseline`。
+检测器使用整车图，识别器按标注四角取图，两者可独立训练。下面使用实拍三库的 `mixed` 配方。
 
 ```bash
 uv run --locked -m training train --target both --run exp01 --parallel --device mps \
@@ -132,7 +134,7 @@ uv run --locked -m tests.demo /path/to/car.jpg --models training/output/exp01/mo
 
 - 去掉 `--parallel` 可串行训练。用 `--detector-device` 和 `--recognition-device` 分别指定设备。省略 `--target` 时，有配方只训识别器，无配方默认两者都训。
 - `--recognition-weights` 指定初始权重，优化器重新初始化。续训 SVTR-T 见[断点恢复](recognition/svtr/README.md#查看进度与续训)。仅导出已有权重用 `training export`。
-- `--color` 选模后冻结读号参数，默认用[五色库](data/README.md#颜色辅助训练)补训颜色头 15 轮。`--color-only` 只训颜色头，需指定 `--target recognition` 并去掉 `--recipe`。
+- `--color` 仅在另行配置颜色库时使用。选模后冻结读号参数，用[五色库](data/README.md#颜色辅助训练)补训颜色头 15 轮。`--color-only` 只训颜色头，需指定 `--target recognition` 并去掉 `--recipe`。
 
 需要同时验证检测器时，复用同一份合成数据。
 
@@ -150,6 +152,6 @@ uv run --locked -m unittest discover -s training/checks
 
 正式训练前用 `uv run --locked -m training.evaluation` 检查标注和字表。
 
-[五个公开来源](data/README.md#分来源评测) · [评测方法](../docs/research.md#评测协议) · [参数说明](cli.py) · [参考模型评测](../experiments/README.md#先测现有模型) · [Mac 后台队列](../experiments/ocr/README.md#macos-后台运行)
+[四个公开来源](data/README.md#分来源评测) · [评测方法](../docs/research.md#评测协议) · [参数说明](cli.py) · [参考模型评测](../experiments/README.md#先测现有模型) · [Mac 后台队列](../experiments/ocr/README.md#macos-后台运行)
 
 </details>

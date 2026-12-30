@@ -13,7 +13,7 @@ from training.evaluation import required
 from .. import study_input
 from .ablation import ARMS
 
-SOURCES = ("ccpd2019", "ccpd2020", "crpd", "clpd", "cblprd", "internal")
+SOURCES = ("ccpd2019", "ccpd2020", "crpd", "cblprd", "internal")
 
 
 def observation(run, source, reference=False):
@@ -57,7 +57,7 @@ def replay(root, reference, svtr):
         "上一轮": (previous, previous / "models"),
         "SVTR-T": (svtr, svtr / "models"),
     }
-    for key in ("ccpd2020", "clpd", "crpd", "cblprd", "ccpd2019"):
+    for key in ("ccpd2020", "crpd", "cblprd", "ccpd2019"):
         for name, (run, folder) in models.items():
             dest = root / "replay" / name / f"{key}.json"
             if dest.exists():

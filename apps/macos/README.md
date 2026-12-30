@@ -24,14 +24,14 @@ Mac 的本地照片和摄像头画面经确认后写入 `custom/batches/<批次 
 
 在 Xcode 的 Debug 配置中将 `LPR_CANDIDATE` 设为训练运行目录的绝对路径，即可[试用候选模型](../../training/configs/README.md#试用与人工复核)。Release 构建沿用公共模型。
 
-点窗口顶部「识别模型」切换。首次启动默认用 SpatialAttention，之后记住上次选择。六个识别器共用 YOLO26s Pose。格式异常、低置信度双层框和疑似警牌按需用原版 CNN + CTC [补读](../../docs/architecture.md#原版-cnn--ctc-补读)。CSV 的模型列记录实际读号的模型，备注列标出补读原因。
+点窗口顶部「识别模型」切换。首次启动默认用 SpatialAttention，之后记住上次选择。所有已打包的识别器共用 YOLO26s Pose。格式异常、低置信度双层框和疑似警牌按需用原版 CNN + CTC [补读](../../docs/architecture.md#原版-cnn--ctc-补读)。CSV 的模型列记录实际读号的模型，备注列标出补读原因。
 
 | 模型 | 构建默认值 | 用途 |
 | --- | --- | --- |
 | SpatialAttention | `spatial_attention` | 默认。八个字符位置并行读号 |
 | CNN + CTC | `cnn_ctc` | 轻量模型，86 类字表，21 步序列 |
-| SVTR-T | `svtr` | 局部和全局视觉特征，42 步 CTC |
-| TransLPRNet | `translprnet` | 根据已识别字符逐字解码 |
+| SVTR-T（需另行导出） | `svtr` | 局部和全局视觉特征，42 步 CTC |
+| TransLPRNet（需另行导出） | `translprnet` | 根据已识别字符逐字解码 |
 | 原版 CNN + CTC | `cnn_ctc_ref` | [原版识别权重](../../models/reference/we0091234/source.json)，78 类字表，双层车牌先拆行再左右拼接 |
 | 原版 ClearLPR | `clearlpr` | [官方联合训练权重](../../models/reference/SunlifeV/source.json)，只读号码，预览显示「未提供底色」，CSV 底色留空 |
 
@@ -52,6 +52,6 @@ open "apps/macos/build/DerivedData/Build/Products/Release/Higgs LPR.app"
 
 ## 验证
 
-`bash apps/macos/test.sh` 构建并启动调试版，逐一加载六个识别器并处理同一批图片，检查多选导入、递归查找、去重、损坏文件、暂停与继续、查找、修正和 CSV。输出包含识别数、整牌读对数和补读数。测试使用临时目录，不请求摄像头权限，结束后自动退出。
+`bash apps/macos/test.sh` 构建并启动调试版，逐一加载所有已打包的识别器并处理同一批图片，检查多选导入、递归查找、去重、损坏文件、暂停与继续、查找、修正和 CSV。输出包含识别数、整牌读对数和补读数。测试使用临时目录，不请求摄像头权限，结束后自动退出。
 
 [推理策略消融](../../experiments/inference/README.md) · [评测方法](../../docs/research.md)

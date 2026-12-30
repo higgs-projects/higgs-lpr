@@ -20,7 +20,6 @@ PROTOCOLS = {
     "ccpd2019": ("test", "six official subsets; full paths including cross-subset repeats"),
     "ccpd2020": ("test", "upstream green test directory"),
     "crpd": ("test", "upstream single, double and multi test scenes"),
-    "clpd": ("holdout", "all scenes reserved by this project"),
     "cblprd": ("val", "synthetic validation only"),
 }
 

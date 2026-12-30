@@ -6,7 +6,7 @@ from pathlib import Path
 from training import file_sha256
 
 REVIEW = Path(__file__).with_name("crpd_review.json")
-SOURCES = ("clpd", "crpd", "ccpd2020", "cblprd", "ccpd2019")
+SOURCES = ("crpd", "ccpd2020", "cblprd", "ccpd2019")
 PROTOCOL = "ocr/v2"
 
 

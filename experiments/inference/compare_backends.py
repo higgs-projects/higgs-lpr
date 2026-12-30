@@ -126,7 +126,7 @@ def main():
         sources={},
     )
     with single_model(detector.path, reader.path, ocr_only=args.ocr_only) as worker:
-        for source in ("ccpd2019", "ccpd2020", "crpd", "clpd"):
+        for source in ("ccpd2019", "ccpd2020", "crpd"):
             rows, index = sample(args.root, source, args.per_source, args.seed)
             result = compare_source(
                 args.root, source, rows, worker, None if args.ocr_only else detector, reader

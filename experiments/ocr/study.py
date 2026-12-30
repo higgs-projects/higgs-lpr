@@ -160,7 +160,7 @@ def prepare(root, previous):
 
 
 def verify_previous(root, previous, plan):
-    """Check every one of the 48 SpatialAttention reports before using any accelerator."""
+    """Check all SpatialAttention reports before using any accelerator."""
     meta = read(previous / "run.json")
     queued = read(previous / "plan.json")
     if any(meta[k] != v for k, v in queued.items() if k != "study") or any(

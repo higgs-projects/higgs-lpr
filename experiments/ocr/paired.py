@@ -66,11 +66,17 @@ def cache_ctc(args, previous, folder, numbers):
     return np.load(path, mmap_mode="r", allow_pickle=False), np.load(labels, allow_pickle=False)
 
 
-def batches(data, order, args, *, deformation=None, epoch=0):
+def batches(data, order, args, *, deformation=None, epoch=0, recipe=None):
     images, numbers, colors = data
     spec = INPUTS[args.recognizer]
     for ids, frames in augmented_batches(
-        images, order, args.recognition_batch, seed=args.seed, epoch=epoch, deformation=deformation
+        images,
+        order,
+        args.recognition_batch,
+        seed=args.seed,
+        epoch=epoch,
+        deformation=deformation,
+        recipe=recipe,
     ):
         if spec.ctc:
             x = torch.from_numpy(np.stack([ctc.normalize(im) for im in frames]))
@@ -137,7 +143,9 @@ def train_epoch(args, model, opt, weights, stream, budget, epoch):
     return total / seen
 
 
-def train_epochs(args, root, run, older, arm, data, orders, n, *, deformation=None):
+def train_epochs(
+    args, root, run, older, arm, data, orders, n, *, deformation=None, recipe=None, validator=None
+):
     folder = run / "recognition"
     model, opt, scheduler = setup(args, older)
     weights = class_weights(torch.from_numpy(data[2][:n])).to(args.recognition_device)
@@ -176,14 +184,17 @@ def train_epochs(args, root, run, older, arm, data, orders, n, *, deformation=No
         if epoch != len(report["epochs"]) + 1 or order.min() < 0 or order.max() >= n:
             raise ValueError("Order crosses validation or skips an epoch")
         start = monotonic()
-        stream = batches(data, order, args, deformation=deformation, epoch=epoch)
+        stream = batches(data, order, args, deformation=deformation, epoch=epoch, recipe=recipe)
         loss = train_epoch(args, model, opt, weights, stream, item["draws"], epoch)
         scheduler.step()
-        row = validate(model, batches(data, validation, args), INPUTS[args.recognizer], by_province=True)
+        if validator is None:
+            row = validate(model, batches(data, validation, args), INPUTS[args.recognizer], by_province=True)
+        else:
+            row = validator(model, args, data)
         row.update(epoch=epoch, loss=loss, trained=len(order), seconds=monotonic() - start)
 
         def rank(r):
-            return (r["exact"], r["correct_color"])
+            return (r.get("selection_score", 0), r["exact"], r["correct_color"])
 
         if best is None or rank(row) > rank(report["epochs"][report["selected"] - 1]):
             report["selected"] = epoch
@@ -207,7 +218,7 @@ def train_epochs(args, root, run, older, arm, data, orders, n, *, deformation=No
     return model
 
 
-def fit(args, root, run, older, arm, data, meta):
+def fit(args, root, run, older, arm, data, meta, *, validator=None):
     folder, staging, models = run / "recognition", run / "staging", run / "models"
     folder.mkdir(exist_ok=True, parents=True)
     manifest = run / "run.json"
@@ -236,7 +247,8 @@ def fit(args, root, run, older, arm, data, meta):
         data,
         schedule["epochs"],
         schedule["real"],
-        deformation=meta["study"]["recipe"].get("deformation"),
+        recipe=meta["study"]["recipe"],
+        validator=validator,
     )
     if args.color:
         torch.manual_seed(args.seed)

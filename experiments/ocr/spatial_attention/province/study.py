@@ -184,7 +184,7 @@ def model_for(name, run):
 def evaluate(args, root, arm, paths, specs, totals, control, status):
     models = {name: model_for(name, run) for name, run in paths.items()}
     digests = {name: file_sha256(m.path) for name, m in models.items()}
-    for source in ("clpd", "crpd", "ccpd2020", "cblprd", "ccpd2019", "internal"):
+    for source in ("crpd", "ccpd2020", "cblprd", "ccpd2019", "internal"):
         spec = specs[source]
         status(root, "evaluating", arm=arm, source=source)
         files = {name: result_path(root, name, source) for name in paths}

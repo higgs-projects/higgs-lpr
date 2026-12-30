@@ -40,7 +40,7 @@ def targets(row, image, provinces=None, *, details=False, audit=None):
                 continue
             quad = plate["corners"]
         if details:
-            valid.append((number, quad, plate.get("double_row") is True, omit))
+            valid.append((number, quad, plate.get("double_row") is True, omit, index))
         else:
             valid.append((number, quad))
     return counts, valid
@@ -54,7 +54,7 @@ def record(counts, expected, predicted, alphabet, provinces=None, *, raw=None, o
         provinces.prefix[expected[0]] += int(expected[0] == predicted[:1])
     if any(c not in alphabet or c == "#" for c in expected):
         counts["outside_vocabulary"] += 1
-        return
+        return False
     counts["raw_exact"] += int((predicted if raw is None else raw) == expected)
     if omit:
         counts["unresolved_exact"] += int(predicted == expected)
@@ -63,17 +63,20 @@ def record(counts, expected, predicted, alphabet, provinces=None, *, raw=None, o
     counts["exact" if error == "ok" else f"wrong_{error}"] += 1
     if provinces is not None and expected[0] in PROVINCES and error == "ok":
         provinces.exact[expected[0]] += 1
+    return error == "ok"
 
 
 def measure(row, image, recognition, cropper=rectify, provinces=None, *, audit=None, layout="annotated",
-            predictions=None):
+            predictions=None, hits=None):
     counts, valid = targets(row, image, provinces, details=True, audit=audit)
-    for number, quad, double, omit in valid:
+    for number, quad, double, omit, index in valid:
         crop = image if quad is None else cropper(image, quad, recognition.size)
         (predicted, _, _), raw = predict(recognition, crop, double and layout == "annotated")
         if predictions is not None:
             predictions.append((number, predicted))
-        record(counts, number, predicted, recognition.alphabet, provinces, raw=raw, omit=omit)
+        correct = record(counts, number, predicted, recognition.alphabet, provinces, raw=raw, omit=omit)
+        if hits is not None and correct:
+            hits.add(index)
     return counts
 
 

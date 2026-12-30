@@ -44,8 +44,8 @@ class MonitorTests(unittest.TestCase):
         self.log.write_text("svtr 1 32 / 64 loss=0.21234 33.1 plates/s\nfinished\n")
         scores = self.folder / "benchmarks"
         scores.mkdir()
-        for source in ("ccpd2019", "clpd"):
-            report = dict(source=source, limited=source == "clpd", total=dict(plates=12, exact=11))
+        for source in ("ccpd2019", "crpd"):
+            report = dict(source=source, limited=source == "crpd", total=dict(plates=12, exact=11))
             (scores / f"{source}.province.json").write_text(json.dumps(report))
         (row,) = runs(self.root)
         self.assertEqual(row["phase"], "已完成")
@@ -119,11 +119,11 @@ class QueueTests(unittest.TestCase):
         status = self.root / "ocr/status.json"
         for arms, current in [(["A", "mixed-01"], None), (["D"], "ocr-cnn-ctc-d")]:
             status.write_text(
-                json.dumps({"state": "evaluating", "network": "cnn_ctc", "arms": arms, "source": "clpd"})
+                json.dumps({"state": "evaluating", "network": "cnn_ctc", "arms": arms, "source": "crpd"})
             )
             item = dashboard(self.root)["queues"][-1]
             self.assertEqual(item["current"], current)
-            self.assertEqual(item["source"], "clpd")
+            self.assertEqual(item["source"], "crpd")
 
     def test_lock_keeps_long_evaluation_live_until_interrupted(self):
         lock = self.queue(

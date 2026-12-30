@@ -118,6 +118,8 @@ def commands(args):
                 folder = MODELS
                 if model in ("svtr", "translprnet") and not (MODELS / "recognition" / model).is_dir():
                     folder = MODELS / "experimental" / model
+                    if args.model == "all" and not folder.is_dir():
+                        continue
                 yield *base, "--models", folder, "--recognizer", model, "--output", args.output / model
 
 

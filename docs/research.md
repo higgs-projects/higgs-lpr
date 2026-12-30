@@ -34,6 +34,18 @@ mkdir -p training/output/audit-ocr-v2
 uv run --locked -m training.evaluation --output training/output/audit-ocr-v2/limits.json --review-html training/output/audit-ocr-v2/crpd.html
 ```
 
+## 按盲读质量分组
+
+单模型和成组 OCR 评测复用同一份[测试集分级](../training/data/README.md#测试集质量分级)，每次推理同时计入全量和相应分组。报告中 `quality.version` 和 `quality.sha256` 标识分级版本与该来源文件，`quality.source_plates` 是来源完整分母。
+
+| `quality.groups` | 统计范围 |
+| --- | --- |
+| `A`、`B`、`C`、`D` | 较有把握读全、局部存疑、严重退化、遮挡或裁框异常，四组互斥 |
+| `A+B` | A 和 B 的并集 |
+| `filtered`、`excluded` | GPT 至少读出一个字符、完全未读出字符，两组互斥。C、D 样本也可能读出部分字符 |
+
+各组包含 `plates`、`exact`、`accuracy` 和 `coverage`。覆盖率分母为本次该来源的 `total.plates`，空组准确率为 `null`。官方成绩始终使用完整 `total`。盲读等级不用于更改标签、判定昼夜或删除样本。
+
 ## 判断是否达标
 
 [正式验收](../training/configs/README.md#阅读验收报告)将各来源成绩、内部难例、独立盲测与真机复核分别记录。

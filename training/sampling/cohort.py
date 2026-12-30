@@ -61,7 +61,7 @@ def distribution(numbers, sources):
     )
 
 
-def build_index(args, root, info, baseline_sha256):
+def build_index(args, root, info, baseline_sha256, *, protect_validation=False):
     rows = list(main_rows(args, "train"))
     local = args._source_samples
     origin = (key for key in sampler.EXTERNAL for _ in range(info.get(key, {}).get("images", 0)))
@@ -74,11 +74,13 @@ def build_index(args, root, info, baseline_sha256):
     blocked = set(), set()
     sampler.reserve_benchmarks({args.library_root}, blocked)
     val = list(main_rows(args, "val"))
+    val_split = partition(val, args.seed, blocked) if protect_validation else np.full(len(val), "val")
+    val_split[val_split != "excluded"] = "val"
     for number, _, ids in val:
         blocked[0].add(number)
         blocked[1].update(ids)
     split = partition(rows, args.seed, blocked)
-    split = np.concatenate([split, np.full(len(val), "val")])
+    split = np.concatenate([split, val_split])
     rows.extend(val)
     numbers = np.array([row[0] for row in rows])
     sources = np.array([row[1] for row in rows])
@@ -89,6 +91,14 @@ def build_index(args, root, info, baseline_sha256):
         print(name, stats[name]["plates"], dict(stats[name]["source_length"]), flush=True)
     if not all(stats[k]["plates"] for k in ("train", "dev", "val")):
         raise ValueError("Empty training or validation partition")
+    if protect_validation:
+        # Check every connected component before exposing any row to the trainer.
+        assignments = {}
+        for role, (number, _, ids) in zip(split, rows, strict=True):
+            if role != "excluded":
+                for token in (number, *ids):
+                    if assignments.setdefault(token, role) != role:
+                        raise ValueError("Overlap between training, development and validation")
     path = root / "index.npz"
     with path.with_suffix(".tmp").open("wb") as out:
         np.savez(out, split=split, numbers=numbers, sources=sources)

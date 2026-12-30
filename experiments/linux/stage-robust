@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Freeze only source and configuration. No data/model copies or changes to existing jobs.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(realpath "$0")")/../.."
+root=$PWD
+dest="$root/../.runs/robust-07"
+mkdir -p "$root/../.runs"
+mkdir "$dest"
+find training experiments -type d \( -name output -o -name __pycache__ -o -name pretrained \) -prune -o \
+    -type f \( -name '*.py' -o -name '*.toml' -o -name '*.json' -o -path 'experiments/linux/*' \) \
+    ! -name '*.local.toml' -print0 | tar -cf - --null -T - | tar -C "$dest" -xf -
+cp uv.lock pyproject.toml "$dest/"
+cd "$dest"
+find training experiments pyproject.toml uv.lock -type f -print0 | sort -z | xargs -0 sha256sum > files.sha256
+for name in .venv models apps training/output training/pretrained; do
+    ln -s "$root/$name" "$name"
+done
+echo "$PWD"

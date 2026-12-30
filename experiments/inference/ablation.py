@@ -19,7 +19,7 @@ from training.data.library.storage import ArchiveImage
 from training.data.paths import settings
 
 HERE = Path(__file__).resolve().parent
-SOURCES = ("clpd", "crpd", "ccpd2019", "ccpd2020")
+SOURCES = ("crpd", "ccpd2019", "ccpd2020")
 ARMS = (
     "glareScan",
     "dimBoost",
@@ -67,7 +67,6 @@ def blocked(root):
             for task in ("recognition", "detection")
             for split in ("train", "val")
         ),
-        *(root / "datasets" / name / "index.jsonl" for name in ("clpr", "glpd")),
     ]:
         for row in records(path):
             reserve(row)
@@ -119,7 +118,7 @@ def select(root, per_source, mode="photo"):
     for source in SOURCES:
         counts = Counter()
         candidates = []
-        split = "holdout" if source == "clpd" else "test"
+        split = "test"
         for row in records(root / "datasets" / source / "index.jsonl"):
             if row["origin_split"] != split or len(row["plates"]) != 1 or row.get("issues"):
                 continue

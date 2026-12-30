@@ -40,7 +40,7 @@ def identifiers(row):
 
 
 def members(dest):
-    for key in ("clpd", "cblprd", "ccpd2020", "crpd", "ccpd2019"):
+    for key in ("cblprd", "ccpd2020", "crpd", "ccpd2019"):
         with (dest / "datasets" / key / "index.jsonl").open(encoding="utf-8") as source:
             for row in map(json.loads, source):
                 split = role(row)

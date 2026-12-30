@@ -15,7 +15,7 @@ run=spatial01
 uv run --locked -m training accept --run "$run" --score-set reviewed --measure
 ```
 
-**按配置新训练。** `--plan` 只打印生效参数。去掉该参数后，依次完成数据检查、训练、导出、内部评测、五来源评测和验收。已有同名目录会拒绝覆盖。中途停在评测阶段，可用上面的 `accept --measure` 续评。
+**按配置新训练。** `--plan` 只打印生效参数。去掉该参数后，依次完成数据检查、训练、导出、内部评测、四来源评测和验收。已有同名目录会拒绝覆盖。中途停在评测阶段，可用上面的 `accept --measure` 续评。
 
 ```bash
 run=spatial-final-01
@@ -30,7 +30,7 @@ uv run --locked -m training formal --profile spatial_attention --run "$run" --sc
 | [svtr](svtr.toml) | SVTR-T，开启训练期邻字辅助监督 |
 | [translprnet](translprnet.toml) | TransLPRNet，训练 200 轮 |
 
-**换用验证过的配方。** 四个配置默认选 `mixed`。若已有完整的 `training/recipes/mixed_enhanced.toml`，把所选配置中的一行改为 `recipe = "mixed_enhanced"`，再执行上面的 `--plan` 核对。也可以写 `recipe = "../recipes/mixed_enhanced.toml"`。正式训练不读取实验目录。
+**换用验证过的配方。** 四个配置默认使用 `synthetic`，每轮从实拍三库抽样并加入 43,008 张 CBLPRD 合成裁图。只有实拍清单时可选 `balanced`。若已有完整的 `training/recipes/mixed_enhanced.toml`，把所选配置中的一行改为 `recipe = "mixed_enhanced"`，再执行上面的 `--plan` 核对。也可以写 `recipe = "../recipes/mixed_enhanced.toml"`。正式训练不读取实验目录。
 
 - `--profile` 接受内置名称或 TOML 路径。必填 `recognizer`、`recipe`、`device`、`epochs`、`batch`。选填 `weights`、`seed`、`color_epochs`、`width`、`ctc_scratch`、`svtr_guidance`。指定 `color_epochs` 会补训颜色头。
 - `recipe` 引用[完整训练配方](../recipes/README.md)，`weights` 和自定义配方路径相对配置文件解析。数据目录沿用 [datasets.toml](../datasets.toml)，可用 `--config` 或 `--root` 指定。训练与验收使用同一份数据。
@@ -43,7 +43,7 @@ uv run --locked -m training formal --profile spatial_attention --run "$run" --sc
 | 检查 | 判定 |
 | --- | --- |
 | 权重和数据 | 核对训练轮次、验证选模、检查点、ONNX、接口、测试划分和来源索引。拒绝抽样评测、分母变化或其他权重的报告 |
-| 单模型整牌 | 内部留出、CLPD、CRPD、CCPD2020、CCPD2019、CBLPRD 合成验证分别达到 99.5%。每个来源最多错 `floor(N/200)` 块，不合并计分 |
+| 单模型整牌 | 内部留出、CRPD、CCPD2020、CCPD2019、CBLPRD 合成验证分别达到 99.5%。每个来源最多错 `floor(N/200)` 块，不合并计分 |
 | 重复字符、七位、八位 | 在同一内部留出集分别比较正确数，任何有样本的分组回退即拦截。CNN + CTC 和 SVTR-T 对照原版 CNN + CTC，其余对照 ClearLPR |
 | 分项复核 | `scores.<来源>.prefix` 按省列出首字正确数和样本数，`color` 单列颜色。人工检查薄弱省份 |
 | 检测与级联 | 检测器核验完整测试、匹配数、精确率和召回率。组合训练另列级联正确数，漏检计错。检测和端到端指标单独复核 |

@@ -11,6 +11,8 @@ from training import ROOT
 DELTA_KEYS = {
     "sampling": {"max_province_share"},
     "scene": {"fraction"},
+    "blur": {"probability"},
+    "lighting": {"probability"},
     "special": {"characters"},
     "deformation": {"segments", "horizontal", "vertical"},
     "jitter": {"probability", "shift_pixels", "corner_pixels"},
@@ -72,7 +74,16 @@ def compose(base, delta):
     recipe = dict(delta)
     recipe["dataset"] = base["dataset"].copy()
     recipe["sampling"] = {**base["sampling"], **delta.get("sampling", {})}
-    for name in ("synthetic", "hard_examples", "scene", "special", "deformation", "jitter"):
+    for name in (
+        "synthetic",
+        "hard_examples",
+        "scene",
+        "special",
+        "deformation",
+        "jitter",
+        "blur",
+        "lighting",
+    ):
         if name in base:
             if name in delta:
                 raise ValueError(f"Conflicting recipe section: {name}")
@@ -95,6 +106,8 @@ def standalone(policy):
         "special",
         "deformation",
         "jitter",
+        "blur",
+        "lighting",
     ):
         if section in config:
             lines.append(f"[{section}]")

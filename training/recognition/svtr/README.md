@@ -56,7 +56,7 @@ $$
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \
-  --recipe mixed --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32 --color
+  --recipe mixed --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32
 uv run --locked -m training evaluate --run svtr01
 uv run --locked -m training.benchmark all --models training/output/svtr01/models \
   --by-province --output training/output/svtr01/benchmarks
@@ -76,7 +76,7 @@ uv run --locked -m training.benchmark all --models training/output/svtr01/models
 
 ```bash
 uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe mixed \
-  --svtr-guidance --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 --color \
+  --svtr-guidance --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 \
   --resume-from svtr01 --run svtr01-restart
 ```
 

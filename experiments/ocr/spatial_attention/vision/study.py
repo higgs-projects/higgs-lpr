@@ -158,7 +158,7 @@ def fit(args, root, previous, arm, run, index, prepared):
 
 
 def evaluate(run, root, previous, reference):
-    for key in ("clpd", "crpd", "ccpd2020", "cblprd", "ccpd2019", "internal"):
+    for key in ("crpd", "ccpd2020", "cblprd", "ccpd2019", "internal"):
         if key == "internal":
             if not (run / "test.json").is_file():
                 execute(run, "training", "evaluate", "--run", run.name)

@@ -20,7 +20,7 @@ def paired_recipes(base, arms):
         raise ValueError("Paired studies require a real, province-balanced base recipe")
     if "max_province_share" not in base["sampling"]:
         raise ValueError("Paired studies require a base recipe with a province cap")
-    if {"scene", "special", "deformation", "jitter"} & base.keys():
+    if {"scene", "special", "deformation", "jitter", "blur", "lighting"} & base.keys():
         raise ValueError("Paired studies require an unmodified base recipe")
     recipes = {}
     for arm, name in arms.items():
@@ -34,7 +34,7 @@ def paired_recipes(base, arms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--arm", choices=list("BCDEF"), help="choose a study arm")
+    group.add_argument("--arm", choices=list("ABCDEF"), help="choose a study arm")
     group.add_argument("--delta", help="apply a named change such as crop_jitter")
     parser.add_argument("--plan", type=Path, help="export the exact resolved arm from a saved plan.json")
     parser.add_argument("--output", type=Path, help="write a new TOML file instead of printing")
@@ -54,6 +54,8 @@ def main():
             if opts.delta:
                 policy = compose(base, resolve(opts.delta))
             else:
+                if opts.arm not in study["arms"]:
+                    parser.error("A has no training recipe in the default study. Use --plan for a trained A.")
                 policy = paired_recipes(base, {opts.arm: study["arms"][opts.arm]})[opts.arm]
         content = standalone(policy)
         if opts.output:

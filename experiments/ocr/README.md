@@ -57,7 +57,7 @@
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 141,109 | 1,985 | 24,447 | 143,489 | 13,186 | 0 |
 
-复现时以原运行的 `plan.json`、`orders.json`、冻结清单和代码快照为准。当前 [mixed 配方](../../training/recipes/mixed.toml)只选择前四个公开来源。`custom` 现仅用于测试，不能把这批旧权重在重叠样本上的结果计入独立成绩。
+旧实验产物已清空。精确复现需要原运行的 `plan.json`、`orders.json`、冻结清单和代码快照为准。当前 [mixed 配方](../../training/recipes/mixed.toml)只选择 CCPD2019、CCPD2020 和 CRPD。`custom` 现仅用于测试，不能把这批旧权重在重叠样本上的结果计入独立成绩。
 
 ### 运行三模型队列
 
@@ -129,7 +129,7 @@ uv run --locked --no-sync -m experiments.launch status monitor ocr-next
 | `matrices/<来源>/<网络>/<组名>.csv` | 行为真实省份，列为预测首字，含其他字符、空读和无有效裁图 |
 | `plan.json`、`orders.json` | 配方参数、输入摘要、每轮样本分布和顺序摘要 |
 
-CCPD2019、CCPD2020、CRPD、CLPD、CBLPRD 合成验证集和内部测试集分别计分。各训练组与汇总目录同级。例如 `ocr-next-cnn-ctc-b.log` 记录进度，`ocr-next-cnn-ctc-b/` 下的 `run.json`、`recognition/` 和 `models/` 分别保存配置、断点与最佳权重、ONNX。
+CCPD2019、CCPD2020、CRPD、CBLPRD 合成验证集和内部测试集分别计分。各训练组与汇总目录同级。例如 `ocr-next-cnn-ctc-b.log` 记录进度，`ocr-next-cnn-ctc-b/` 下的 `run.json`、`recognition/` 和 `models/` 分别保存配置、断点与最佳权重、ONNX。
 
 用验证集选定方案后，可直接验收该组的全量权重。要在新数据上重训，可[导出该组完整配方](recipes/README.md#把实验配方交给正式训练)。逐层解冻、首字监督等网络训练策略需单独确认。
 

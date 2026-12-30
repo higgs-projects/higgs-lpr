@@ -30,6 +30,12 @@ class PublicSourceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.enterContext(patch.dict(os.environ, {"PLATE_ROOT": str(self.root)}, clear=True))
+        config = self.root / "legacy.toml"
+        config.write_text(
+            '[tasks]\ndetector="manifests/detection"\nrecognition="manifests/recognition"\n'
+            'color="manifests/color"\nclpr="datasets/clpr"\nglpd="datasets/glpd"\ncustom="datasets/custom"\n'
+        )
+        os.environ["PLATE_CONFIG"] = str(config)
         cfg = settings()
         fixtures(cfg)
         self.originals = self.root / "originals"

@@ -270,7 +270,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_incomplete_recheck_clears_approval(self):
         digest = self.review()
-        (self.folder / "benchmarks/v2/clpd.province.json").unlink()
+        (self.folder / "benchmarks/v2/crpd.province.json").unlink()
         with self.assertRaisesRegex(ValueError, "Invalid acceptance evidence"):
             accept(self.folder, self.roles, self.root)
         self.assertEqual(read(self.folder / "acceptance.json")["status"], "failed")
@@ -315,7 +315,7 @@ class ReleaseTests(unittest.TestCase):
                 write_json(path, dict(row, **change))
                 assess(self.folder, self.roles, self.root)
         write_json(path, row)
-        (self.root / "datasets/clpd/index.jsonl").write_text("changed")
+        (self.root / "datasets/crpd/index.jsonl").write_text("changed")
         with self.assertRaises(ValueError):
             assess(self.folder, self.roles, self.root)
 
@@ -446,7 +446,7 @@ class FormalTrainingTests(unittest.TestCase):
         self.assertEqual((folder / "formal.toml").read_bytes(), profile.read_bytes())
         report = read(folder / "acceptance.json")
         self.assertEqual(report["status"], "failed")
-        self.assertEqual(len(report["scores"]), 6)
+        self.assertEqual(len(report["scores"]), len(SOURCES) + 1)
         self.assertEqual(report["scores"]["internal"]["plates"], 3)
         self.assertEqual(report["reference"], "clearlpr")
         with patch("training.benchmark.benchmark") as replay, self.assertRaises(SystemExit):

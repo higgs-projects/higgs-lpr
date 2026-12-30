@@ -1,6 +1,6 @@
 [dataset]
 task = "recognition"
-sources = ["ccpd2019", "ccpd2020", "crpd", "clpr"]
+sources = ["ccpd2019", "ccpd2020", "crpd"]
 seed = 3912
 
 [sampling]

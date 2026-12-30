@@ -25,23 +25,10 @@
 | --- | --- | --- | --- |
 | 原版及仓库模型作参考 | 不训练，直接读取现有权重 | 不重新选轮 | 同一批公开测试牌，按来源分开报 |
 | 第一个对照实验 | CCPD2019、CCPD2020、CRPD 的 train，比较自然补抽与省份均衡 | 三库固定 val | 内部 test 和公开评测分开报 |
-| 补充实拍或合成牌 | 上述三库加 CLPR、GLPD 或 CBLPRD，具体见[配方表](#换数据做实验) | 沿用三库 val | 与对照组完全相同 |
+| 补充合成牌 | 上述三库加 CBLPRD，具体见[配方表](#换数据做实验) | 沿用三库 val | 与对照组完全相同 |
 | 检查实际使用效果 | 不拿自采测试图训练 | 不用自采测试图调参数 | 最后用独立的 [custom](../training/data/README.md#custom) 复核 |
 
-**公开评测**逐个测 CCPD2019（保留 Blur）、CCPD2020、CRPD、CLPD。CBLPRD 的合成验证集单列。CLPR 用来补训练图，CLPD 整库留作测试。[各划分数量](../training/data/README.md#训练验证测试清单)和[各来源评测数量](../training/data/README.md#分来源评测)不同，不能把两张表相加。
-
-<details>
-<summary>旧实验到底用了哪些训练图？为什么同叫 mixed，数量却不同？</summary>
-
-| 保存的运行记录 | 读号训练池 | 选模型 |
-| --- | --- | --- |
-| 三模型 mixed-01 基线、spatial-02、ocr-05 的 B–F | [324,216 块，含历史 custom](ocr/README.md#复现-ocr-05-实验) | 22,438 块验证牌 |
-| spatial-03、spatial-04 | 从上面划出 16,312 块做开发集，剩下 307,904 块训练 | 固定验证集和开发集共同选轮 |
-| context-06 的 frozen 组 | 310,102 块。CCPD2019 141,109、CCPD2020 1,985、CRPD 23,472、CLPR 143,536，不含 custom | 按验证集整牌正确数选轮 |
-
-数字来自各组的 `run.json`。训练池大小是可选样本数，每轮实际抽取 262,144 次。三批数据都没有加入合成训练图。旧组与新组相差的不止网络结构，不能将跨轮涨跌全部归因于某一层。
-
-</details>
+**公开评测**逐个测 CCPD2019（保留 Blur）、CCPD2020、CRPD。CBLPRD 的合成验证集单列。[各划分数量](../training/data/README.md#训练验证测试清单)和[各来源评测数量](../training/data/README.md#分来源评测)不同，不能把两张表相加。
 
 ## 先测现有模型
 
@@ -63,7 +50,7 @@ uv run --locked -m experiments.run reference --model all --source crpd --limit 2
 uv run --locked -m experiments.run compare training/output/check-01
 ```
 
-`--model all` 依次试六个现成模型。只看原版时填 `cnn_ctc_ref` 或 `clearlpr`。`--source crpd` 选 CRPD，`--limit 2` 只读前两张图，一张图可以有多块牌。`--output` 是新建的报告目录，已有目录不会被覆盖。
+`--model all` 依次试已有权重的模型。只看原版时填 `cnn_ctc_ref` 或 `clearlpr`。`--source crpd` 选 CRPD，`--limit 2` 只读前两张图，一张图可以有多块牌。`--output` 是新建的报告目录，已有目录不会被覆盖。
 
 <details>
 <summary>3. 保存完整的参考成绩（全量评测，耗时较长）</summary>
@@ -76,7 +63,7 @@ uv run --locked -m experiments.run reference --model cnn_ctc_ref --source all --
 uv run --locked -m experiments.run compare training/output/ref-clear training/output/ref-ctc
 ```
 
-`--source all` 指五个公开来源。也可以只选 `ccpd2019`、`ccpd2020`、`crpd`、`clpd` 或 `cblprd`。`--workers` 控制 CPU 并行数，默认 1。上游模型的训练样本未逐张核实，排名只说明这些权重在指定数据上的表现。
+`--source all` 指四个公开来源。也可以只选 `ccpd2019`、`ccpd2020`、`crpd` 或 `cblprd`。`--workers` 控制 CPU 并行数，默认 1。上游模型的训练样本未逐张核实，排名只说明这些权重在指定数据上的表现。
 
 </details>
 
@@ -173,11 +160,11 @@ uv run --locked -m experiments.run compare training/output/ref-clear training/ou
 | 省份均衡有用吗 | `baseline` → `balanced` | 主库不变。前者按图等概率补抽，后者提高少见省份的权重，并限制同号重复 |
 | 合成图有用吗 | `balanced` → `synthetic` | 主库加每轮 43,008 张 CBLPRD 训练裁图 |
 | 多练错题有用吗 | `synthetic` → `hard_examples` | 数据不变。把参考模型在训练集上读错的样本补抽权重乘 5 |
-| 有更多实拍图后，合成图还有用吗 | `mixed` → `mixed_glpd` 或 `mixed_cblprd` | 两边都用主库和 CLPR。实验组每轮加入 15,500 张 GLPD 或 14,336 张 CBLPRD |
+| 单省限额下合成图还有用吗 | `mixed` → `mixed_cblprd` | 两组单省上限均为 30%，实验组每轮加入 14,336 张 CBLPRD |
 
 需要小规模预试时，可在 `training train` 中去掉 `--recipe`，改用 `--recognition-prefix-cap 5000 --seed 3912`。在上述主清单中会保留 31,077 张。训练步数会改变，结果应单列。
 
-补充源需[单独准备](../training/data/README.md#clpr-与-glpd)，用 CBLPRD 训练还需准备 `datasets/cblprd/crops/`。`mixed` 还限制单省最多占 30%，直接和 `balanced` 比会同时改变数据来源和采样方式。要单独看 GLPD 的影响，用 `mixed` 和 `mixed_glpd`，保持验证集、测试集和训练步数一致，按省报告结果。[查看全部配方](../training/recipes/README.md)。
+使用 CBLPRD 补充训练时，准备 `datasets/cblprd/crops/`。详见[配方表](../training/recipes/README.md)。
 
 <details>
 <summary>如何比较是否补抽困难样本</summary>
