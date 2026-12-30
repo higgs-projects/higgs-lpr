@@ -31,7 +31,7 @@ Python 模式支持 `--crop` 直接读裁图、`--retry` 在漏检时换尺寸�
 
 省略图片路径时，整车 Demo 和测速都读取这张照片。默认由检测器预测四角。仅在省略图片且显式指定 `--crop` 时，使用原图标注四角模拟裁好的输入。封面蓝牌是另一个[合成示例](../docs/demo.png)，可用 `uv run --locked --no-group train -m tests.demo docs/demo.png` 识别。
 
-## 试用端侧实验模型
+## 试用导出模型
 
 ```bash
 models=training/output/exp01/models
@@ -41,10 +41,10 @@ uv run --no-group train -m tests.latency /path/to/car.jpg --models "$models" --t
 
 整车模式需要两份 ONNX 和 `interface.json`。测速只读检测分最高的车牌，分别统计定位、校正、读号及合计耗时的 P50 和 P95，排除文件读取、会话初始化与预热。
 
-识别器和检测器分别训练时，可指定各自的模型目录。默认根据预测四角校正。传入 `--box` 时使用四角外接矩形，`--ptn` 则用[角点回归器](../training/geometry/README.md)校正该矩形，两者互斥。
+识别器和检测器分别训练时，可指定各自的模型目录。默认根据预测四角校正。传入 `--box` 时使用四角外接矩形。
 
 ```bash
 uv run --locked --no-group train -m tests.demo /path/to/car.jpg \
-  --models training/output/trans01/models --detector-models models \
-  --ptn training/output/ptn01/models/ptn.onnx
+  --models training/output/svtr01/models --detector-models models \
+  --box
 ```

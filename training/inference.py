@@ -62,7 +62,7 @@ class RecognitionModel:
         self.alphabet = spec.alphabet
         self.net = session(self.path, threads)
         # Preserve the upstream ClearLPR graph and its original tensor names.
-        self.has_color = self.recognizer != "clearlpr"
+        self.has_color = self.recognizer != "clearlpr_ref"
         self.input_name = "image" if self.has_color else "images"
         outputs = ["characters", "colors"] if self.has_color else ["logits"]
         w, h = self.size
@@ -100,10 +100,6 @@ class RecognitionModel:
         scores = 1 / np.exp(logits[0] - logits[0].max(1, keepdims=True)).sum(1)
         mean = float(scores[keep].mean()) if number else 0.0
         return number, color, mean
-
-
-# Archived experiment scripts import this class by its original name.
-Reader = RecognitionModel
 
 
 def rectify(image, quad, size=(160, 64)):

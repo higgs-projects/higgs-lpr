@@ -159,7 +159,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual((stats["exact"], stats["raw_crop"]["exact"], model.read.call_count), (1, 0, 2))
         self.assertEqual(meter.report()["prefix_macro_accuracy"], 1)
         self.assertEqual(measure(row, im, model, layout="raw")["exact"], 0)
-        model.recognizer = "spatial_attention"
+        model.recognizer = "clearlpr"
         model.read.reset_mock()
         measure(row, im, model)
         self.assertEqual(model.read.call_count, 1)

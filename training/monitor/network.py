@@ -49,7 +49,7 @@ def stages(name):
             ("高度平均 → CTC", "text"),
             ("全局平均 → 底色", "color"),
         ]
-    if name == "spatial_attention":
+    if name == "clearlpr":
         return [
             ("卷积下采样", "trunk.0 trunk.1"),
             ("残差特征", "trunk.2 trunk.3 trunk.4 trunk.5 trunk.6"),
@@ -61,12 +61,7 @@ def stages(name):
         ]
     if name == "cnn_ctc":
         return [("卷积主干", "trunk"), ("最大池化 → CTC", "pool text"), ("卷积 → 底色", "color")]
-    return [
-        ("MobileViT 编码器", "encoder"),
-        ("视觉适配器", "adapter"),
-        ("自回归解码 × 8", "decoder"),
-        ("全局平均 → 底色", "color"),
-    ]
+    raise ValueError(f"Unknown recognizer: {name}")
 
 
 def architecture(name, args):
@@ -75,14 +70,11 @@ def architecture(name, args):
     from training.recognition.export import RECOGNITION_MODELS
 
     torch.set_num_threads(1)
-    if name == "spatial_attention":
+    if name == "clearlpr":
         width = args.get("recognition_width", 128)
         if not isinstance(width, int) or not 1 <= width <= 4096:
             raise ValueError("Invalid width")
         net = RECOGNITION_MODELS[name](width)
-        mode = (args.get("study_optimizer") or {}).get("prefix")
-        if mode in ("isolated", "gated"):
-            net.spatial.slot_context.configure_prefix(mode)
     else:
         net = RECOGNITION_MODELS[name]()
     # A single blank input captures actual tensor shapes, including residual and attention blocks.
@@ -112,7 +104,7 @@ def architecture(name, args):
     nodes[-2]["output"] = list(chars.shape)
     nodes[-1]["output"] = list(colors.shape)
     nodes[-1]["branch"] = "color"
-    text = {"svtr": 4, "cnn_ctc": 1, "spatial_attention": 3, "translprnet": 1}[name]
+    text = {"svtr": 4, "cnn_ctc": 1, "clearlpr": 3}[name]
     for node in nodes[text:-1]:
         node["branch"] = "text"
     count = sum(p.numel() for p in net.parameters())

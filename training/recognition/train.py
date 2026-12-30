@@ -1,4 +1,4 @@
-"""Full training of CNN-CTC, SVTR and TransLPRNet using the same sample protocol."""
+"""Full training of CNN-CTC and SVTR-T using the same sample protocol."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -16,20 +16,18 @@ from training.sampling.augmentation import Augmenter, enabled
 from training.sampling.sampler import epoch_order
 from training.sampling.samples import training_samples
 
-from . import INPUTS, WEIGHTS
+from . import CHECKPOINT_FILES, INPUTS
 from .cnn_ctc.net import CNNCTC
 from .color import fine_tune
-from .images import inputs
-from .labels import decode, targets
+from .labels import decode
 from .layers import ctc
 from .layers.color import class_weights, color_loss
 from .layers.ctc import sequence_loss
 from .svtr import checkpoint
 from .svtr.guidance import SemanticGuidance
 from .svtr.net import SVTR
-from .translprnet.net import TransLPRNet, text_loss
 
-MODELS = {"cnn_ctc": CNNCTC, "svtr": SVTR, "translprnet": TransLPRNet}
+MODELS = {"cnn_ctc": CNNCTC, "svtr": SVTR}
 
 
 def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
@@ -40,10 +38,7 @@ def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
         images = pool.map(lambda item: item.read(spec.size), items)
         if augment is not None:
             images = augment(np.stack(list(images)), group)
-        if spec.ctc:
-            pixels = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous()
-        else:
-            pixels = inputs([im[:, :, ::-1].copy() for im in images]).contiguous()
+        pixels = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous()
         labels = torch.tensor([item.color for item in items])
         yield pixels.to(device), [item.number for item in items], labels
 
@@ -93,12 +88,8 @@ def fit(model, args, folder):
     if guidance is not None:
         params.extend(guidance.parameters())
         warmup = min(1000, ceil(budget / batch))
-    lr = 0.001 if args.ctc_scratch else 0.0001
-    if key == "translprnet":
-        optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    else:
-        lr = 0.0005 if key == "svtr" else lr
-        optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=0.05 if key == "svtr" else 0.005)
+    lr = 0.0005 if key == "svtr" else (0.001 if args.ctc_scratch else 0.0001)
+    optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=0.05 if key == "svtr" else 0.005)
     recovery = {}
     if getattr(args, "resume_from", None):
         recovery = json.loads((folder.parent / "run.json").read_bytes())["recovery"]
@@ -175,13 +166,9 @@ def fit(model, args, folder):
                     ):
                         sequence = sequence.detach()
                     ocr = 0.1 * sequence_loss(logits, numbers).to(device) + guidance.loss(sequence, numbers)
-                elif spec.ctc:
+                else:
                     logits, scores = model(images)
                     ocr = sequence_loss(logits, numbers).to(device)
-                else:
-                    labels_text = targets(numbers).to(device)
-                    logits, scores = model(images, labels_text)
-                    ocr = text_loss(logits, labels_text)
                 loss = ocr + 0.2 * color_loss(scores, colors, weights)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(params, 2.0, error_if_nonfinite=True)
@@ -230,7 +217,7 @@ def fit(model, args, folder):
             if score > best:
                 best = score
                 report["selected"] = epoch
-                model.save(folder / WEIGHTS[key].name)
+                model.save(folder / CHECKPOINT_FILES[key])
             checkpoint.write_report(folder, report)
             seen, total_loss, elapsed = 0, 0.0, 0.0
             if resumable:
@@ -243,7 +230,7 @@ def train(args, folder):
     name = args.recognizer
     cls = MODELS[name]
     spec = INPUTS[name]
-    path = folder / WEIGHTS[name].name
+    path = folder / CHECKPOINT_FILES[name]
     initial = args.recognition_weights
     model = cls.restore(initial) if initial else cls()
     if not args.color_only:

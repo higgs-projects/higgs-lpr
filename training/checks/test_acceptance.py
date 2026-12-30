@@ -37,7 +37,7 @@ class ReleaseTests(unittest.TestCase):
             self.folder / "models",
         ):
             path.mkdir(parents=True, exist_ok=True)
-        write_json(self.library / "selection.json", dict(recognizer="spatial_attention"))
+        write_json(self.library / "selection.json", dict(recognizer="clearlpr"))
         net, model = recognition_path(MODELS, "cnn_ctc")
         files = read(model.parent / "source.json")["artifacts"]
         for name in files:
@@ -156,7 +156,7 @@ class ReleaseTests(unittest.TestCase):
             publish(self.folder, library=self.library, confirm="yes")
         self.assertFalse((self.library / "recognition").exists())
         publish(self.folder, library=self.library, confirm=digest)
-        self.assertEqual(read(self.library / "selection.json")["recognizer"], "spatial_attention")
+        self.assertEqual(read(self.library / "selection.json")["recognizer"], "clearlpr")
         _, path = recognition_path(self.library, "cnn_ctc")
         source = read(path.parent / "source.json")
         self.assertEqual(source["acceptance_sha256"], digest)
@@ -344,6 +344,10 @@ class ReleaseTests(unittest.TestCase):
             ("cnn_ctc", 2, 3, "cpu"),
         )
         self.assertEqual(args.formal["sha256"], file_sha256(path))
+        opts.device = "cuda"
+        cuda, snapshot = resolve(opts, output)
+        self.assertEqual(cuda.recognition_device, "cuda")
+        self.assertEqual(snapshot, path.read_bytes())
         with patch("training.pipeline.run_pipeline") as train:
             run(opts, output)
             train.assert_not_called()
@@ -367,7 +371,7 @@ class ReleaseTests(unittest.TestCase):
                 file_sha256(dest / item["file"]), file_sha256(self.folder / "models" / item["file"])
             )
         with self.assertRaises(ValueError):
-            stage(self.root / "wrong", candidate=self.folder, recognizer="spatial_attention", mobile=True)
+            stage(self.root / "wrong", candidate=self.folder, recognizer="clearlpr", mobile=True)
 
 
 class FormalTrainingTests(unittest.TestCase):
@@ -432,7 +436,7 @@ class FormalTrainingTests(unittest.TestCase):
         )
         profile = root / "cpu.toml"
         profile.write_text(
-            'recognizer="spatial_attention"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=2\n'
+            'recognizer="clearlpr"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=2\n'
         )
         with (
             patch("training.benchmark.load_image", return_value=np.zeros((48, 160, 3), np.uint8)),
@@ -448,7 +452,7 @@ class FormalTrainingTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertEqual(len(report["scores"]), len(SOURCES) + 1)
         self.assertEqual(report["scores"]["internal"]["plates"], 3)
-        self.assertEqual(report["reference"], "clearlpr")
+        self.assertEqual(report["reference"], "clearlpr_ref")
         with patch("training.benchmark.benchmark") as replay, self.assertRaises(SystemExit):
             main(["accept", "--run", "tiny", "--measure"])
         replay.assert_not_called()

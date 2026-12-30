@@ -5,10 +5,10 @@ import json
 import torch
 
 from training import file_sha256
-from training.recognition import WEIGHTS
+from training.recognition import CHECKPOINT_FILES
 
 INTERVAL = 512
-BEST = WEIGHTS["svtr"].name
+BEST = CHECKPOINT_FILES["svtr"]
 
 
 def verify_parent(parent, meta, best_only):

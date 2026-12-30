@@ -76,7 +76,7 @@ public final class MainActivity extends ComponentActivity {
             else if(!review) showCamera();
         });
         try {
-            current=Recognizer.load(getAssets(),recognizers,getPreferences(MODE_PRIVATE).getString("recognizer",null));
+            current=Recognizer.load(getAssets(),recognizers,Recognizer.savedId(getPreferences(MODE_PRIVATE)));
         } catch(IOException|org.json.JSONException e){
             toast("识别模型清单无法读取，请重新安装应用");
             finish();
@@ -252,7 +252,7 @@ public final class MainActivity extends ComponentActivity {
                 runOnUiThread(()->{
                     if(id!=generation)return;
                     current=next;
-                    getPreferences(MODE_PRIVATE).edit().putString("recognizer",current.id()).apply();
+                    getPreferences(MODE_PRIVATE).edit().putString(Recognizer.PREFERENCE,current.id()).apply();
                     if(photo==null)showCamera();
                     else {photoEntries.clear();showResults(photo,results,0,title.getText().toString());}
                 });

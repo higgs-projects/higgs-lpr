@@ -1,5 +1,6 @@
-"""Read-only snapshots of recognition experiments. No access to training images or torch weights."""
+"""Read-only snapshots of recognition runs. No access to training images or torch weights."""
 
+import fcntl
 import json
 import math
 import re
@@ -10,7 +11,7 @@ from training import OUTPUT
 
 SOURCE_NAMES = ("ccpd2019", "ccpd2020", "crpd", "cblprd")
 PROGRESS = re.compile(r"^(\w+) (\d+) (\d+) / (\d+) loss=(\d+\.\d+) (\d+\.\d+) plates/s$", re.MULTILINE)
-FEATURES = re.compile(r"^spatial_attention (train|val) features (\d+) \S+$", re.MULTILINE)
+FEATURES = re.compile(r"^clearlpr (train|val) features (\d+) \S+$", re.MULTILINE)
 GPU = re.compile(r"^\S+ (?:[\w.-]+ )?GPU (\d+) GPU-[\da-fA-F-]+", re.MULTILINE)
 FIELDS = ("epoch", "trained", "loss", "seconds", "plates", "exact", "province_accuracy",
           "color_accuracy", "non_wan_accuracy", "prefix_macro_accuracy", "province_macro_accuracy")
@@ -130,7 +131,7 @@ def scores(folder):
 
 
 def snapshot(folder, now):
-    from .reports import evaluation, report_file
+    from .reports import evaluation
 
     meta = read(folder / "run.json")
     args = meta.get("args", {})
@@ -144,7 +145,7 @@ def snapshot(folder, now):
         return None
     text, batches = progress(log, model)
     gpu = GPU.search(text)
-    live = read(rec / "progress.json") if model == "spatial_attention" else {}
+    live = read(rec / "progress.json") if model == "clearlpr" else {}
     batches = live_batches(live) or batches
     validation = read(rec / "validation.json")
     epochs = [
@@ -170,7 +171,7 @@ def snapshot(folder, now):
     goal = args["recognition_epochs"]
     completed = epochs[-1]["epoch"] if epochs else 0
     current = batches[-1] if batches and batches[-1]["epoch"] > completed else None
-    features = feature_progress(meta, text, live, completed or current) if model == "spatial_attention" else {}
+    features = feature_progress(meta, text, live, completed or current) if model == "clearlpr" else {}
     extracting = next((s for s, f in features.items() if not f["done"]), None)
     tested = scores(folder)
     status = evaluation(folder, meta, tested)
@@ -192,12 +193,10 @@ def snapshot(folder, now):
     else:
         phase = "准备中"
     if now - last > 300 and phase not in ("已完成", "运行异常"):
-        from .queues import held
-
         # Formal jobs can spend several minutes evaluating one source without writing logs.
         if not held(folder.parent / ".locks" / f"run-{folder.name}.lock"):
             phase = "等待更新"
-    recipe = (meta.get("study") or {}).get("recipe") or args.get("recipe")
+    recipe = args.get("recipe")
     recipe = recipe if isinstance(recipe, dict) else {}
     sampling = recipe.get("sampling") or {}
     return dict(
@@ -225,13 +224,22 @@ def snapshot(folder, now):
         batches=batches,
         tests=tested,
         evaluation=status,
-        diagnostics=modified(report_file(folder)) if model == "spatial_attention" else 0,
     )
 
 
-def dashboard(root=OUTPUT):
-    from .queues import queues
+def held(path):
+    # Never create a lock file or wait for the training process.
+    try:
+        with path.open("rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
 
+
+def dashboard(root=OUTPUT):
     data = []
     for path in root.glob("*/run.json"):
         try:
@@ -248,10 +256,9 @@ def dashboard(root=OUTPUT):
     from .diagnostic import published, state
 
     services = list(published()) if root == OUTPUT else []
-    stages = queues(root, data)
     for row in [*data, *services]:
         row["analysis"] = state(row, root)
-    return {"runs": data, "queues": stages, "published": services}
+    return {"runs": data, "published": services}
 
 
 def runs(root=OUTPUT):

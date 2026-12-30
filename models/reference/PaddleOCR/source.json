@@ -1,0 +1,9 @@
+{
+  "action": "reference",
+  "repository": "https://github.com/PaddlePaddle/PaddleOCR",
+  "checkpoint": "rec_svtr_tiny_none_ctc_ch_train.tar",
+  "url": "https://paddleocr.bj.bcebos.com/PP-OCRv3/chinese/rec_svtr_tiny_none_ctc_ch_train.tar",
+  "checkpoint_sha256": "cb0454a2fe8f30fd854868dea3785833423a2393f25e448aa3bbfb9cb29d1cdc",
+  "local_file": "svtr_t_ch.tar",
+  "purpose": "chinese_text_backbone_transfer"
+}

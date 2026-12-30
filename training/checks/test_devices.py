@@ -16,7 +16,7 @@ from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
 from training.inference import RecognitionModel
-from training.recognition import SPATIAL_ATTENTION_WEIGHTS
+from training.recognition import CLEARLPR_WEIGHTS
 
 
 class DeviceTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual((both.detector_device, both.recognition_device), ("mps", "mps"))
         split = parse_args(base + ["--recognition-device", "cpu"])
         self.assertEqual((split.detector_device, split.recognition_device), ("mps", "cpu"))
-        for key in ("spatial_attention", "cnn_ctc"):
+        for key in ("clearlpr", "cnn_ctc"):
             color = parse_args(base + ["--target", "recognition", "--recognizer", key, "--color-only"])
             self.assertEqual(color.recognition_device, "mps")
 
@@ -40,7 +40,7 @@ class DeviceTests(unittest.TestCase):
             cfg = settings()
             fixtures(cfg)
             work = Path(tmp) / "output/unit/recognition"
-            options = ["--recognition-width", "512"] if key == "spatial_attention" else []
+            options = ["--recognition-width", "512"] if key == "clearlpr" else []
             main(
                 [
                     "train",
@@ -73,20 +73,20 @@ class DeviceTests(unittest.TestCase):
             self.assertTrue(
                 all(v.device.type == "cpu" for v in checkpoint.get("state_dict", checkpoint).values())
             )
-            if key == "spatial_attention":
-                from training.recognition.spatial_attention.net import spatial_state
+            if key == "clearlpr":
+                from training.recognition.clearlpr.net import spatial_state
 
-                before = spatial_state(SPATIAL_ATTENTION_WEIGHTS)
+                before = spatial_state(CLEARLPR_WEIGHTS)
                 for name in ("trunk.0.conv.weight", "spatial.attn_proj.weight"):
                     self.assertTrue(torch.equal(before[name], checkpoint[name]))
                 name = "spatial.classifier.weight"
                 self.assertFalse(torch.equal(before[name], checkpoint[name]))
 
-    def test_spatial_attention_cpu(self):
-        self.check_training("cpu", "spatial_attention")
+    def test_clearlpr_cpu(self):
+        self.check_training("cpu", "clearlpr")
 
     @unittest.skipUnless(torch.backends.mps.is_available(), "MPS unavailable")
     def test_mps_training(self):
-        for key in ("spatial_attention", "cnn_ctc"):
+        for key in ("clearlpr", "cnn_ctc"):
             with self.subTest(model=key):
                 self.check_training("mps", key)

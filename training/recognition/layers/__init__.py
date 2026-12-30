@@ -1,1 +1,1 @@
-"""Shared recognition layers. ClearLPR-derived blocks, backbone and spatial head use ../spatial_attention/LICENSE."""
+"""Shared CTC and colour layers for the plate recognition networks."""

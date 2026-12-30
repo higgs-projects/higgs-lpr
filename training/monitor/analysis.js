@@ -57,8 +57,28 @@ function renderAnalysis(report) {
   const same=d=>d.a===d.b;
   const chosen=id=>$(id).value;
 
+  // Use the same aligned first character as the matrix. Preserve source and subset filters.
+  function prefixShortcut(id, truth, predicted) {
+    const button=$(id);
+    const count=all.filter(({s,pos,a,b})=>pos===1 && a===truth && b===predicted &&
+      (!chosen("datasetPick") || s.source===chosen("datasetPick")) &&
+      (!chosen("subsetPick") || (s.subset||"-")===chosen("subsetPick"))).length;
+    button.disabled=!count;
+    button.textContent=truth+" → "+predicted+" ("+count+")";
+    button.onclick=()=>{
+      $("positionPick").value="1";
+      $("matchPick").value="";
+      regroup();
+      $("truthPick").value=truth;
+      $("predictionPick").value=predicted;
+      filter();
+    };
+  }
+
   // Keep the entire position's matrix visible when drilling down to a single pair.
   function regroup() {
+    prefixShortcut("wanChuan","皖","川");
+    prefixShortcut("chuanWan","川","皖");
     base=all.filter(({s,pos})=>pos===+chosen("positionPick") &&
       (!chosen("datasetPick") || s.source===chosen("datasetPick")) &&
       (!chosen("subsetPick") || (s.subset||"-")===chosen("subsetPick")));

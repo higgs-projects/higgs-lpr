@@ -8,47 +8,18 @@ const time = epoch => new Date(epoch * 1000).toLocaleTimeString("zh-CN", {hour12
 const value = (id, text) => { $(id).textContent = text; };
 const needed = x => Math.max(0, x.plates - Math.floor(x.plates / 200) - x.exact);
 let runs = [], active, paused = false, fetching = false, tab = "epochs";
-const arms = {classifier:"只调分类器", conv_frozen:"冻结上下文卷积",feature:"首字特征约束",conv_feature:"冻结卷积与特征约束",frozen:"冻结字符上下文",slow:"上下文低学习率",isolated:"首字独立建模",gated:"首字残差门控",attention:"注意力层解冻",last:"末段解冻",full:"全网络解冻",prefix:"首字独立监督",confusion:"易混淆汉字",jitter:"裁框扰动",combined:"联合优化",B:"省份配额",C:"场景分层",D:"字符形变",E:"特殊牌补抽",F:"联合优化"};
-let queues = [];
 function element(tag, cls, text) {
   const el = document.createElement(tag);
   el.className=cls;
   el.textContent=text;
   return el;
 }
-function renderPending(model) {
-  // A queue can advance before the dashboard sees the new run's first log.
-  const recorded=new Set(runs.map(r=>r.run));
-  const groups=[];
-  let count=0;
-  for(const q of queues) {
-    if(!["waiting","planned","running"].includes(q.state)) continue;
-    const current=q.state==="running" ? q.jobs.findIndex(j=>j.run===q.current) : -1;
-    const list=document.createElement("ol");
-    for(const job of q.jobs.slice(current+1)) {
-      if(job.network!==model || recorded.has(job.run)) continue;
-      recorded.add(job.run);
-      const title=arms[job.arm] || job.arm;
-      list.append(element("li","",job.arm.length===1 ? job.arm+" 组 · "+title : title));
-      count++;
-    }
-    if(!list.childElementCount) continue;
-    const dependency=q.state==="waiting" && q.after ? "等待 "+q.after+" 完成" : "";
-    const gpu=q.gpu==null ? "" : "GPU "+q.gpu;
-    groups.push(element("small","",[q.key,gpu,dependency].filter(Boolean).join(" · ")),list);
-  }
-  $("queues").hidden=!count;
-  value("summary",count+" 项");
-  $("jobs").replaceChildren(...groups);
-}
-
 const livePhases = ["训练中","验证中","提取训练特征","提取验证特征","评测中","准备中","颜色训练与导出","导出中"];
 const label = r => names[r.model] || r.model;
 const remembered = new Map();
 function selectRun(previous, requested){
   const menu=$("run"), model=$("model");
-  const current=queues.find(q=>q.state==="running" && runs.some(r=>r.run===q.current))?.current;
-  const preferred=runs.find(r=>r.run===previous) || runs.find(r=>r.run===current) ||
+  const preferred=runs.find(r=>r.run===previous) ||
     runs.find(r=>r.current && livePhases.includes(r.phase)) ||
     runs.find(r=>livePhases.includes(r.phase)) || runs[0];
   const type=requested || preferred.model;
@@ -330,7 +301,6 @@ function render(changed=false){
   const previous=active;
   active=runs.find(r=>r.run===$("run").value);
   if(!active) return;
-  renderPending(active.model);
   if(active.published){
     const header=element("div","row model","");
     header.append(element("strong","",label(active)),element("span","phase","已发布"),
@@ -339,13 +309,11 @@ function render(changed=false){
   } else card(active);
   for(const view of ["overview","network"]) document.querySelector('[data-view="'+view+'"]').hidden=!!active.published;
   $("analysisTab").hidden=!active.analysis;
-  $("diagnosticTab").hidden=!active.diagnostics;
   const tabButton=document.querySelector('#views [aria-pressed="true"]');
   if(tabButton.hidden || (previous?.published && changed && !active.published)){
     document.querySelector(active.published?'[data-view="analysis"]':'[data-view="overview"]').click();
   }
   if(!$("analysis").hidden) showAnalysis(active);
-  if(!$("diagnosis").hidden) showDiagnostics(active);
   if(active.published) return;
   if(!$("network").hidden) showNetwork(active);
   if(changed || (previous?.phase!==active.phase && active.phase==="评测中")) {
@@ -378,15 +346,14 @@ async function refresh(){
     names=next.titles || {};
     next.runs.push(...(next.published||[]));
     if(paused) return;
-    const changed=JSON.stringify(runs)!==JSON.stringify(next.runs) || JSON.stringify(queues)!==JSON.stringify(next.queues);
+    const changed=JSON.stringify(runs)!==JSON.stringify(next.runs);
     runs=next.runs;
-    queues=next.queues;
     $("message").hidden=runs.length>0;
     document.querySelector("article").hidden=!runs.length;
-    if(!runs.length) value("message","等待识别实验生成训练记录");
+    if(!runs.length) value("message","等待训练记录");
     if(changed){
       if(runs.length) selectRun($("run").value);
-      else {active=null; $("queues").hidden=true;}
+      else active=null;
     }
     value("poll","更新于 "+new Date().toLocaleTimeString("zh-CN",{hour12:false}));
   } catch {
@@ -411,7 +378,6 @@ for(const button of document.querySelectorAll("[data-view]")){
     }
     if(button.dataset.view==="network") showNetwork(active);
     else if(button.dataset.view==="analysis") showAnalysis(active);
-    else if(button.dataset.view==="diagnosis") showDiagnostics(active);
     else charts();
   };
 }

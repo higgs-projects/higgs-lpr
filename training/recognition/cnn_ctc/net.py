@@ -24,14 +24,16 @@ def backbone():
     return nn.Sequential(*layers)
 
 
-class CNNCTC(nn.Module):
-    """Three pooling stages retain 21 horizontal time steps after height reduction."""
+class CNNCTCReference(nn.Module):
+    """Upstream plate_color network. Preserve the original 78 logits and five colours."""
+
+    alphabet = ORIGINAL
 
     def __init__(self):
         super().__init__()
         self.trunk = backbone()
         self.pool = nn.MaxPool2d((5, 2), 1, (0, 1))
-        self.text = nn.Conv2d(128, len(SYMBOLS), 1)
+        self.text = nn.Conv2d(128, len(self.alphabet), 1)
         self.color = nn.Sequential(
             nn.Conv2d(128, 12, 3, stride=2),
             nn.BatchNorm2d(12),
@@ -47,9 +49,6 @@ class CNNCTC(nn.Module):
         logits = self.text(self.pool(visual)).squeeze(2).transpose(1, 2)
         return logits.contiguous(), self.color(visual)
 
-    def save(self, path):
-        torch.save(dict(state_dict=cpu_state(self), alphabet=SYMBOLS, colors=COLORS), path)
-
     @classmethod
     def restore(cls, path, device="cpu"):
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
@@ -58,14 +57,23 @@ class CNNCTC(nn.Module):
         if "cfg" in checkpoint:
             if tuple(checkpoint["cfg"]) != CHANNELS:
                 raise ValueError("Unexpected upstream CTC backbone")
-            state = convert_upstream(state)
-        elif checkpoint["alphabet"] != SYMBOLS or checkpoint["colors"] != COLORS:
+            state = convert_upstream(state, extend=cls.alphabet != ORIGINAL)
+        elif checkpoint["alphabet"] != cls.alphabet or checkpoint["colors"] != COLORS:
             raise ValueError("Incompatible CNNCTC label order")
         model.load_state_dict(state, strict=True)
         return model.to(device).eval()
 
 
-def convert_upstream(state):
+class CNNCTC(CNNCTCReference):
+    """Fine-tuning variant with eight additional symbols, retaining the original IDs."""
+
+    alphabet = SYMBOLS
+
+    def save(self, path):
+        torch.save(dict(state_dict=cpu_state(self), alphabet=self.alphabet, colors=COLORS), path)
+
+
+def convert_upstream(state, *, extend):
     """Translate the public layer names and add low-priority rows for extra training symbols."""
     names = {
         "feature": "trunk",
@@ -78,7 +86,7 @@ def convert_upstream(state):
     converted = {}
     for key, tensor in state.items():
         name, suffix = key.split(".", 1)
-        if name == "newCnn":
+        if name == "newCnn" and extend:
             if len(tensor) != len(ORIGINAL):
                 raise ValueError("Unexpected upstream CTC alphabet size")
             # Start below the maximum original logit for every feature vector.

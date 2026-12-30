@@ -313,7 +313,7 @@ struct RecognitionView: View {
             switch result {
             case .success(let refreshed):
                 recognizer = next
-                UserDefaults.standard.set(next.id, forKey: "recognizer")
+                UserDefaults.standard.set(next.id, forKey: "recognizer.v2")
                 if let refreshed {
                     index = 0
                     recordIDs = []

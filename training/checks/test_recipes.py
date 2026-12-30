@@ -1,4 +1,4 @@
-"""Deterministic sampling, protected holdouts and the four OCR training paths."""
+"""Deterministic sampling, protected holdouts and the OCR training paths."""
 
 import io
 import json
@@ -155,7 +155,7 @@ class RecipeTests(unittest.TestCase):
 
     def test_difficulty_uses_training_only(self):
         with self.file.open("a") as f:
-            f.write('[hard_examples]\nrecognizer="spatial_attention"\nweight=5\n')
+            f.write('[hard_examples]\nrecognizer="clearlpr"\nweight=5\n')
         with patch("training.inference.RecognitionModel.read", return_value=("", None, 0)) as read:
             info = preview(parse_args(["sample", *self.options()]))
         self.assertEqual(read.call_count, 3)
@@ -184,24 +184,30 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(report["non_wan_accuracy"], 0)
         self.assertIsNone(report["color_accuracy"])
 
-    def test_all_four_cpu_trainers_use_preview_order(self):
+    def test_all_cpu_trainers_use_preview_order(self):
         self.supplement()
         self.check_trainers(self.options("--cblprd", str(self.extra)))
 
-    def test_shared_recipe_with_online_augmentation(self):
+    def augmented_recipe(self):
         with self.file.open("a") as f:
             f.write(
                 'max_province_share=1\n[scene]\nfraction=0.5\n[special]\ncharacters="A警"\n'
                 "[deformation]\nsegments=8\nhorizontal=0.2\nvertical=0.045\n"
                 "[jitter]\nprobability=1\nshift_pixels=2\ncorner_pixels=1\n"
             )
-        opts = self.options()
+        return self.options()
+
+    def test_trainers_with_online_augmentation(self):
+        self.check_trainers(self.augmented_recipe())
+
+    def test_shared_recipe_with_online_augmentation(self):
+        opts = self.augmented_recipe()
         second = preview(parse_args(["sample", *opts, "--epoch", "2"]))
         plan = prepare(parse_args(["sample", *opts]), self.data, self.root, [1, 2])
         self.assertEqual(second["epochs"], plan["epochs"][1:])
         self.assertEqual(second["epochs"][0]["resampled"]["draws"], 6)
         self.assertIn("crpd", second["quality_thresholds"]["dark"])
-        self.check_trainers(opts)
+        self.assertEqual(set(second["quality_thresholds"]["dark"]), set(second["sources"]))
 
     def check_trainers(self, opts):
         with redirect_stdout(io.StringIO()) as log:

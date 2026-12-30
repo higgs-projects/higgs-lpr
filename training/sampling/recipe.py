@@ -1,16 +1,13 @@
 """Opt-in, model-independent OCR sampling recipes. No torch or model initialization here."""
 
 import hashlib
-import json
-import re
 import tomllib
 from pathlib import Path
 
 from training import ROOT
 from training.data.library import REAL_SOURCES
 
-DELTA_KEYS = {
-    "sampling": {"max_province_share"},
+OPTIONAL_SECTIONS = {
     "scene": {"fraction"},
     "blur": {"probability"},
     "lighting": {"probability"},
@@ -20,8 +17,8 @@ DELTA_KEYS = {
 }
 
 
-def validate_delta(section, values):
-    if section not in DELTA_KEYS or not isinstance(values, dict) or values.keys() != DELTA_KEYS[section]:
+def validate_section(section, values):
+    if section not in OPTIONAL_SECTIONS or not isinstance(values, dict) or values.keys() != OPTIONAL_SECTIONS[section]:
         raise ValueError(f"Invalid recipe section or options: {section}")
     for key, value in values.items():
         if key == "characters":
@@ -43,82 +40,6 @@ def validate_delta(section, values):
             valid = 0 < value <= 1
         if not valid:
             raise ValueError(f"Invalid {section}.{key}: {value!r}")
-
-
-def resolve_delta(name, folder):
-    """An include merges disjoint operations. Conflicts are never resolved by file order."""
-    files, sections = {}, {}
-
-    def visit(key):
-        if not isinstance(key, str) or not re.fullmatch("[a-z][a-z0-9_]*", key) or key in files:
-            raise ValueError(f"Invalid or repeated recipe include: {key!r}")
-        raw = (folder / f"{key}.toml").read_bytes()
-        files[key] = hashlib.sha256(raw).hexdigest()
-        config = tomllib.loads(raw.decode())
-        includes = config.pop("include", [])
-        if not isinstance(includes, list) or not (includes or config):
-            raise ValueError(f"Invalid recipe: {key}")
-        for child in includes:
-            visit(child)
-        for section, values in config.items():
-            validate_delta(section, values)
-            if section in sections:
-                raise ValueError(f"Conflicting recipe section: {section}")
-            sections[section] = values
-
-    visit(name)
-    return dict(name=name, files=files, **sections)
-
-
-def compose(base, delta):
-    """Merge only named policy changes, keeping the data sources and epoch budget fixed."""
-    recipe = dict(delta)
-    recipe["dataset"] = base["dataset"].copy()
-    recipe["sampling"] = {**base["sampling"], **delta.get("sampling", {})}
-    for name in (
-        "synthetic",
-        "hard_examples",
-        "scene",
-        "special",
-        "deformation",
-        "jitter",
-        "blur",
-        "lighting",
-    ):
-        if name in base:
-            if name in delta:
-                raise ValueError(f"Conflicting recipe section: {name}")
-            recipe[name] = base[name].copy()
-    validate_recipe({k: v for k, v in recipe.items() if k not in ("files", "name")})
-    return recipe
-
-
-def standalone(policy):
-    """Flatten a resolved policy into the restricted, single-level TOML training format."""
-    config = {k: v for k, v in policy.items() if k not in ("name", "files", "sha256", "path")}
-    validate_recipe(config)
-    lines = []
-    for section in (
-        "dataset",
-        "sampling",
-        "synthetic",
-        "hard_examples",
-        "scene",
-        "special",
-        "deformation",
-        "jitter",
-        "blur",
-        "lighting",
-    ):
-        if section in config:
-            lines.append(f"[{section}]")
-            for key, value in config[section].items():
-                lines.append(f"{key} = {json.dumps(value, ensure_ascii=False, allow_nan=False)}")
-            lines.append("")
-    text = "\n".join(lines)
-    if tomllib.loads(text) != config:
-        raise ValueError("Incomplete recipe export")
-    return text
 
 
 def load_recipe(name):
@@ -143,8 +64,8 @@ def validate_recipe(config):
         "hard_examples": {"recognizer", "weight"},
     }
     for group, values in config.items():
-        if group != "sampling" and group in DELTA_KEYS:
-            validate_delta(group, values)
+        if group in OPTIONAL_SECTIONS:
+            validate_section(group, values)
             continue
         if group not in allowed or not isinstance(values, dict) or values.keys() - allowed[group]:
             raise ValueError(f"Unknown recipe section or option in [{group}]")
@@ -192,8 +113,8 @@ def validate_recipe(config):
         if positive("synthetic", "samples_per_epoch") >= total:
             raise ValueError("Synthetic quota must be smaller than the epoch budget")
     if "hard_examples" in config:
-        if config["hard_examples"].get("recognizer") not in ("spatial_attention", "cnn_ctc"):
-            raise ValueError("Choose a published spatial_attention or cnn_ctc recognizer for hard examples")
+        if config["hard_examples"].get("recognizer") not in ("clearlpr", "cnn_ctc"):
+            raise ValueError("Choose a published clearlpr or cnn_ctc recognizer for hard examples")
         if positive("hard_examples", "weight") <= 1:
             raise ValueError("hard_examples.weight must exceed one")
 

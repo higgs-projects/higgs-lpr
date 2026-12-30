@@ -10,7 +10,7 @@ from importlib.metadata import version
 
 from . import OUTPUT, PRETRAINED, ROOT, file_sha256
 from .data.manifest import rectification_metadata
-from .recognition import INPUTS, WEIGHTS
+from .recognition import CHECKPOINT_FILES, INPUTS
 
 
 def initial(target, args):
@@ -47,10 +47,10 @@ def run_target(target, args, run):
     if args.action == "train":
         if target == "detector":
             from .detector.train import train
-        elif args.recognizer in ("cnn_ctc", "svtr", "translprnet"):
+        elif args.recognizer in ("cnn_ctc", "svtr"):
             from .recognition.train import train
-        elif args.recognizer == "spatial_attention":
-            from .recognition.spatial_attention.train import train
+        elif args.recognizer == "clearlpr":
+            from .recognition.clearlpr.train import train
         else:
             raise ValueError(f"No training recipe for {args.recognizer}")
         if args.tasks:
@@ -58,7 +58,7 @@ def run_target(target, args, run):
             args.data = args.tasks[target]
         torch.manual_seed(args.seed)
         train(args, work)
-        weights = work / ("best.pt" if target == "detector" else WEIGHTS[args.recognizer].name)
+        weights = work / ("best.pt" if target == "detector" else CHECKPOINT_FILES[args.recognizer])
     export(weights, run / "staging")
     return file_sha256(weights)
 

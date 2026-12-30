@@ -8,7 +8,6 @@
 <link rel="stylesheet" href="/monitor.css">
 <script defer src="/monitor.js"></script>
 <script defer src="/network.js"></script>
-<script defer src="/diagnostics.js"></script>
 <script defer src="/analysis.js"></script>
 </head>
 <body>
@@ -30,7 +29,6 @@
       <button data-view="overview" aria-pressed="true">训练概览</button>
       <button data-view="network" aria-pressed="false">网络结构</button>
       <button id="analysisTab" data-view="analysis" aria-pressed="false">模型诊断</button>
-      <button id="diagnosticTab" data-view="diagnosis" aria-pressed="false" hidden>皖川专项</button>
     </nav>
     <div id="analysis" hidden>
       <section id="analysisState" role="status"></section>
@@ -42,6 +40,8 @@
           <label>标注<select id="truthPick"></select></label>
           <label>预测<select id="predictionPick"></select></label>
           <label>样本<select id="matchPick"><option value="">全部</option><option value="wrong">字符读错</option><option value="plate">整牌读错</option><option value="right">字符读对</option></select></label>
+          <button id="wanChuan">皖 → 川</button>
+          <button id="chuanWan">川 → 皖</button>
           <button id="clearPick">重置</button>
         </div>
         <p id="sampleScope" class="muted"></p>
@@ -81,56 +81,6 @@
             <div id="stepChart"></div>
             <div id="sequenceNote" class="muted"></div>
           </div>
-        </section>
-      </div>
-    </div>
-    <div id="diagnosis" hidden>
-      <p role="status" id="diagStatus"></p>
-      <div id="diagBody" hidden>
-        <div class="row diagBar">
-          <h2>CCPD2019 · 皖川首字诊断</h2>
-          <select id="groupFilter" aria-label="筛选预测">
-            <option value="">全部样本</option><option value="皖川">皖 → 川</option>
-            <option value="皖皖">皖 → 皖</option><option value="川川">川 → 川</option>
-          </select>
-          <select id="sceneFilter" aria-label="筛选子集"></select>
-        </div>
-        <div class="charts">
-          <section>
-            <div class="row"><h2>首字特征 · PCA</h2>
-              <select id="projection" aria-label="选择特征层">
-                <option value="0">上下文前</option><option value="1" selected>本次上下文后</option>
-                <option value="2">原版上下文后</option>
-              </select>
-            </div>
-            <div id="scatter"></div>
-            <div id="legend" class="caption"></div>
-            <p class="muted" id="pcaNote"></p>
-          </section>
-          <section>
-            <div class="row"><h2>首字注意力</h2><small id="sampleNo"></small>
-              <button id="backSample" aria-label="上一张">←</button><button id="nextSample" aria-label="下一张">→</button>
-            </div>
-            <div id="sampleContent">
-              <div id="heatPair">
-                <figure><canvas id="raw" width="180" height="192"></canvas><figcaption>输入局部</figcaption></figure>
-                <figure><canvas id="heat" width="180" height="192"></canvas><figcaption>注意力叠加</figcaption></figure>
-              </div>
-              <label class="tools">叠加强度<input type="range" min="0" max="100" value="82" id="opacity"><span id="heatLabel"></span></label>
-              <p id="sampleInfo"></p>
-              <div id="votes"></div>
-              <p class="muted">仅展示左侧 60 / 160 像素。亮黄表示权重高。分差为首槽的皖得分减川得分，正值偏皖。</p>
-            </div>
-          </section>
-        </div>
-        <section class="details">
-          <div class="diagSummary"><h2>固定视觉主干与注意力 · 逐项换回原版模块</h2>
-            <p id="diagScope" class="muted"></p></div>
-          <div class="table-wrap"><table>
-            <thead><tr><th>模块组合</th><th>纠正原错例</th><th>皖 → 川</th><th>皖首字正确率</th><th>川 → 皖</th><th>川首字正确率</th></tr></thead>
-            <tbody id="swapResults"></tbody>
-          </table></div>
-          <div class="diagSummary"><p id="sceneRates"></p><p id="massNote" class="muted"></p></div>
         </section>
       </div>
     </div>
@@ -186,10 +136,6 @@
     </div>
     <footer>只读 · 5 秒刷新 · 公开测试按标注裁图整牌全对计分，昼夜达标需另行验证。</footer>
   </article>
-  <section id="queues" hidden aria-labelledby="pendingTitle">
-    <div class="row"><h2 id="pendingTitle">待执行任务</h2><span id="summary"></span></div>
-    <div id="jobs"></div>
-  </section>
 </main>
 </body>
 </html>

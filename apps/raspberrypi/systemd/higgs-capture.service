@@ -11,7 +11,7 @@ User=higgs-lpr
 Group=higgs-lpr
 Environment=STORE=/mnt/ssd/higgs
 Environment=DETECTOR=/opt/higgs-lpr/models/detector/pose26.onnx
-Environment=OCR=/opt/higgs-lpr/models/recognition/spatial_attention/recog_spatial_attention.onnx
+Environment=OCR=/opt/higgs-lpr/models/recognition/clearlpr/recog_clearlpr.onnx
 Environment=LD_LIBRARY_PATH=/opt/higgs-lpr/lib
 RuntimeDirectory=higgs-capture
 Environment=HIGGS_HEARTBEAT=/run/higgs-capture/frames

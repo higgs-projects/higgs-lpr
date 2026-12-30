@@ -21,7 +21,7 @@ from training.cli import parse_args
 from training.data.paths import settings
 from training.inference import RecognitionModel, session
 from training.recognition import CNN_CTC_WEIGHTS
-from training.recognition.cnn_ctc.net import CNNCTC
+from training.recognition.cnn_ctc.net import CNNCTC, CNNCTCReference
 from training.recognition.layers.ctc import ORIGINAL, SYMBOLS, decode, normalize, sequence_loss
 
 
@@ -51,6 +51,10 @@ class SequenceTests(unittest.TestCase):
         x = normalize(bgr)[None]
         np.testing.assert_allclose(x[0, :, 0, 0], (bgr[0, 0] / 255 - 0.588) / 0.193, atol=1e-6)
         old, colors = original.run(None, {"image": x})
+        ref = CNNCTCReference.restore(CNN_CTC_WEIGHTS)
+        letters, paint = ref(torch.from_numpy(x))
+        np.testing.assert_allclose(letters.numpy(), old, atol=3e-4)
+        np.testing.assert_allclose(paint.numpy(), colors, atol=1e-4)
         logits, predicted = model(torch.from_numpy(x))
         np.testing.assert_allclose(logits.numpy()[:, :, : len(ORIGINAL)], old, atol=3e-4)
         np.testing.assert_array_equal(logits.argmax(-1).numpy(), old.argmax(-1))
@@ -61,7 +65,7 @@ class SequenceTests(unittest.TestCase):
         args = parse_args(base + ["--recognizer", "cnn_ctc", "--device", "mps"])
         self.assertEqual(args.recognition_device, "mps")
         self.assertIsNone(args.recognition_prefix_cap)
-        self.assertEqual(parse_args(base).recognizer, "spatial_attention")
+        self.assertEqual(parse_args(base).recognizer, "clearlpr")
         for options in (
             ["--ctc-scratch"],
             ["--recognizer", "cnn_ctc", "--recognition-width", "512"],

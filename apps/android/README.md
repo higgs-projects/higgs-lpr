@@ -32,7 +32,7 @@ Windows 使用 `gradlew.bat`。调试包位于 `app/build/outputs/apk/debug/app-
 
 Gradle 从[公共模型目录](../../models/README.md)读取[默认配置](../../models/selection.json)。第二条命令将首次使用的模型改为 CNN + CTC，四款模型均随包提供。打包使用 Python 标准库，解释器默认 `python3`，可传 `-PPYTHON=python`。生成文件位于 `app/build/generated/plateAssets/`。
 
-构建时可用 `-PLPR_RECOGNIZER=cnn_ctc_ref` 或 `-PLPR_RECOGNIZER=clearlpr` 指定原版为默认值。可选参数 `-PLPR_REFERENCE=true` 在结果页额外显示“对比原版”快捷键，使用原版 CNN + CTC 重读当前照片。已选该模型时隐藏快捷键。更新权重后运行[双端重放](../../docs/validation.md#双端重放)。
+构建时可用 `-PLPR_RECOGNIZER=cnn_ctc_ref` 或 `-PLPR_RECOGNIZER=clearlpr_ref` 指定原版为默认值。可选参数 `-PLPR_REFERENCE=true` 在结果页额外显示“对比原版”快捷键，使用原版 CNN + CTC 重读当前照片。已选该模型时隐藏快捷键。更新权重后运行[双端重放](../../docs/validation.md#双端重放)。
 
 ## 引擎与验证
 
@@ -40,7 +40,7 @@ Gradle 从[公共模型目录](../../models/README.md)读取[默认配置](../..
 
 在项目根目录运行 `uv run --no-group train -m training.checks.mobile_parity`，可在 Mac JVM 下对照 JNI 和 C++ 直接调用的结果。安装到设备后，用相册检查四角、底色、切换模型和原版对比，用相机连续扫描检查确认和去重。
 
-[推理策略消融](../../experiments/inference/README.md) · [单元测试](app/src/test/java/dev/higgs/lpr/engine/) · [组件许可](../../models/licenses/NOTICE.txt)
+[单元测试](app/src/test/java/dev/higgs/lpr/engine/) · [组件许可](../../models/licenses/NOTICE.txt)
 
 ### Android JNI 批量检查
 

@@ -141,7 +141,7 @@ sudo systemctl restart higgs-manager.service
 
 ```bash
 apps/raspberrypi/build/higgs-capture models/detector/pose26.onnx \
-  models/recognition/spatial_attention/recog_spatial_attention.onnx \
+  models/recognition/clearlpr/recog_clearlpr.onnx \
   /mnt/ssd/replay /mnt/ssd/drives/片段.mjpeg 30 --keep-misses
 apps/raspberrypi/build/higgs-export /mnt/ssd/replay /mnt/ssd/exports
 ```

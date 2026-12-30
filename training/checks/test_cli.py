@@ -43,7 +43,7 @@ class CommandTests(unittest.TestCase):
             [
                 "train",
                 "--run",
-                "spatial_attention",
+                "clearlpr",
                 "--target",
                 "recognition",
                 "--recognition-epochs",
@@ -66,7 +66,7 @@ class CommandTests(unittest.TestCase):
             ["--detector-size", "100"],
             ["--recognition-batch", "0"],
             ["--target", "recognition", "--parallel"],
-            ["--recognizer", "translprnet", "--svtr-guidance"],
+            ["--recognizer", "cnn_ctc", "--svtr-guidance"],
             ["--recognizer", "svtr", "--target", "recognition", "--color-only", "--svtr-guidance"],
             ["--run", "../outside"],
         ):
@@ -75,7 +75,7 @@ class CommandTests(unittest.TestCase):
 
     def test_export_records_environment_and_preserves_existing_run(self):
         def export_recognition(target, args, run):
-            (run / "staging/recog_spatial_attention.onnx").write_bytes(b"fixture")
+            (run / "staging/recog_clearlpr.onnx").write_bytes(b"fixture")
             return "checkpoint"
 
         with (
@@ -92,8 +92,8 @@ class CommandTests(unittest.TestCase):
             self.assertIsNone(metadata["data"])
             self.assertEqual(metadata["checkpoints"], {"recognition": "checkpoint"})
             self.assertEqual(
-                metadata["artifacts"]["recog_spatial_attention.onnx"],
-                file_sha256(run / "models/recog_spatial_attention.onnx"),
+                metadata["artifacts"]["recog_clearlpr.onnx"],
+                file_sha256(run / "models/recog_clearlpr.onnx"),
             )
             self.assertFalse((run / "staging").exists())
             with self.assertRaises(FileExistsError):

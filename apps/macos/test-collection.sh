@@ -42,7 +42,7 @@ assert protocol["images"] == 2 and protocol["groups"] == {"mobile": 1, "macos": 
 assert {r["plates"][0]["color"] for r in rows} == {"绿"}
 for origin in ("mobile", "macos"):
     [item] = samples(batch / origin, "test")
-    for size in [(160, 64), (168, 48), (224, 224)]:
+    for size in [(160, 64), (168, 48)]:
         assert item.read(size).shape == (size[1], size[0], 3)
 print("PASS · plate/v1, Mac + mobile test isolation, color and model-specific rectification")
 PY

@@ -19,10 +19,10 @@ from training.data.manifest import SPLITS, audit, check_plate, crops
 from training.detector.train import stage_image, train
 from training.evaluate import evaluate, iou
 from training.inference import Detector, RecognitionModel
-from training.recognition import SPATIAL_ATTENTION_WEIGHTS
+from training.recognition import CLEARLPR_WEIGHTS
+from training.recognition.clearlpr.net import ClearLPR, ClearLPRReference, widen_context
+from training.recognition.clearlpr.train import joint_loss
 from training.recognition.labels import decode, targets
-from training.recognition.spatial_attention.net import SpatialAttention, widen_context
-from training.recognition.spatial_attention.train import joint_loss
 
 
 class DatasetTests(unittest.TestCase):
@@ -132,8 +132,8 @@ class DatasetTests(unittest.TestCase):
     def test_changed_split_or_model(self):
         run = self.root / "experiment"
         (run / "models").mkdir(parents=True)
-        (run / "models/recog_spatial_attention.onnx").write_bytes(b"changed")
-        meta = {"data": audit(self.root), "artifacts": {"recog_spatial_attention.onnx": "bad"}}
+        (run / "models/recog_clearlpr.onnx").write_bytes(b"changed")
+        meta = {"data": audit(self.root), "artifacts": {"recog_clearlpr.onnx": "bad"}}
         (run / "run.json").write_text(json.dumps(meta))
         with self.assertRaisesRegex(ValueError, "Split changed"):
             evaluate(run, self.root, {})
@@ -143,20 +143,23 @@ class DatasetTests(unittest.TestCase):
 
 class ModelTests(unittest.TestCase):
     def test_upstream_recognition_weights(self):
-        for filename, owner in (("recog_spatial_attention.pt", "SunlifeV"), ("recog_cnn_ctc.pt", "we0091234")):
+        for filename, owner in (("recog_clearlpr.pt", "SunlifeV"), ("recog_cnn_ctc.pt", "we0091234")):
             source = json.loads((MODELS / "reference" / owner / "source.json").read_bytes())
-            self.assertEqual(file_sha256(PRETRAINED / filename), source["checkpoint_sha256"])
+            self.assertEqual(file_sha256(MODELS / "reference" / owner / filename), source["checkpoint_sha256"])
 
     @torch.no_grad()
-    def test_original_clearlpr_readout(self):
+    def test_original_clearlpr_ref_readout(self):
         import onnxruntime as ort
 
-        model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+        model = ClearLPR.restore(CLEARLPR_WEIGHTS)
         image = torch.rand(1, 3, 64, 160, generator=torch.Generator().manual_seed(3912)) * 2 - 1
-        reference = MODELS / "reference/SunlifeV/recog_clearlpr.onnx"
+        reference = MODELS / "reference/SunlifeV/recog_clearlpr_ref.onnx"
         session = ort.InferenceSession(str(reference), providers=["CPUExecutionProvider"])
         expected = session.run(None, {session.get_inputs()[0].name: image.numpy()})[0]
         logits, _ = model(image)
+        original = ClearLPRReference.restore(CLEARLPR_WEIGHTS)
+        self.assertFalse(hasattr(original, "color"))
+        torch.testing.assert_close(original(image), logits)
         # The upstream ONNX folds normalized classifier weights into a linear layer
         # and omits normalization of each input slot, preserving the argmax.
         slots = model.spatial.slot_context(model.extract(image)[0])
@@ -165,7 +168,7 @@ class ModelTests(unittest.TestCase):
         np.testing.assert_array_equal(logits.argmax(-1).numpy(), expected.argmax(-1))
         with patch("torch.load", return_value={"model": {}, "vocab_chars": []}):
             with self.assertRaisesRegex(ValueError, "alphabet"):
-                SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+                ClearLPR.restore(CLEARLPR_WEIGHTS)
 
     def test_retry_stops_after_first_success(self):
         detector = Mock()
@@ -175,16 +178,16 @@ class ModelTests(unittest.TestCase):
         detector.detect.side_effect = [["box"]]
         self.assertEqual(Detector.retry(detector, None), ["box"])
 
-    def test_spatial_attention_predicts_characters_and_color_in_one_pass(self):
-        model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+    def test_clearlpr_predicts_characters_and_color_in_one_pass(self):
+        model = ClearLPR.restore(CLEARLPR_WEIGHTS)
         self.assertEqual(sum(p.numel() for p in model.parameters()), 1_162_790)
         with torch.inference_mode():
             characters, colors = model(torch.zeros(2, 3, 64, 160))
         self.assertEqual(characters.shape, (2, 8, len(ALPHABET)))
         self.assertEqual(colors.shape, (2, len(COLORS)))
 
-    def test_wide_spatial_attention(self):
-        model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+    def test_wide_clearlpr(self):
+        model = ClearLPR.restore(CLEARLPR_WEIGHTS)
         slots = torch.randn(3, 8, 128)
         original = model.spatial(slots).detach()
         widen_context(model, 1024)
@@ -197,7 +200,7 @@ class ModelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "wide.pt"
             torch.save(model.state_dict(), path)
-            torch.testing.assert_close(widened, SpatialAttention.restore(path).spatial(slots))
+            torch.testing.assert_close(widened, ClearLPR.restore(path).spatial(slots))
         with self.assertRaises(ValueError):
             widen_context(model, 128)
 
@@ -228,20 +231,20 @@ class ModelTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(logits.grad).all())
 
     @torch.no_grad()
-    def test_spatial_attention_export(self):
+    def test_clearlpr_export(self):
         from training.recognition.export import export
 
         with tempfile.TemporaryDirectory() as tmp:
             models = Path(tmp)
             with self.assertRaisesRegex(ValueError, "no colour head"):
-                export(SPATIAL_ATTENTION_WEIGHTS, models, recognizer="spatial_attention")
-            model = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS)
+                export(CLEARLPR_WEIGHTS, models, recognizer="clearlpr")
+            model = ClearLPR.restore(CLEARLPR_WEIGHTS)
             checkpoint = models / "joint.pt"
             torch.save(model.state_dict(), checkpoint)
-            export(checkpoint, models, recognizer="spatial_attention")
+            export(checkpoint, models, recognizer="clearlpr")
             recognition = RecognitionModel(models)
-            self.assertEqual(recognition.path.name, "recog_spatial_attention.onnx")
-            self.assertEqual(recognition.recognizer, "spatial_attention")
+            self.assertEqual(recognition.path.name, "recog_clearlpr.onnx")
+            self.assertEqual(recognition.recognizer, "clearlpr")
             crop = np.random.default_rng(42).integers(0, 256, (64, 160, 3), dtype=np.uint8)
             number, color, _ = recognition.read(crop)
             rgb = torch.from_numpy(crop[:, :, ::-1].copy()).permute(2, 0, 1)

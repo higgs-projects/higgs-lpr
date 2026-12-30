@@ -53,13 +53,12 @@ cache/
 *.ckpt
 *.onnx
 !training/pretrained/detector.pt
-!training/pretrained/recog_spatial_attention.pt
-!training/pretrained/recog_cnn_ctc.pt
+!models/reference/SunlifeV/recog_clearlpr.pt
+!models/reference/we0091234/recog_cnn_ctc.pt
 !models/detector/pose26.onnx
 !models/recognition/*/recog_*.onnx
-!models/experimental/*/recog_*.onnx
 !models/reference/we0091234/recog_cnn_ctc_ref.onnx
-!models/reference/SunlifeV/recog_clearlpr.onnx
+!models/reference/SunlifeV/recog_clearlpr_ref.onnx
 
 # Android, iOS and desktop test builds
 build/

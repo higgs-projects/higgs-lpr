@@ -10,18 +10,16 @@ import torch
 from training import COLORS, file_sha256
 
 from . import INPUTS, ONNX_FILES
+from .clearlpr.net import ClearLPR
 from .cnn_ctc.net import CNNCTC
 from .images import inputs
 from .layers import ctc
-from .spatial_attention.net import SpatialAttention
 from .svtr.net import SVTR
-from .translprnet.net import TransLPRNet
 
 RECOGNITION_MODELS = {
-    "spatial_attention": SpatialAttention,
+    "clearlpr": ClearLPR,
     "cnn_ctc": CNNCTC,
     "svtr": SVTR,
-    "translprnet": TransLPRNet,
 }
 
 
@@ -55,8 +53,8 @@ def convert(model, sample, path):
 def export(checkpoint, models, *, recognizer):
     if recognizer not in RECOGNITION_MODELS:
         raise ValueError(f"Unknown recognizer: {recognizer}")
-    if recognizer == "spatial_attention":
-        model = SpatialAttention.restore(checkpoint, require_color=True)
+    if recognizer == "clearlpr":
+        model = ClearLPR.restore(checkpoint, require_color=True)
     else:
         model = RECOGNITION_MODELS[recognizer].restore(checkpoint)
 

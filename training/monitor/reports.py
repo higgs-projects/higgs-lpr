@@ -1,32 +1,8 @@
-"""Read completed scores, optional offline diagnostics and live counters separately."""
+"""Read formal evaluation scores and live counters separately."""
 
-import re
-
-from training import OUTPUT
 from training.evaluation import SOURCES
 
 from . import read
-
-
-def report_file(folder):
-    return folder / "diagnostics.json"
-
-
-def diagnostics(name, root=OUTPUT):
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
-        return None
-    folder = root / name
-    path = report_file(folder)
-    if folder.is_symlink() or path.is_symlink() or path.parent.is_symlink():
-        return None
-    meta = read(folder / "run.json")
-    digest = meta.get("artifacts", {}).get("recog_spatial_attention.onnx")
-    if not digest or meta.get("args", {}).get("recognizer") != "spatial_attention":
-        return None
-    report = read(path)
-    if report.get("schema") == 2 and report.get("model") == digest and report.get("samples"):
-        return report
-    return None
 
 
 def evaluation(folder, meta, tested):

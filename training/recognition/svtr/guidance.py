@@ -5,7 +5,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from ..layers.ctc import SYMBOLS
-from ..layers.transformer import Attention
+from .transformer import Attention
 
 
 def neighbors(labels):

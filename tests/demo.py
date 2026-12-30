@@ -39,10 +39,10 @@ def main(argv=None):
     )
     add_options(parser)
     args = parser.parse_args(argv)
-    if args.native and (args.crop or args.box or args.ptn or args.retry):
-        parser.error("--crop, --box, --ptn and --retry use the Python backend")
-    if args.crop and (args.ptn or args.box):
-        parser.error("--ptn and --box require a scene with detected corners")
+    if args.native and (args.crop or args.box or args.retry):
+        parser.error("--crop, --box and --retry use the Python backend")
+    if args.crop and args.box:
+        parser.error("--box requires a scene with detected corners")
     path = args.image or SAMPLE
     folder = path.is_dir()
     if folder:
@@ -54,13 +54,9 @@ def main(argv=None):
     with ExitStack() as stack:
         worker = None
         if not args.native:
-            preview = args.models / "experimental" / (args.recognizer or "")
-            source = args.models
-            if args.recognizer and (preview / "interface.json").is_file() and not (source / "recognition" / args.recognizer).is_dir():
-                source = preview
-            recognition = RecognitionModel(source, recognizer=args.recognizer)
+            recognition = RecognitionModel(args.models, recognizer=args.recognizer)
             detector = None if args.crop else Detector(args.detector_models or args.models)
-            cropper = Cropper(box=args.box, ptn=args.ptn)
+            cropper = Cropper(box=args.box)
             print(f"识别模型 {recognition.recognizer}（Python 单模型）")
         else:
             name, worker = stack.enter_context(native_photo.photo_engine(args.models, args.detector_models, args.recognizer))

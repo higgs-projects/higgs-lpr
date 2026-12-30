@@ -31,7 +31,7 @@ xcodebuild -project apps/ios/HiggsLPR.xcodeproj -scheme HiggsLPR \
 
 [prepare.py](prepare.py)下载并校验 ONNX Runtime 1.22.0。下载受限时，把[官方包](https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.22.0/microsoft.ml.onnxruntime.1.22.0.nupkg)保存到 `apps/ios/build/ort.nupkg` 后重跑。Xcode 的 Bundle selected plate models 构建阶段从[公共模型目录](../../models/README.md)读取[默认配置](../../models/selection.json)，打包检测器、已发布的端侧识别器、两款原版和模型清单。许可目录通过资源阶段复制。
 
-要修改首次使用的模型，可在上面的 `xcodebuild` 命令中加入 `LPR_RECOGNIZER=cnn_ctc`，或在目标的 Build Settings 中添加同名自定义设置。原版模型可选 `cnn_ctc_ref` 或 `clearlpr`。对应的桌面引擎测试为 `bash apps/ios/test.sh --recognizer cnn_ctc`。
+要修改首次使用的模型，可在上面的 `xcodebuild` 命令中加入 `LPR_RECOGNIZER=cnn_ctc`，或在目标的 Build Settings 中添加同名自定义设置。原版模型可选 `cnn_ctc_ref` 或 `clearlpr_ref`。对应的桌面引擎测试为 `bash apps/ios/test.sh --recognizer cnn_ctc`。
 
 上述构建只验证编译与链接。真机运行时打开 [Xcode 工程](HiggsLPR.xcodeproj)，在 Signing & Capabilities 选择开发团队和可用的 Bundle ID，连接 iPhone 验证相机流程。
 
@@ -43,4 +43,4 @@ xcodebuild -project apps/ios/HiggsLPR.xcodeproj -scheme HiggsLPR \
 | [Bridge.mm](HiggsLPR/Bridge.mm) | 校验接口和字表，将图像转成 C++ 使用的像素与坐标 |
 | [Runtime.hpp](../shared/inference/Runtime.hpp) 和 [Core.hpp](../shared/inference/Core.hpp) | 在串行队列复用 ONNX 会话，完成定位、透视校正、解码和连续帧复核 |
 
-[系统架构](../../docs/architecture.md) · [引擎测试](Tests/EngineTests.cpp) · [双端重放](../../docs/validation.md#双端重放) · [推理策略消融](../../experiments/inference/README.md)
+[系统架构](../../docs/architecture.md) · [引擎测试](Tests/EngineTests.cpp) · [双端重放](../../docs/validation.md#双端重放)

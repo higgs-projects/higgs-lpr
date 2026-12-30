@@ -69,7 +69,7 @@ public:
         if (isClear && dims!=std::vector<int64_t>{1,3,64,160})
             throw std::runtime_error("Incompatible ClearLPR input");
         bool isCTC=dims==std::vector<int64_t>{1,3,48,168};
-        if (!isCTC && dims!=std::vector<int64_t>{1,3,64,160} && dims!=std::vector<int64_t>{1,3,224,224})
+        if (!isCTC && dims!=std::vector<int64_t>{1,3,64,160})
             throw std::runtime_error("Unsupported recognition input");
         auto output=candidate.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
         auto symbols=isCTC ? ctcAlphabet : alphabet;

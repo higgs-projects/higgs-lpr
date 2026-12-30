@@ -32,7 +32,7 @@ flowchart LR
 
 ## 局部和全局混合的区别
 
-每个[混合块](../layers/transformer.py)包含预归一化、多头自注意力、前馈网络和两次残差相加。每个头的通道数为 32，前馈隐层宽度是输入宽度的 4 倍。注意力权重为
+每个[混合块](transformer.py)包含预归一化、多头自注意力、前馈网络和两次残差相加。每个头的通道数为 32，前馈隐层宽度是输入宽度的 4 倍。注意力权重为
 
 $$
 A=\operatorname{softmax}\left(\frac{QK^\top}{\sqrt{32}}+M\right).
@@ -52,7 +52,14 @@ $$
 
 ## 训练与评测
 
-项目使用固定四角校正，另加五色分类头。未提供匹配的预训练权重时随机初始化。可指定 `--recognition-weights`。在项目根目录执行，完整训练前检查 [数据清单](../../data/README.md)。
+项目使用固定四角校正，另加五色分类头。训练前检查[数据清单](../../data/README.md)。默认从随机参数开始。如需对照 [PaddleOCR 中文 SVTR-Tiny](../../../models/reference/README.md) 的迁移效果，先在项目根目录执行以下命令。
+
+```bash
+uv run --locked -m training.pretrained --model svtr
+uv run --locked -m training.pretrained.svtr
+```
+
+迁移脚本读取原始包，转换视觉主干并初始化车牌字符头和底色头。用下面的训练命令做迁移训练时，加上 `--recognition-weights training/pretrained/transfer/recog_svtr.pt`，并将运行名改成 `svtr-transfer`。后续评测也使用对应的运行名。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \
@@ -64,7 +71,7 @@ uv run --locked -m training.benchmark all --models training/output/svtr01/models
 
 [训练器](../train.py)按 [mixed](../../recipes/README.md) 的顺序取样，更新全部参数。AdamW 目标学习率 0.0005，权重衰减 0.05，余弦退火。以上命令启用邻字辅助监督。去掉 `--svtr-guidance` 后，损失为 CTC 加 0.2 倍加权底色交叉熵。缺少底色时只用号码监督。MPS 模式下 CTC 损失在 CPU 计算并回传梯度。按验证集整牌正确数选模，平分时比较底色正确数。
 
-`training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。Mac 可用[实验快照](../../../models/README.md#mac-实验模型)，手机使用已正式发布的模型。
+`training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。导出后可[试用候选模型](../../configs/README.md#试用与人工复核)。
 
 ## 查看进度与续训
 
@@ -82,4 +89,4 @@ uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe
 
 旧运行若只有读号权重和验证报告，显式加 `--resume-best`。这会从选中轮次的下一轮开头重跑，恢复原余弦学习率进度，重置优化器和辅助头。辅助头在预热步数内只学习自身参数，视觉主干仍接收 CTC 和颜色监督。该方式无法还原中断批次，报告中用 `restart` 和 `run.json` 的 `recovery` 记录差异。颜色补训阶段中断时，从最后一个完整读号断点恢复并重跑颜色阶段。
 
-[排查长度与重复字符错误](../../../experiments/ocr/svtr/README.md) · [模型总览](../README.md) · [单元测试](../../checks/test_vision.py) · [按来源评测](../../benchmark.py)
+[模型总览](../README.md) · [单元测试](../../checks/test_vision.py) · [按来源评测](../../benchmark.py)

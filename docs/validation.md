@@ -4,9 +4,9 @@
 
 | 现象 | 优先检查 |
 | --- | --- |
-| 同一批标注裁图微调后读错更多 | 用[训练消融](../experiments/ocr/README.md)核对权重、配方、验证选模和首字混淆矩阵 |
+| 同一批标注裁图微调后读错更多 | 按[评测协议](research.md#评测协议)核对权重、配方、验证选模和首字混淆矩阵 |
 | 裁图正确，整车错误 | 对照标注与预测四角，检查漏检、边缘裁切、格式校验及候选排序 |
-| 补读后正确数上升 | 用[推理消融](../experiments/inference/README.md)逐图核对救回、误伤、新增误读及配对耗时 |
+| 补读后正确数上升 | 在[识别设置](../apps/shared/inference/settings.md)中逐项开关，核对救回、误伤、新增误读及配对耗时 |
 | 号码或底色整体错位 | 核对 ONNX 摘要、字表、空白索引和颜色顺序，运行[模型包测试](../training/checks/test_bundle.py) |
 | Demo 与应用不同 | 默认 Demo 使用 Python 单模型。用 `--native` 复现应用照片流程。先对齐解码后的像素、模型、规则和照片模式；Python 单模型诊断另用 OpenCV 校正 |
 | Android 与 iOS 不同 | 先做[双端重放](#双端重放)，再查相机旋转、裁切和色彩转换 |
@@ -17,7 +17,7 @@
 
 ## 验证范围
 
-- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks` 和 `uv run --locked -m unittest discover -s experiments`。平台构建见 [Android](../apps/android/README.md)、[iOS](../apps/ios/README.md)、[macOS](../apps/macos/README.md)。
+- **代码**　在根目录运行 `uv run --locked -m unittest discover -s training/checks`。平台构建见 [Android](../apps/android/README.md)、[iOS](../apps/ios/README.md)、[macOS](../apps/macos/README.md)。
 - **真机**　检查相机权限、相册方向、切换车牌、前后台恢复和持续运行。按会话记录首次正确确认 P50/P95、误确认及超时，另测无牌误报。
 - **历史**　验证同车去重、多车分别入列、重启回看、修正与删除。第 201 条淘汰最早记录，多牌共用的照片在最后一条记录移除后释放。[样本采集](collection.md)单独验证。
 
@@ -44,8 +44,8 @@
 ```bash
 python3 apps/ios/prepare.py
 uv run --no-group train -m training.checks.mobile_parity
-uv run --no-group train -m training.checks.mobile_parity --recognizer spatial_attention --switch-to cnn_ctc
-uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr --switch-to cnn_ctc_ref
+uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr --switch-to cnn_ctc
+uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr_ref --switch-to cnn_ctc_ref
 uv run --no-group train -m training.checks.mobile_parity /path/to/car.jpg
 ```
 

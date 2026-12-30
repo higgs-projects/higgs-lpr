@@ -139,8 +139,8 @@ def compare(work, image_path, models=MODELS, *, recognizer=None, switch_to=None,
                 if not image_path:
                     expected = {
                         "blank": ("", None, None, 0),
-                        "ccpd-green": ("皖AD45889", None if recognizer == "clearlpr" else "绿", 0, 1),
-                        "synthetic": ("粤B88888", None if recognizer == "clearlpr" else "蓝", 0, 1),
+                        "ccpd-green": ("皖AD45889", None if recognizer == "clearlpr_ref" else "绿", 0, 1),
+                        "synthetic": ("粤B88888", None if recognizer == "clearlpr_ref" else "蓝", 0, 1),
                     }[group]
                     if android != expected or ios != expected:
                         raise AssertionError(f"Unexpected result for {group}")

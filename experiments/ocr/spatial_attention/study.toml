@@ -1,4 +1,0 @@
-previous_run = "baselines/spatial-attention-mixed-01"
-
-[optimizer]
-unfreeze = "full"

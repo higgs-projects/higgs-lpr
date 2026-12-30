@@ -17,7 +17,7 @@ from .evaluation import protocol as evaluation_protocol
 from .evaluation import required as required_count
 from .evaluation import review as audit_review
 from .evaluation.release import MINIMUM, observations, runtime
-from .recognition import INPUTS, ONNX_FILES, WEIGHTS
+from .recognition import CHECKPOINT_FILES, INPUTS, ONNX_FILES
 
 DEVICES = ("android", "ios", "macos")
 
@@ -33,7 +33,7 @@ def targets(meta, target):
 
 
 def reference_for(net):
-    name = "cnn_ctc_ref" if net in ("cnn_ctc", "svtr") else "clearlpr"
+    name = "cnn_ctc_ref" if net in ("cnn_ctc", "svtr") else "clearlpr_ref"
     return recognition_path(MODELS, name)
 
 
@@ -69,11 +69,7 @@ def public_result(key, row, protocol, net, digest, score_set):
         geometry="original_crop" if key == "cblprd" else "corners",
         runtime="onnx-cpu",
     )
-    if (
-        any(row.get(k) != v for k, v in expected.items())
-        or row.get("limited") is not False
-        or row.get("ptn_sha256") is not None
-    ):
+    if any(row.get(k) != v for k, v in expected.items()) or row.get("limited") is not False:
         raise ValueError(f"{key}: wrong model, split, geometry or partial evaluation")
     groups, total = row["subsets"], row["total"]
     if (
@@ -113,7 +109,7 @@ def recognition_checks(report, run, meta, test, split, root, load):
     net = args["recognizer"]
     if net not in INPUTS or args.get("color_only"):
         raise ValueError("Expected a trained mobile recognizer")
-    verify(run / "recognition" / WEIGHTS[net].name, task_keys(meta["checkpoints"])["recognition"])
+    verify(run / "recognition" / CHECKPOINT_FILES[net], task_keys(meta["checkpoints"])["recognition"])
     name, path = recognition_path(run / "models", net)
     digest = meta["artifacts"][ONNX_FILES[net]]
     verify(path, digest)

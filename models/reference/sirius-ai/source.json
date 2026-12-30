@@ -1,0 +1,9 @@
+{
+  "action": "reference",
+  "repository": "https://github.com/sirius-ai/LPRNet_Pytorch",
+  "checkpoint": "Final_LPRNet_model.pth",
+  "url": "https://raw.githubusercontent.com/sirius-ai/LPRNet_Pytorch/master/weights/Final_LPRNet_model.pth",
+  "checkpoint_sha256": "d1ca22ca7a251a90702a166c8ad8ce7f05acb39f5ef8055139a33d462716d1ad",
+  "local_file": "recog_lprnet.pth",
+  "purpose": "plate_number_baseline"
+}

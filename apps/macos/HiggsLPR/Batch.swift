@@ -307,7 +307,7 @@ struct MacCapture {
             case .success:
                 generation += 1
                 recognizer = next
-                UserDefaults.standard.set(next.id, forKey: "recognizer")
+                UserDefaults.standard.set(next.id, forKey: "recognizer.v2")
                 active = nil
                 cursor = 0
                 matched = 0

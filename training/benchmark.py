@@ -69,7 +69,6 @@ def benchmark(
     recognizer=None,
     workers=1,
     box=False,
-    ptn=None,
     by_province=False,
     layout="annotated",
     diagnostic=False,
@@ -78,7 +77,7 @@ def benchmark(
 ):
     if diagnostic and key != "custom":
         raise ValueError("--diagnostic is only valid for custom")
-    cropper = Cropper(box=box, ptn=ptn)
+    cropper = Cropper(box=box)
     geometry = "original_crop" if key == "cblprd" else cropper.mode
     recognition = RecognitionModel(models or MODELS, recognizer=recognizer, threads=1 if workers > 1 else 2)
     name, digest = recognition.recognizer, file_sha256(recognition.path)
@@ -161,7 +160,6 @@ def benchmark(
         task="annotated_crop_ocr",
         evaluation=evaluation_protocol(audit, layout),
         geometry=geometry,
-        ptn_sha256=cropper.digest if geometry != "original_crop" else None,
         source=key,
         split=protocol["origin_split"],
         limited=limit is not None,
@@ -211,14 +209,13 @@ if __name__ == "__main__":
             recognizer=args.recognizer,
             workers=args.workers,
             box=args.box,
-            ptn=args.ptn,
             by_province=args.by_province,
             layout=args.layout,
             diagnostic=args.diagnostic,
         )
         results[key] = result
         if args.output:
-            geometry = ".ptn" if args.ptn else ".box" if args.box else ""
+            geometry = ".box" if args.box else ""
             suffix = (".province" if args.by_province else "") + (".limited" if args.limit else "")
             label = f"{key}.diagnostic" if args.diagnostic else key
             path = args.output / f"{label}{geometry}.{args.layout}{suffix}.json"

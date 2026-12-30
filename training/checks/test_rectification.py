@@ -79,7 +79,7 @@ class RectificationTests(unittest.TestCase):
         self.assertEqual(check_data(args)["train"]["plates"], 3)
         rebuilt = samples(args.data, "train", scenes=args.scenes, rectification=args.rectification)
         for sample, original in zip(rebuilt, originals, strict=True):
-            for size in ((160, 64), (168, 48), (224, 224)):
+            for size in ((160, 64), (168, 48)):
                 np.testing.assert_array_equal(sample.read(size), cv2.resize(original, size))
         for split in ("train", "val", "test"):
             self.assertFalse((self.data / split / "images/rectified").exists())
@@ -115,7 +115,8 @@ class RectificationTests(unittest.TestCase):
         with patch("training.data.manifest.records", return_value=[(image, scene)]):
             index = SceneIndex(self.scenes, "train")
             sample = index.resolve(row)
-        np.testing.assert_array_equal(sample.read((224, 224)), rectify(load(image), quad, (224, 224)))
+        size = INPUTS["svtr"].size
+        np.testing.assert_array_equal(sample.read(size), rectify(load(image), quad, size))
         self.assertGreaterEqual(sample.color, 0)
         for change in (dict(plate_index=0), dict(plate_index=-1), dict(source="ccpd2019"), dict(split="val")):
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -131,7 +132,7 @@ class RectificationTests(unittest.TestCase):
     def test_evaluation_follows_run_protocol(self):
         run = self.root / "trial"
         run.mkdir()
-        size = INPUTS["translprnet"].size
+        size = INPUTS["svtr"].size
         data = {"recognition": {"test": {"plates": 3}}}
         meta = dict(data=data, artifacts={}, checkpoints={"recognition": "digest"})
         png = load(next(records(self.data, "test"))[0])
@@ -146,7 +147,7 @@ class RectificationTests(unittest.TestCase):
                 args = parse_args(["evaluate", "--run", "trial"], output=self.root)
                 self.assertEqual(args.scenes, self.scenes)
                 model.return_value.size = size
-                model.return_value.recognizer = "translprnet"
+                model.return_value.recognizer = "svtr"
                 model.return_value.read.return_value = ("", None, 0.0)
                 with redirect_stdout(StringIO()):
                     evaluate(run, None, data, tasks=args.tasks, scenes=args.scenes)

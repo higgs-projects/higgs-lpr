@@ -100,7 +100,7 @@ uv run --locked --no-group train -m training.data.library.audit
 
 ```bash
 uv run --locked -m training check --source custom
-uv run --locked -m training.data.custom_history --model models/reference/SunlifeV/recog_clearlpr.onnx
+uv run --locked -m training.data.custom_history --model models/reference/SunlifeV/recog_clearlpr_ref.onnx
 ```
 
 | `ocr_roles` | 判断条件 | 评测方式 |
@@ -127,7 +127,7 @@ uv run --locked -m training.data.custom_history --model "$MODEL" \
 
 新批次把 `time_of_day` 写在 `plates` 同级。旧图通过 `scene/test/time_of_day.jsonl` 按图片 SHA-256 关联，保留原始号码和四角。日间填 `day`，夜间填 `night`，无法确定填 `unknown`。仅有车灯、地沟补光或画面偏暗时保留未知。已知时段冲突会停止评测。
 
-`training check` 按有牌图片统计时段，`training.benchmark` 按车牌统计。未知时段计入总体整牌识别率，昼夜分别统计。没有样本时不计算该时段准确率。见[昼夜验收](../../experiments/README.md#怎样确认达到目标)。
+`training check` 按有牌图片统计时段，`training.benchmark` 按车牌统计。未知时段计入总体整牌识别率，昼夜分别统计。没有样本时不计算该时段准确率。见[昼夜验收](../../docs/research.md#判断是否达标)。
 
 ### 评测隔离
 
@@ -188,7 +188,7 @@ uv run --locked --no-group train -m training.benchmark all --models training/out
 | [crpd](https://github.com/yxgong0/CRPD) | single、double、multi 的 test | 2,507 | 2,507 |
 | [cblprd](https://github.com/SunlifeV/CBLPRD-330k) | 合成 val | 17,105 | 17,105 |
 
-`exact_per_plate` 按车牌标注逐块计分。实拍图按标注四角裁正，合成图直接读取。与论文对比时核对训练来源、跨子集重复和[计分分母](../../docs/research.md#指标与分母)。[推理回放](../../experiments/inference/README.md)另行抽样。
+`exact_per_plate` 按车牌标注逐块计分。实拍图按标注四角裁正，合成图直接读取。与论文对比时核对训练来源、跨子集重复和[计分分母](../../docs/research.md#指标与分母)。
 
 错误按互斥类别统计。先记录缺号、解码失败与无效四角。参与推理的标注若含字表外字符，计入 `outside_vocabulary`。其余错误按长度不符、仅首字符错误、仅其他一位错误、同长度多位错误分别计入 `wrong_length`、`wrong_prefix`、`wrong_single`、`wrong_multiple`。没有出现的错误项按零处理。
 
@@ -196,7 +196,7 @@ uv run --locked --no-group train -m training.benchmark all --models training/out
 
 已有 `metadata/release.json` 时，先[核对数据路径](#配置与校验)，无需重建。新库按以下顺序准备。
 
-先在当前终端指定一个新目录。若在 Linux 上使用 `experiments/linux/env.sh`，先加载脚本，再设置 `PLATE_ROOT`，避免脚本将目录改回默认值。
+先在当前终端指定一个新目录。若在 Linux 上使用 `training/linux/env.sh`，先加载脚本，再设置 `PLATE_ROOT`，避免脚本将目录改回默认值。
 
 ```bash
 export PLATE_ROOT="$HOME/Documents/data/datasets/lpr-new"  # 换成实际新目录

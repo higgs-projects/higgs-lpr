@@ -14,7 +14,7 @@ for bin in higgs-manager higgs-capture higgs-export; do test -x "$pi/build/$bin"
 test -d /etc/polkit-1/rules.d
 id higgs-lpr >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin higgs-lpr
 for group in video render i2c; do if getent group "$group" >/dev/null; then usermod -aG "$group" higgs-lpr; fi; done
-install -d "$target"/{build,lib,models/detector,models/recognition/spatial_attention}
+install -d "$target"/{build,lib,models/detector,models/recognition/clearlpr}
 # The installer makes the service independent of the checkout and SDK location.
 ort=$(ldd "$pi/build/higgs-capture" | awk '/libonnxruntime.so/ && $2=="=>" {print $3}')
 test -f "$ort" || { echo '未找到可运行的 ARM64 ONNX Runtime 动态库'; exit 1; }
@@ -23,7 +23,7 @@ install -m644 "$ort" "$target/lib/$soname"
 install -m755 "$pi"/build/{higgs-capture,higgs-export,higgs-manager} "$target/build/"
 install -m755 "$pi/camera.sh" "$target/"
 install -m644 "$repo/models/detector/pose26.onnx" "$target/models/detector/"
-install -m644 "$repo/models/recognition/spatial_attention/recog_spatial_attention.onnx" "$target/models/recognition/spatial_attention/"
+install -m644 "$repo/models/recognition/clearlpr/recog_clearlpr.onnx" "$target/models/recognition/clearlpr/"
 install -d -o higgs-lpr -g higgs-lpr /mnt/ssd/{higgs,higgs/pending,higgs-exports}
 install -d -m750 -g higgs-lpr /etc/higgs-lpr
 if [[ ! -e /etc/higgs-lpr/manager.key ]]; then

@@ -51,20 +51,23 @@ import AppKit
         try Data().write(to: folder.appendingPathComponent(".ignore.jpg"))
         let env = ProcessInfo.processInfo.environment
         let cases = try JSONDecoder().decode([String: String].self, from: Data((env["HIGGS_TEST_CASES"] ?? "{}").utf8))
-        let previous = UserDefaults.standard.string(forKey: "recognizer")
-        defer { UserDefaults.standard.set(previous, forKey: "recognizer") }
+        guard RecognizerCatalog.migratedID("clearlpr") == "clearlpr_ref",
+              RecognizerCatalog.migratedID("spatial_attention") == "clearlpr",
+              RecognizerCatalog.migratedID("cnn_ctc") == "cnn_ctc" else { throw Failure.unexpectedOutput }
+        let previous = UserDefaults.standard.string(forKey: "recognizer.v2")
+        defer { UserDefaults.standard.set(previous, forKey: "recognizer.v2") }
         batch.togglePause()
         batch.add([folder, sample, duplicate] + cases.keys.sorted().map { URL(fileURLWithPath: $0) })
         try await wait { batch.importing == 0 }
         guard batch.jobs.count == 3 + cases.count, batch.finished == 0 else { throw Failure.unexpectedOutput }
         batch.togglePause()
-        let required: Set<String> = ["spatial_attention", "cnn_ctc",
-                                     "cnn_ctc_ref", "clearlpr"]
+        let required: Set<String> = ["clearlpr", "cnn_ctc",
+                                     "cnn_ctc_ref", "clearlpr_ref"]
         let ids = batch.recognizers.map(\.id)
         guard required.isSubset(of: Set(ids)), Set(ids).count == ids.count else { throw Failure.unexpectedOutput }
         // End on the baseline so the editing and search assertions are independent of saved preferences.
-        let models = batch.recognizers.filter { $0.id != "spatial_attention" } +
-                     batch.recognizers.filter { $0.id == "spatial_attention" }
+        let models = batch.recognizers.filter { $0.id != "clearlpr" } +
+                     batch.recognizers.filter { $0.id == "clearlpr" }
         for model in models {
             if model.id != batch.recognizer.id { batch.changeRecognizer(model) }
             try await wait { !batch.switching && batch.remaining == 0 }
@@ -78,7 +81,7 @@ import AppKit
                 if cases[path] == nil {
                     // Every recognizer must return its own plate on the sample. Preview OCR can still be wrong.
                     guard let plate = job.plates.first, !plate.ctcFallback, !plate.number.isEmpty,
-                          plate.color.isEmpty == (model.id == "clearlpr") else { throw Failure.recognizer("\(model.id) bundled sample") }
+                          plate.color.isEmpty == (model.id == "clearlpr_ref") else { throw Failure.recognizer("\(model.id) bundled sample") }
                 }
                 if let plate = job.plates.first, plate.ctcFallback {
                     guard let note = plate.fallbackNote, batch.csv().contains(note),
@@ -87,8 +90,8 @@ import AppKit
                     fallback += 1
                 }
                 if job.numbers.first == expected { exact += 1 }
-                else if model.id == "spatial_attention" || model.id == "cnn_ctc" ||
-                        (cases[path] == nil && model.id != "translprnet" && model.id != "svtr") {
+                else if model.id == "clearlpr" || model.id == "cnn_ctc" ||
+                        (cases[path] == nil && model.id != "svtr") {
                     throw Failure.recognizer("\(model.id) mismatch, custom=\(cases[path] != nil), state=\(job.state), fallback=\(job.plates.first?.fallbackNote ?? "none")")
                 }
             }

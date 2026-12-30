@@ -1,15 +1,13 @@
 import fcntl
 import json
-import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from training.evaluation.progress import EvaluationProgress
-from training.monitor import dashboard, runs, snapshot
+from training.monitor import runs, snapshot
 from training.monitor.network import architecture, network
-from training.monitor.reports import diagnostics
 
 
 class MonitorTests(unittest.TestCase):
@@ -28,19 +26,6 @@ class MonitorTests(unittest.TestCase):
         (self.folder / "run.json").write_text(json.dumps(self.meta))
         self.report = dict(epochs=[dict(epoch=1, exact=98, plates=100)], selected=1)
         (self.rec / "validation.json").write_text(json.dumps(self.report))
-
-    def test_diagnostics_bound_to_export_and_not_in_poll(self):
-        self.meta["args"]["recognizer"] = "spatial_attention"
-        self.meta["artifacts"] = {"recog_spatial_attention.onnx": "abc"}
-        (self.folder / "run.json").write_text(json.dumps(self.meta))
-        path = self.folder / "diagnostics.json"
-        report = dict(schema=2, model="abc", samples=[{"crop": "preview"}])
-        path.write_text(json.dumps(report))
-        self.assertEqual(diagnostics("experiment", self.root), report)
-        self.assertIsNone(diagnostics("../experiment", self.root))
-        self.assertNotIn("preview", str(runs(self.root)))
-        path.write_text(json.dumps(dict(report, model="other")))
-        self.assertIsNone(diagnostics("experiment", self.root))
 
     def test_evaluation_progress_is_not_a_completed_score(self):
         self.meta["args"]["formal"] = {"profile": "sample"}
@@ -92,16 +77,16 @@ class MonitorTests(unittest.TestCase):
     def test_spatial_features_from_old_log_and_epoch_transition(self):
         self.meta.update(sampling={"real": 100, "synthetic": 20},
                          data={"recognition": {"train": {"plates": 80}, "val": {"plates": 90}}})
-        self.meta["args"]["recognizer"] = "spatial_attention"
+        self.meta["args"]["recognizer"] = "clearlpr"
         (self.folder / "run.json").write_text(json.dumps(self.meta))
         (self.rec / "validation.json").unlink()
         header = "2026-12-30T16:14:03+08:00 experiment GPU 1 GPU-fefe-12\n"
-        text = header + "spatial_attention train features 64 cuda:0\n"
+        text = header + "clearlpr train features 64 cuda:0\n"
         self.log.write_text(text)
         row = runs(self.root)[0]
         self.assertEqual((row["gpu"], row["phase"]), (1, "提取训练特征"))
         self.assertEqual(row["features"]["train"]["budget"], 120)
-        self.log.write_text(text + "spatial_attention val features 64 cuda:0\n")
+        self.log.write_text(text + "clearlpr val features 64 cuda:0\n")
         row = runs(self.root)[0]
         self.assertEqual(row["phase"], "提取验证特征")
         self.assertEqual(row["features"]["train"]["seen"], 120)
@@ -113,7 +98,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(row["phase"], "训练中")
 
     def test_spatial_snapshot_without_redirected_log(self):
-        self.meta["args"]["recognizer"] = "spatial_attention"
+        self.meta["args"]["recognizer"] = "clearlpr"
         (self.folder / "run.json").write_text(json.dumps(self.meta))
         path = self.rec / "progress.json"
         batch = dict(epoch=2, seen=30, budget=70, speed=15.0, loss=0.25, unrelated="private")
@@ -158,7 +143,7 @@ class MonitorTests(unittest.TestCase):
         self.assertNotIn("private", str(row))
 
     def test_recognition_graphs(self):
-        for model, steps in [("spatial_attention", 8), ("svtr", 42), ("cnn_ctc", 21), ("translprnet", 8)]:
+        for model, steps in [("clearlpr", 8), ("svtr", 42), ("cnn_ctc", 21)]:
             with self.subTest(model=model):
                 graph = architecture(model, {})
                 self.assertEqual(graph["nodes"][-2]["output"][1], steps)
@@ -190,95 +175,12 @@ class MonitorTests(unittest.TestCase):
             snapshot(self.folder, time.time())["tests"], [dict(source="internal", plates=11, exact=8)]
         )
 
-
-class QueueTests(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-
-    def test_independent_gpu_workers(self):
-        for gpu, arm in enumerate(("slow", "isolated")):
-            worker = self.root / "context-06/workers" / arm
-            worker.mkdir(parents=True)
-            (worker / "status.json").write_text(json.dumps(dict(state="training", gpu=str(gpu))))
-            lock = self.enterContext((worker / "queue.lock").open("a"))
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        rows = dashboard(self.root)["queues"]
-        self.assertEqual({r["gpu"]: r["current"] for r in rows},
-                         {"0": "context-06-slow", "1": "context-06-isolated"})
-        self.assertTrue(all(r["state"] == "running" and len(r["jobs"]) == 1 for r in rows))
-
-    def queue(self, name, plan, status=None):
-        folder = self.root / name
-        folder.mkdir()
-        (folder / "plan.json").write_text(json.dumps(plan))
-        if status:
-            (folder / "status.json").write_text(json.dumps(status))
-        lock = self.enterContext((folder / "queue.lock").open("a"))
+    def test_run_lock_keeps_slow_run_live(self):
+        locks = self.root / ".locks"
+        locks.mkdir()
+        future = time.time() + 3600
+        lock = self.enterContext((locks / "run-experiment.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return lock
-
-    def test_waiting_and_baselines_are_not_training(self):
-        self.queue("vision", {"study": {"previous": "old"}})
-        (self.root / "vision/queue.log").write_text("All image-level experiments finished\nexit=0 Tue\n")
-        self.queue(
-            "prefix",
-            {"study": {"previous": "vision", "arms": {"prefix": {}, "combined": {}}}},
-            {"state": "training", "arm": "prefix"},
-        )
-        plan = {
-            "after": "prefix",
-            "networks": ["cnn_ctc", "spatial_attention", "svtr"],
-            "arms": list("ABCDEF"),
-        }
-        self.queue("ocr", plan, {"state": "waiting", "after": "prefix"})
-        a, b, c = dashboard(self.root)["queues"]
-        self.assertEqual([a["state"], b["state"], c["state"]], ["complete", "running", "waiting"])
-        self.assertEqual(b["current"], "prefix-prefix")
-        self.assertEqual(len(c["jobs"]), 15)
-        self.assertEqual(c["after"], b["key"])
-        status = self.root / "ocr/status.json"
-        for arms, current in [(["A", "mixed-01"], None), (["D"], "ocr-cnn-ctc-d")]:
-            status.write_text(
-                json.dumps({"state": "evaluating", "network": "cnn_ctc", "arms": arms, "source": "crpd"})
-            )
-            item = dashboard(self.root)["queues"][-1]
-            self.assertEqual(item["current"], current)
-            self.assertEqual(item["source"], "crpd")
-
-    def test_lock_keeps_long_evaluation_live_until_interrupted(self):
-        lock = self.queue(
-            "study",
-            {"study": {"arms": ["prefix"]}},
-            {"state": "evaluating", "arm": "prefix", "source": "internal"},
-        )
-        folder = self.root / "study-prefix"
-        folder.mkdir()
-        meta = dict(
-            args=dict(
-                action="train", target="recognition", recognizer="spatial_attention", recognition_epochs=15
-            )
-        )
-        (folder / "run.json").write_text(json.dumps(meta))
-        os.utime(folder / "run.json", (1, 1))
-        self.assertEqual(runs(self.root)[0]["phase"], "评测中")
+        self.assertEqual(snapshot(self.folder, future)["phase"], "训练中")
         lock.close()
-        result = dashboard(self.root)
-        self.assertEqual(result["queues"][0]["state"], "interrupted")
-        self.assertEqual(result["runs"][0]["phase"], "已中断")
-
-    def test_failure_blocks_dependents_without_exposing_error_text(self):
-        self.queue("a", {}, {"state": "failed", "reason": "private path"})
-        self.queue("b", {}, {"state": "waiting", "after": "a"})
-        result = dashboard(self.root)
-        self.assertEqual([q["state"] for q in result["queues"]], ["failed", "blocked"])
-        self.assertNotIn("private path", str(result))
-
-    def test_log_only_queue_and_no_new_lock_files(self):
-        self.queue("vision", {"study": {"previous": "old"}})
-        (self.root / "vision/queue.log").write_text("Training vision-full\nEvaluating vision-full\n")
-        result = dashboard(self.root)
-        self.assertEqual(result["queues"][0]["step"], "evaluating")
-        self.assertEqual(result["queues"][0]["current"], "vision-full")
-        (self.root / "unrelated").mkdir()
-        dashboard(self.root)
-        self.assertEqual(list((self.root / "unrelated").iterdir()), [])
+        self.assertEqual(snapshot(self.folder, future)["phase"], "等待更新")

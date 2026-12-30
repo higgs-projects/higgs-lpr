@@ -42,7 +42,7 @@ $$
 
 ## 训练与选模
 
-从根目录运行。默认读取 [共享识别清单](../../data/README.md) 和 `training/pretrained/recog_cnn_ctc.pt`。加 `--ctc-scratch` 可从随机参数开始训练，须使用新的运行名。
+从根目录运行。默认读取 [共享识别清单](../../data/README.md) 和 `models/reference/we0091234/recog_cnn_ctc.pt`。加 `--ctc-scratch` 可从随机参数开始训练，须使用新的运行名。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer cnn_ctc --run cnn_ctc01 \
@@ -62,4 +62,4 @@ uv run --locked -m training.benchmark all --models training/output/cnn_ctc01/mod
 
 `test.json` 是项目留出集结果。分来源结果在 `benchmarks/`。训练、验证和整车标注评测默认都从原图直接校正到 168 × 48。用 `--rectification crop` 可对照先校正到 160 × 64 再缩放的效果。
 
-[模型实验](../../../experiments/ocr/cnn_ctc/README.md) · [原版补读条件](../../../docs/architecture.md#原版-cnn--ctc-补读) · [模型总览](../README.md) · [CTC 回归测试](../../checks/test_cnn_ctc.py) · [SVTR-T](../svtr/README.md)
+[原版补读条件](../../../docs/architecture.md#原版-cnn--ctc-补读) · [模型总览](../README.md) · [CTC 回归测试](../../checks/test_cnn_ctc.py) · [SVTR-T](../svtr/README.md)

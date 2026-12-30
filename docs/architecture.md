@@ -15,7 +15,7 @@ flowchart LR
     G --> I["实时跟踪与高清复核"]
 ```
 
-四端共用 [C++ 推理引擎](../apps/shared/inference/Runtime.hpp)，每个识别工作线程复用 ONNX 会话。下文列出[三端识别设置](../apps/shared/inference/settings.md)的默认值。评估某条规则的收益见[推理策略消融](../experiments/inference/README.md)。
+四端共用 [C++ 推理引擎](../apps/shared/inference/Runtime.hpp)，每个识别工作线程复用 ONNX 会话。下文列出[三端识别设置](../apps/shared/inference/settings.md)的默认值。
 
 共享目录包含三份 C++ 头文件。输入输出约定、各端调用入口与构建方式见[共享引擎接入说明](../apps/shared/inference/README.md)。
 
@@ -80,11 +80,10 @@ $$
 | 文件 | 输入 | 输出 |
 | --- | --- | --- |
 | `pose26.onnx` | RGB，`1 × 3 × H × W`，像素除以 255 | `plates [1,300,14]`，每行包含框 4 值、分数、布局和四角 8 值 |
-| SpatialAttention | RGB，`1 × 3 × 64 × 160`，像素除以 127.5 再减 1 | `characters [1,8,83]` 和 `colors [1,5]` |
+| ClearLPR | RGB，`1 × 3 × 64 × 160`，像素除以 127.5 再减 1 | `characters [1,8,83]` 和 `colors [1,5]` |
 | CNN + CTC | BGR，`1 × 3 × 48 × 168`，`(x/255-0.588)/0.193` | `characters [1,21,86]` 和 `colors [1,5]` |
 | SVTR-T | 与 CNN + CTC 相同 | `characters [1,42,86]` 和 `colors [1,5]` |
-| TransLPRNet | RGB，`1 × 3 × 224 × 224`，像素除以 127.5 再减 1 | `characters [1,8,83]` 和 `colors [1,5]` |
-| 原版 ClearLPR | `images [1,3,64,160]`，归一化同 SpatialAttention | `logits [1,8,83]`，无底色输出 |
+| 原版 ClearLPR | `images [1,3,64,160]`，归一化同 ClearLPR | `logits [1,8,83]`，无底色输出 |
 | 原版 CNN + CTC | 双层牌裁成上下两条后左右拼接，归一化同 CNN + CTC | `characters [1,21,78]` 和 `colors [1,5]` |
 
 [模型清单](../models/README.md)决定可选识别器，`interface.json` 记录字表、空白索引、底色顺序和摘要。切换时保留检测会话，校验新识别器后释放旧会话。原版 ClearLPR 只读号，其余模型同时预测底色。[模型原理](../training/recognition/README.md)介绍各自的解码方式。

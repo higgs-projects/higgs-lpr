@@ -7,13 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import COLORS, MODELS, file_sha256
-from .recognition import INPUTS, ONNX_FILES, ONNX_RECOGNIZERS, TITLES
+from .recognition import INPUTS, ONNX_FILES, ONNX_RECOGNIZERS, REFERENCE_DIRS, TITLES
 
 POSE = "pose26.onnx"
-REFERENCE_DIRS = {
-    "cnn_ctc_ref": Path("reference/we0091234"),
-    "clearlpr": Path("reference/SunlifeV"),
-}
 REFERENCE = ONNX_FILES["cnn_ctc_ref"]
 CTC_REFERENCE_PATH = REFERENCE_DIRS["cnn_ctc_ref"] / REFERENCE
 CATALOG = "recognizers.json"
@@ -63,10 +59,6 @@ def recognition_path(models, recognizer=None):
     return name, path
 
 
-# Archived paired-evaluation scripts import this exact symbol.
-reader_path = recognition_path
-
-
 def check_interface(meta, name, path, spec):
     if (
         meta.get("recognizer") != name
@@ -74,37 +66,28 @@ def check_interface(meta, name, path, spec):
         or meta.get("input") != spec.description
         or meta.get("detail") is not None
         or meta.get("blank") != 0
-        or meta.get("color_order") != ([] if name == "clearlpr" else COLORS)
+        or meta.get("color_order") != ([] if name == "clearlpr_ref" else COLORS)
         or meta.get("weights_sha256") != file_sha256(path)
     ):
         raise ValueError(f"Recognition model and interface are incompatible: {path}")
 
 
-def app_files(models, default, recognition, *, macos, candidate=False):
-    """All apps include published recognizers and both references. Only Mac includes previews."""
+def app_files(models, default, recognition, *, candidate=False):
+    """All apps include published recognizers and both references."""
     files = {}
     entries = []
     for name in ONNX_RECOGNIZERS:
         title = TITLES[name]
-        spec = None
         if name == default and recognition is not None:
             path = recognition
             if candidate:
                 title += " · 候选"
         elif name in REFERENCE_DIRS or (name in INPUTS and (models / "recognition" / name).is_dir()):
             _, path = recognition_path(models, name)
-        elif macos and (models / "experimental" / name).is_dir():
-            path = models / "experimental" / name / ONNX_FILES[name]
-            spec = INPUTS[name]
-            source = published(path.parent, [path.name, "interface.json"])
-            if "epoch" in source:
-                title += f" · 预览第 {source['epoch']} 轮"
         else:
             continue
         files[path.name] = path
         meta = json.loads((path.parent / "interface.json").read_bytes())
-        if spec is not None:
-            check_interface(meta, name, path, spec)
         entries.append(dict(meta, name=title, file=path.name))
     if default not in {item["recognizer"] for item in entries}:
         raise ValueError(f"Unknown recognizer: {default}")
@@ -150,13 +133,10 @@ def stage(
                 raise ValueError("Candidate model mismatch")
         else:
             name, recognition = recognition_path(models, recognizer)
-    elif macos:
-        name = recognizer or json.loads((models / "selection.json").read_bytes())["recognizer"]
-        recognition = None
     else:
         name, recognition = recognition_path(models, recognizer)
     if mobile or macos:
-        files.update(app_files(models, name, recognition, macos=macos, candidate=bool(candidate)))
+        files.update(app_files(models, name, recognition, candidate=bool(candidate)))
     else:
         files.update({"recog.onnx": recognition, "interface.json": recognition.parent / "interface.json"})
     if reference and REFERENCE not in files:

@@ -14,7 +14,7 @@ from training import OUTPUT
 from training.artifacts import verify, write_json
 from training.data.paths import settings
 from training.evaluation import SOURCES
-from training.recognition import WEIGHTS
+from training.recognition import CHECKPOINT_FILES
 
 from .. import dashboard, read
 from . import CACHE, SCHEMA, SUPPORTED, binding, published, state
@@ -91,7 +91,7 @@ def build(root, item, folder, progress):
     cv2.setNumThreads(1)
     model, path, digest = item
     meta = read(path.parent.parent / "run.json")
-    ckpt = path.parent.parent / "recognition" / WEIGHTS[model].name
+    ckpt = path.parent.parent / "recognition" / CHECKPOINT_FILES[model]
     expected = (meta.get("checkpoints") or {}).get("recognition")
     if ckpt.is_symlink() or ckpt.parent.is_symlink() or not expected or not ckpt.is_file():
         ckpt = None
@@ -131,10 +131,10 @@ def build(root, item, folder, progress):
 
 
 def candidates():
-    from ..queues import held
+    from .. import held
 
     rows = dashboard()["runs"]
-    # Prioritise new formal exports, then published models, then historical experiments.
+    # Prioritise new formal exports, then published models, then other completed runs.
     for row in [
         *(r for r in rows if r["evaluation"]),
         *published(),
@@ -147,9 +147,6 @@ def candidates():
             if row["phase"] != "已完成" or not row["tests"] or held(OUTPUT / ".locks" / f"run-{name}.lock"):
                 continue
             if row["evaluation"] and row["evaluation"]["stage"] != "done":
-                continue
-            job = OUTPUT / ".jobs" / name
-            if (job / "launch").exists() and not (job / "complete").exists():
                 continue
         if state(row)["state"] in ("queued", "building", "failed"):
             yield row

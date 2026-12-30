@@ -27,9 +27,9 @@ class DemoTests(unittest.TestCase):
                 if "--crop" not in options:
                     self.assertIn("单层  检测分", output.getvalue())
 
-    def test_clearlpr_has_no_color_and_preserves_repeated_digits(self):
+    def test_clearlpr_ref_has_no_color_and_preserves_repeated_digits(self):
         with redirect_stdout(io.StringIO()) as output:
-            demo.main(["--recognizer", "clearlpr"])
+            demo.main(["--recognizer", "clearlpr_ref"])
         self.assertIn("皖AD45889  未提供底色", output.getvalue())
 
     def test_second_zero_is_only_normalized_in_regional_display(self):

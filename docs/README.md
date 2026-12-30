@@ -39,8 +39,8 @@ uv run --locked --no-group train -m tests.demo plate.jpg --crop
 ## 想自己训练模型
 
 1. **手上没有数据**，先[用 CPU 训练一轮](../training/README.md#快速验证)。程序会生成 12 张图，带你走完训练、选模型和打分。
-2. **已有车牌数据**，先[准备数据](../training/README.md#准备数据)，再选 [Mac](../training/README.md#mac-本地训练) 或 [Linux](../experiments/linux/README.md) 跑训练。
-3. **想提高识别率**，看[99.5% 研究路线](../experiments/README.md)。先查[哪些模型有预训练权重](../experiments/README.md#哪些模型需要从头训练)，再按错误类型选实验。每一步都有命令和参数说明。
+2. **已有车牌数据**，先[准备数据](../training/README.md#准备数据)，再选 [Mac](../training/README.md#mac-本地训练) 或 [Linux](../training/linux/README.md) 跑训练。
+3. **选择识别器**，先看[网络与输出](../training/recognition/README.md)，再看[预训练权重](../models/reference/README.md)和[正式配置](../training/configs/README.md)。
 
 ## 四端应用
 
@@ -51,15 +51,12 @@ uv run --locked --no-group train -m tests.demo plate.jpg --crop
 ## 文档索引
 
 <details>
-<summary>查架构、数据、模型和实验</summary>
+<summary>查架构、数据、模型和评测</summary>
 
 - **识别过程**　[系统架构](architecture.md) · [Python 示例](../tests/README.md) · [四端共享引擎](../apps/shared/inference/README.md) · [识别设置](../apps/shared/inference/settings.md)
 - **训练数据**　[数据集](../training/data/README.md) · [标注格式](../training/data/FORMAT.md) · [训练配方](../training/recipes/README.md) · [初始权重](../training/pretrained/README.md)
-- **模型原理**　[YOLO 定位](../training/detector/README.md) · [PTN 矫正](../training/geometry/README.md) · [识别器总览](../training/recognition/README.md) · [CNN + CTC](../training/recognition/cnn_ctc/README.md) · [SpatialAttention](../training/recognition/spatial_attention/README.md) · [SVTR-T](../training/recognition/svtr/README.md) · [TransLPRNet](../training/recognition/translprnet/README.md)
-- **模型实验**　[三模型 A–F 对照](../experiments/ocr/README.md) · [实验增量配方](../experiments/ocr/recipes/README.md) · [导出正式训练配方](../experiments/ocr/recipes/README.md#把实验配方交给正式训练) · [复现 ocr-05](../experiments/ocr/README.md#复现-ocr-05-实验) · [CNN + CTC 微调](../experiments/ocr/cnn_ctc/README.md) · [SVTR-T 错误分析](../experiments/ocr/svtr/README.md) · [清晰度与昼夜](../experiments/ocr/quality/README.md)
-- **SpatialAttention 实验**　[长度与重复字符](../experiments/ocr/spatial_attention/README.md) · [逐层解冻](../experiments/ocr/spatial_attention/vision/README.md) · [省份首字](../experiments/ocr/spatial_attention/province/README.md) · [字符上下文](../experiments/ocr/spatial_attention/context/README.md)
-- **应用效果**　[推理策略实验](../experiments/inference/README.md)
-- **评测与发布**　[怎么算识别率](research.md) · [实验记录模板](experiment-template.md) · [正式训练与验收](../training/configs/README.md) · [真机验证](validation.md) · [应用模型](../models/README.md)
+- **模型原理**　[YOLO 定位](../training/detector/README.md) · [识别器总览](../training/recognition/README.md) · [CNN + CTC](../training/recognition/cnn_ctc/README.md) · [ClearLPR](../training/recognition/clearlpr/README.md) · [SVTR-T](../training/recognition/svtr/README.md)
+- **评测与发布**　[怎么算识别率](research.md) · [正式训练与验收](../training/configs/README.md) · [真机验证](validation.md) · [应用模型](../models/README.md)
 
 </details>
 

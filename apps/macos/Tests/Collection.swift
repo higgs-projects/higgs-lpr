@@ -47,7 +47,7 @@ import Foundation
         let android = folder.appending(path: "android.zip"), ios = folder.appending(path: "ios.zip")
         // Keep the second JPEG visually identical with a distinct file digest for same-number checks.
         let second = photo + Data([0])
-        let item = FieldSample(id: UUID().uuidString.lowercased(), platform: "ios", source: "实时扫描", model: "SpatialAttention",
+        let item = FieldSample(id: UUID().uuidString.lowercased(), platform: "ios", source: "实时扫描", model: "ClearLPR",
                                weights: nil, capturedAt: 1800000000001, history: false, fallback: false,
                                predicted: "皖AD45880", number: "皖AD45889", color: "绿", doubleRow: false,
                                corners: [[0.25,0.44],[0.72,0.44],[0.71,0.52],[0.25,0.53]],

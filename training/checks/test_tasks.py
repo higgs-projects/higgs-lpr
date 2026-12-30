@@ -236,7 +236,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(args.tasks, {"recognition": folder})
         data = check_tasks(args.tasks)
         with patch("training.evaluate.RecognitionModel") as model, redirect_stdout(StringIO()):
-            model.return_value.recognizer = "spatial_attention"
+            model.return_value.recognizer = "clearlpr"
             model.return_value.read.return_value = ("京C11112", "蓝", 1.0)
             evaluate(run, None, data, tasks=args.tasks)
         report = json.loads((run / "test.json").read_bytes())
@@ -257,7 +257,7 @@ class TaskTests(unittest.TestCase):
             redirect_stdout(StringIO()),
         ):
             detector.return_value.detect.return_value = []
-            recognition.return_value.recognizer = "spatial_attention"
+            recognition.return_value.recognizer = "clearlpr"
             recognition.return_value.read.return_value = ("京C11112", "蓝", 1.0)
             evaluate(run, None, data, tasks=tasks)
         report = json.loads((run / "test.json").read_bytes())

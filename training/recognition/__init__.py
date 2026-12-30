@@ -1,8 +1,9 @@
 """Plate recognition models for on-device inference."""
 
+from pathlib import Path
 from typing import NamedTuple
 
-from training import ALPHABET, PRETRAINED
+from training import ALPHABET, MODELS
 
 from .layers import ctc
 
@@ -27,28 +28,34 @@ class InputSpec(NamedTuple):
 
 
 INPUTS = {
-    "spatial_attention": InputSpec((160, 64), 8),
+    "clearlpr": InputSpec((160, 64), 8),
     "cnn_ctc": InputSpec(ctc.SIZE, ctc.STEPS, ctc.SYMBOLS),
     "svtr": InputSpec(ctc.SIZE, 42, ctc.SYMBOLS),
-    "translprnet": InputSpec((224, 224), 8),
 }
-WEIGHTS = {name: PRETRAINED / f"recog_{name}.pt" for name in INPUTS}
-SPATIAL_ATTENTION_WEIGHTS = WEIGHTS["spatial_attention"]
-CNN_CTC_WEIGHTS = WEIGHTS["cnn_ctc"]
+REFERENCE_DIRS = {
+    "cnn_ctc_ref": Path("reference/we0091234"),
+    "clearlpr_ref": Path("reference/SunlifeV"),
+}
+CHECKPOINT_FILES = {name: f"recog_{name}.pt" for name in INPUTS}
+INITIAL_WEIGHTS = {
+    "cnn_ctc": MODELS / REFERENCE_DIRS["cnn_ctc_ref"] / "recog_cnn_ctc.pt",
+    "clearlpr": MODELS / REFERENCE_DIRS["clearlpr_ref"] / "recog_clearlpr.pt",
+}
+CLEARLPR_WEIGHTS = INITIAL_WEIGHTS["clearlpr"]
+CNN_CTC_WEIGHTS = INITIAL_WEIGHTS["cnn_ctc"]
 
 # Upstream weights are selectable at inference time, outside training and publishing.
 ONNX_RECOGNIZERS = {
     **INPUTS,
     "cnn_ctc_ref": InputSpec(ctc.SIZE, ctc.STEPS, ctc.ORIGINAL),
-    "clearlpr": INPUTS["spatial_attention"],
+    "clearlpr_ref": INPUTS["clearlpr"],
 }
 TITLES = {
-    "spatial_attention": "ClearLPR · 五色",
+    "clearlpr": "ClearLPR · 五色",
     "cnn_ctc": "CNN + CTC",
     "svtr": "SVTR-T",
-    "translprnet": "TransLPRNet",
     "cnn_ctc_ref": "原版 CNN + CTC",
-    "clearlpr": "原版 ClearLPR",
+    "clearlpr_ref": "原版 ClearLPR",
 }
 ONNX_FILES = {name: f"recog_{name}.onnx" for name in ONNX_RECOGNIZERS}
 

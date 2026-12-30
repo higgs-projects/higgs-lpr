@@ -10,9 +10,9 @@ import torch
 from training import COLORS
 from training.cli import parse_args
 from training.data.paths import settings
-from training.recognition import SPATIAL_ATTENTION_WEIGHTS
+from training.recognition import CLEARLPR_WEIGHTS
+from training.recognition.clearlpr.net import ClearLPR
 from training.recognition.color import fit, score
-from training.recognition.spatial_attention.net import SpatialAttention
 
 
 class ColorHeadTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class ColorHeadTests(unittest.TestCase):
     def test_ocr_frozen_and_best_epoch_restored(self):
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(12)
-            net = SpatialAttention.restore(SPATIAL_ATTENTION_WEIGHTS).requires_grad_(False)
+            net = ClearLPR.restore(CLEARLPR_WEIGHTS).requires_grad_(False)
             x = torch.randn(5, 3, 64, 160)
             chars, _ = net(x)
             features = net.color.features(x, net.trunk(x))

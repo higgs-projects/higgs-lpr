@@ -1,5 +1,0 @@
-recognizer = "translprnet"
-recipe = "synthetic"
-device = "mps"
-epochs = 200
-batch = 32

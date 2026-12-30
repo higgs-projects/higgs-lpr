@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from .data.paths import add_options, configure
-from .recognition import WEIGHTS
+from .recognition import INITIAL_WEIGHTS, INPUTS
 from .sampling.recipe import configure as configure_recipe
 
 
@@ -114,14 +114,14 @@ def validate_train_options(args, parser):
     args.recognition_device = args.recognition_device or "cpu"
     if args.recognition_device not in ("cpu", "mps", "cuda"):
         parser.error("Use cpu, mps or cuda for recognition")
-    defaults = {"spatial_attention": 192, "cnn_ctc": 64, "svtr": 32, "translprnet": 32}
+    defaults = {"clearlpr": 192, "cnn_ctc": 64, "svtr": 32}
     args.recognition_batch = args.recognition_batch or defaults[args.recognizer]
     if args.svtr_guidance and (args.recognizer != "svtr" or args.color_only or args.target == "detector"):
         parser.error("--svtr-guidance requires --recognizer svtr with OCR training")
     if args.ctc_scratch and (args.recognizer != "cnn_ctc" or args.color_only):
         parser.error("--ctc-scratch requires --recognizer cnn_ctc with OCR training")
-    if args.recognizer != "spatial_attention" and args.recognition_width != 128:
-        parser.error("--recognition-width is only available for SpatialAttention")
+    if args.recognizer != "clearlpr" and args.recognition_width != 128:
+        parser.error("--recognition-width is only available for ClearLPR")
     if args.parallel and args.target != "both":
         parser.error("--parallel requires both targets")
     if args.detector_size < 96 or args.detector_size % 32:
@@ -161,6 +161,7 @@ def parse_args(argv=None, *, output=None):
         elif command not in ("export", "publish"):
             add_options(sub.add_argument_group("dataset"), command)
         if command == "formal":
+            sub.add_argument("--device", choices=("mps", "cuda", "cpu"), help="override profile device")
             sub.add_argument("--profile", required=True, help="training/configs name or TOML path")
             sub.add_argument(
                 "--plan", action="store_true", help="show resolved settings without writing files"
@@ -172,12 +173,12 @@ def parse_args(argv=None, *, output=None):
         if command == "publish":
             sub.add_argument("--confirm", required=True, help="SHA-256 of the reviewed acceptance.json")
         if command in ("train", "export", "evaluate", "formal", "accept", "publish"):
-            sub.add_argument("--run", required=True, help="experiment name in training/output")
+            sub.add_argument("--run", required=True, help="run name in training/output")
         if command in ("train", "export"):
             sub.add_argument(
                 "--recognizer",
-                choices=tuple(WEIGHTS),
-                default="spatial_attention",
+                choices=tuple(INPUTS),
+                default="clearlpr",
                 help="Number and colour model (default: %(default)s).",
             )
             sub.add_argument(
@@ -201,7 +202,7 @@ def parse_args(argv=None, *, output=None):
         if args.target is None:
             args.target = "recognition" if getattr(args, "recipe", None) is not None else "both"
         if args.target == "detector":
-            if args.recognizer != "spatial_attention" or args.recognition_weights:
+            if args.recognizer != "clearlpr" or args.recognition_weights:
                 parser.error("Recognizer arguments require a recognition task")
         else:
             scratch = getattr(args, "ctc_scratch", False)
@@ -209,14 +210,8 @@ def parse_args(argv=None, *, output=None):
                 parser.error("--ctc-scratch conflicts with --recognition-weights")
             if args.recognition_weights:
                 args.recognition_weights = args.recognition_weights.expanduser().resolve()
-            elif (
-                not scratch
-                and not getattr(args, "resume_from", None)
-                and (
-                    args.recognizer in ("cnn_ctc", "spatial_attention") or WEIGHTS[args.recognizer].is_file()
-                )
-            ):
-                args.recognition_weights = WEIGHTS[args.recognizer]
+            elif not scratch and not getattr(args, "resume_from", None):
+                args.recognition_weights = INITIAL_WEIGHTS.get(args.recognizer)
             if args.recognition_weights and not args.recognition_weights.is_file():
                 parser.error("Recognition checkpoint does not exist")
             if not args.recognition_weights and (args.action == "export" or args.color_only):

@@ -38,14 +38,25 @@ struct RecognizerCatalog: Decodable {
               let data = try? Data(contentsOf: url),
               let catalog = try? JSONDecoder().decode(RecognizerCatalog.self, from: data),
               catalog.recognizers.allSatisfy({
-                  $0.blank == 0 && $0.color_order == ($0.id == "clearlpr" ? [] : ["黑","蓝","绿","白","黄"])
+                  $0.blank == 0 && $0.color_order == ($0.id == "clearlpr_ref" ? [] : ["黑","蓝","绿","白","黄"])
               })
         else { return nil }
         return catalog
     }()
 
+    // The original number-only model used the ID now assigned to the five-colour model.
+    static func migratedID(_ id: String?) -> String? {
+        switch id {
+        case "clearlpr": return "clearlpr_ref"
+        case "spatial_attention": return "clearlpr"
+        default: return id
+        }
+    }
+
     var initial: Recognizer? {
-        let saved = UserDefaults.standard.string(forKey: "recognizer")
+        let defaults = UserDefaults.standard
+        let legacy = defaults.string(forKey: "recognizer")
+        let saved = defaults.string(forKey: "recognizer.v2") ?? Self.migratedID(legacy)
         return recognizers.first { $0.id == saved } ?? recognizers.first { $0.id == self.default }
     }
 }

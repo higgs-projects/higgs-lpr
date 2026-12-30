@@ -209,7 +209,7 @@ struct ReviewStore {
         return result
     }
 
-    /// Rename one complete batch into view. Earlier manifests and queued experiments remain unchanged.
+    /// Rename one complete batch into view. Existing manifests remain unchanged.
     func publish(_ items: [ReviewItem], custom: URL) throws -> (imported: Int, skipped: Int) {
         guard custom.lastPathComponent == "custom" else { throw SampleError("请选择 datasets 下的 custom 目录") }
         var reserved = try CustomIndex(custom)

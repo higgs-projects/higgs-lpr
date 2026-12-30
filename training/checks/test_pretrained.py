@@ -1,6 +1,7 @@
 """Small offline checks. Extra upstream downloads remain optional on a fresh checkout."""
 
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,13 +9,36 @@ from unittest.mock import patch
 
 import torch
 
-from training import PRETRAINED
+from training import MODELS
 from training.pretrained import WEIGHTS, ensure
 from training.pretrained.lprnet import LPRNet
 from training.pretrained.svtr import backbone, transfer
 
 
 class WeightChecks(unittest.TestCase):
+    def test_training_outputs_and_references(self):
+        from training.recognition import CHECKPOINT_FILES, INITIAL_WEIGHTS, INPUTS, ONNX_FILES
+
+        self.assertEqual(set(INPUTS), {"cnn_ctc", "clearlpr", "svtr"})
+        self.assertEqual(set(INITIAL_WEIGHTS), {"cnn_ctc", "clearlpr"})
+        self.assertEqual(set(ONNX_FILES), set(INPUTS) | {"cnn_ctc_ref", "clearlpr_ref"})
+        for model in INPUTS:
+            self.assertEqual(CHECKPOINT_FILES[model], f"recog_{model}.pt")
+            self.assertEqual(ONNX_FILES[model], f"recog_{model}.onnx")
+
+
+    def test_reference_locations(self):
+        for key, item in WEIGHTS.items():
+            if key != "detector":
+                self.assertEqual(item.path.parent.parent, MODELS / "reference")
+                meta = json.loads((item.path.parent / "source.json").read_bytes())
+                self.assertEqual(meta["checkpoint_sha256"], item.sha256)
+                if key in ("svtr", "lprnet"):
+                    self.assertEqual(meta["local_file"], item.path.name)
+                    self.assertEqual(meta["url"], item.url)
+            if item.path.exists():
+                self.assertEqual(ensure(key), item.path)
+
     def test_reject_bad_download_and_preserve_local_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch("training.pretrained.urlopen") as fetch:
             response = io.BytesIO(b"bad bytes")
@@ -24,21 +48,21 @@ class WeightChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 ensure("svtr", download=True, folder=folder)
             self.assertFalse(list(folder.iterdir()))
-            path = folder / WEIGHTS["svtr"].filename
+            path = folder / WEIGHTS["svtr"].path.name
             path.write_bytes(b"existing")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 ensure("svtr", download=True, folder=folder)
             self.assertEqual(path.read_bytes(), b"existing")
             fetch.assert_called_once()
 
-    @unittest.skipUnless((PRETRAINED / WEIGHTS["lprnet"].filename).exists(), "optional LPRNet")
+    @unittest.skipUnless(WEIGHTS["lprnet"].path.exists(), "optional LPRNet")
     def test_lprnet_readout(self):
         with torch.inference_mode():
             result = LPRNet.restore()(torch.zeros(1, 3, 24, 94))
         self.assertEqual(result.shape, (1, 18, 68))
         self.assertTrue(result.isfinite().all())
 
-    @unittest.skipUnless((PRETRAINED / WEIGHTS["svtr"].filename).exists(), "optional SVTR-T")
+    @unittest.skipUnless(WEIGHTS["svtr"].path.exists(), "optional SVTR-T")
     def test_svtr_paddle_projection(self):
         source = backbone()
         model = transfer(source)

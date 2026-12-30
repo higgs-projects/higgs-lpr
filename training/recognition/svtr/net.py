@@ -5,9 +5,9 @@ from torch import nn
 
 from training import COLORS
 
+from .. import cpu_state
 from ..layers.ctc import SYMBOLS
-from ..layers.transformer import Block
-from ..weights import VisionRecognitionModel
+from .transformer import Block
 
 
 def local_mask(height, width):
@@ -36,7 +36,7 @@ class Stage(nn.Module):
         return tokens.transpose(1, 2).reshape_as(feature)
 
 
-class SVTR(VisionRecognitionModel):
+class SVTR(nn.Module):
     def __init__(self):
         super().__init__()
         self.stem = nn.Sequential(conv(3, 32, 2), conv(32, 64, 2))
@@ -69,3 +69,19 @@ class SVTR(VisionRecognitionModel):
 
     def forward(self, image):
         return self.readout(self.sequence(image))
+
+    @classmethod
+    def metadata(cls):
+        return dict(network="svtr", alphabet=SYMBOLS, colors=COLORS)
+
+    def save(self, path):
+        torch.save(dict(state_dict=cpu_state(self), **self.metadata()), path)
+
+    @classmethod
+    def restore(cls, path, device="cpu"):
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        if any(checkpoint.get(k) != v for k, v in cls.metadata().items()):
+            raise ValueError(f"Incompatible {cls.__name__} network or label order")
+        model = cls()
+        model.load_state_dict(checkpoint["state_dict"])
+        return model.to(device).eval()

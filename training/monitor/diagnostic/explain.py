@@ -34,7 +34,7 @@ def emitted(ids, is_ctc):
 
 def taps(graph, model):
     nodes = graph.graph.node
-    if model == "spatial_attention":
+    if model == "clearlpr":
         scores = {n.output[0] for n in nodes if n.op_type == "Softmax"}
         (pool,) = [n for n in nodes if n.op_type == "MatMul" and n.input[0] in scores]
         (norm,) = [n for n in nodes if n.op_type == "ReduceL2" and "classifier" in n.name]
@@ -79,7 +79,7 @@ class Explainer:
         elif self.module is not None:
             net = self.module
             image = torch.tensor(x)
-            if self.model == "spatial_attention":
+            if self.model == "clearlpr":
                 visual = net.trunk(image).detach().requires_grad_(True)
                 out = net.spatial(net.spatial.extract(visual))
             else:
@@ -114,7 +114,7 @@ class Explainer:
         tokens = []
         for t in emitted_ids:
             heat = None
-            if self.model == "spatial_attention":
+            if self.model == "clearlpr":
                 heat = heatmap(attn[0, t].reshape(8, 40))
             if self.model == "svtr":
                 # Aggregate three query rows in the selected column, across all eight heads.

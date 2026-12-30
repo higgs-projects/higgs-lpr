@@ -53,8 +53,8 @@ class Sampler:
             raise ValueError("Unpaired resampling")
         return order
 
-    def apply(self, ids, recipe, seed, epoch, *, cache=None):
-        """Use identical streams for standalone and paired plans, independent of arm order."""
+    def apply(self, ids, recipe, seed, epoch):
+        """Derive independent streams for scene and special-plate draws."""
         cap = recipe["sampling"].get("max_province_share", 1)
         fraction = recipe.get("scene", {}).get("fraction")
         steps = []
@@ -64,16 +64,11 @@ class Sampler:
             steps.append((3 if fraction is not None else 2, None))
         for stream, mix in steps:
             key = (cap, fraction, stream)
-            if cache is not None and key in cache:
-                ids = cache[key]
-                continue
             if key not in self.protected:
                 self.protected[key] = np.zeros(len(self.ids), dtype=bool)
             free = adjustable(ids, self.protected[key])
             rng = np.random.default_rng([seed, epoch, stream])
             ids = self.adjust(ids, free, rng, fraction=mix)
-            if cache is not None:
-                cache[key] = ids
         return ids
 
     def describe(self, order):

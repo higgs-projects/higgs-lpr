@@ -37,4 +37,4 @@ auto results = engine.scan(frame, false);
 
 Android、iOS 和 macOS 在构建时从公共模型库打包权重。树莓派采集器启动时接收检测和识别模型的文件路径。模型接口与打包规则见[模型目录](../../../models/README.md)，同一帧经 JNI 和直接 C++ 调用的对照方法见[双端重放](../../../docs/validation.md#双端重放)。
 
-评测适配器支持单次定位和给定四角读号。研究后端对照从 [native_photo.py](native_photo.py) 的 `single_model` 进入，使用原始单模型读数。历史 Python 评测入口和四端照片流程继续按各自协议计分。[配对方法与复现命令](../../../experiments/inference/README.md#单模型评测后端对照)
+评测适配器支持单次定位和给定四角读号。研究后端对照从 [native_photo.py](native_photo.py) 的 `single_model` 进入，使用原始单模型读数。历史 Python 评测入口和四端照片流程继续按各自协议计分。

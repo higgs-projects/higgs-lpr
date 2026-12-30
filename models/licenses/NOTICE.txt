@@ -10,5 +10,5 @@ See licenses in this directory and the accompanying source distribution.
 The new character recognition model is adapted from SunlifeV/ClearLPR (GPL-2.0 text included).
 https://github.com/SunlifeV/ClearLPR/tree/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988
 New training code, additional classifier, fine-tuned weights and inference adapter included with source.
-The original ClearLPR number-only reference is distributed unchanged as recog_clearlpr.onnx (GPL-2.0).
+The original ClearLPR number-only reference is distributed unchanged as recog_clearlpr_ref.onnx (GPL-2.0).
 https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights/best.onnx

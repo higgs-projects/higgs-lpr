@@ -1,5 +1,0 @@
-recognizer = "spatial_attention"
-recipe = "synthetic"
-device = "mps"
-epochs = 15
-batch = 32

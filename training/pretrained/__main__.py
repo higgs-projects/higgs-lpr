@@ -12,7 +12,7 @@ def main():
     args = parser.parse_args()
     for key in args.model or WEIGHTS:
         path = ensure(key, download=not args.check)
-        print(WEIGHTS[key].name, path.name, "SHA-256 OK")
+        print(WEIGHTS[key].name, path, "SHA-256 OK")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Build immutable epoch orders for the four OCR trainers, without importing torch."""
+"""Build immutable epoch orders for the OCR trainers, without importing torch."""
 
 import hashlib
 import json
@@ -19,7 +19,7 @@ from training.data.paths import split_dir
 from .province import capped_draws, capped_groups, repeats
 
 
-def real_pool(data, sources, *, holdout=None, color_ids=(), rows=None):
+def real_pool(data, sources, *, holdout=None, color_ids=(), origins=None):
     """Reserve all main IDs. A conflict on one plate excludes its entire parent image."""
     ids, hashes, candidates, parents = {}, {}, [], set()
     blocked, seen = holdout or (set(), set())
@@ -50,8 +50,8 @@ def real_pool(data, sources, *, holdout=None, color_ids=(), rows=None):
         if parent in parents:
             excluded.add(number)
             continue
-        if rows is not None:
-            rows.append((number, source, (digest, parent)))
+        if origins is not None:
+            origins.append(source)
         selection.add(i)
         counts[source] += 1
         numbers.append(number)
@@ -219,9 +219,9 @@ def prepare(args, data, run, epochs):
     sources = recipe["dataset"].get("sources")
     train_digest = training_digest(data)
     holdout, color_ids, isolation_info = isolation(args, data)
-    rows = [] if "scene" in recipe or "special" in recipe else None
+    origins = [] if "scene" in recipe or "special" in recipe else None
     numbers, counts, reserved, selection, excluded = real_pool(
-        data, sources, holdout=holdout, color_ids=color_ids, rows=rows
+        data, sources, holdout=holdout, color_ids=color_ids, origins=origins
     )
     del holdout
     isolation_info["excluded_main_numbers"] = excluded
@@ -269,17 +269,14 @@ def prepare(args, data, run, epochs):
         info["reference_sha256"] = digest
         info["hard_plates"] = int(hard.sum())
     adjuster = None
-    if rows is not None:
+    if origins is not None:
         from .scene import Sampler
 
-        origins = np.asarray([source for _, source, _ in rows])
+        origins = np.asarray(origins)
         flags = np.zeros(real, dtype=np.int32)
         if "scene" in recipe:
-            from .cohort import partition
             from .quality import encode_groups, measure
 
-            # Match the visual study: calibrate on train only, never on its dev partition.
-            train = partition(rows, args.seed, (set(), set())) == "train"
             stream = samples(
                 data,
                 "train",
@@ -288,7 +285,7 @@ def prepare(args, data, run, epochs):
                 rectification=args.rectification,
                 selection=selection,
             )
-            groups, info["quality_thresholds"] = measure(stream, numbers[:real], origins, train)
+            groups, info["quality_thresholds"] = measure(stream, numbers[:real], origins)
             flags = encode_groups(groups)
         adjuster = Sampler(
             np.asarray(numbers[:real]),

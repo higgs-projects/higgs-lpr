@@ -5,7 +5,7 @@ root=$(cd "$here/../.." && pwd)
 store=${STORE:-"$HOME/higgs-capture/native"}
 fps=${FPS:-30}
 capture=("$here/build/higgs-capture" "${DETECTOR:-$root/models/detector/pose26.onnx}"
-         "${OCR:-$root/models/recognition/spatial_attention/recog_spatial_attention.onnx}" "$store")
+         "${OCR:-$root/models/recognition/clearlpr/recog_clearlpr.onnx}" "$store")
 extra=()
 if [[ ${RECORD:-0} == 1 ]]; then extra+=(--record "${store}/drives"); fi
 if [[ ${KEEP_MISSES:-0} == 1 ]]; then extra+=(--keep-misses); fi

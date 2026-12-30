@@ -35,13 +35,13 @@ class BundleTests(unittest.TestCase):
         self.assertIn("".join(COLORS), cpp)
         selected = json.loads((MODELS / "selection.json").read_bytes())["recognizer"]
         self.assertEqual(RecognitionModel(MODELS).recognizer, selected)
-        for key in ("spatial_attention", "cnn_ctc", "cnn_ctc_ref"):
+        for key in ("clearlpr", "cnn_ctc", "cnn_ctc_ref"):
             recognition = RecognitionModel(MODELS, recognizer=key)
             self.assertEqual(recognition.recognizer, key)
             self.assertIn(recognition.read(np.zeros((64, 160, 3), np.uint8))[1], COLORS)
 
     def test_switch_does_not_leave_stale_weights(self):
-        for key, reference in [("cnn_ctc", True), ("spatial_attention", False), ("cnn_ctc", False)]:
+        for key, reference in [("cnn_ctc", True), ("clearlpr", False), ("cnn_ctc", False)]:
             selected = stage(self.root, recognizer=key, reference=reference)
             self.assertEqual(selected, key)
             expected = {POSE, "recog.onnx", "interface.json"}
@@ -69,10 +69,10 @@ class BundleTests(unittest.TestCase):
         entries = {item["recognizer"]: item for item in catalog["recognizers"]}
         self.assertEqual(len(entries), len(catalog["recognizers"]))
         released = {p.name for p in (library / "recognition").iterdir() if p.is_dir()}
-        self.assertTrue({"spatial_attention", "cnn_ctc"} <= released)
-        self.assertEqual(set(entries), released | {"cnn_ctc_ref", "clearlpr"})
+        self.assertTrue({"clearlpr", "cnn_ctc"} <= released)
+        self.assertEqual(set(entries), released | {"cnn_ctc_ref", "clearlpr_ref"})
         self.assertEqual(entries["cnn_ctc_ref"]["alphabet"], ORIGINAL)
-        self.assertEqual(entries["clearlpr"]["color_order"], [])
+        self.assertEqual(entries["clearlpr_ref"]["color_order"], [])
         expected = {POSE, CATALOG}
         for key, item in entries.items():
             path = recognition_path(library, key)[1]
@@ -89,34 +89,29 @@ class BundleTests(unittest.TestCase):
         folder = library / "recognition/cnn_ctc"
         (folder / "interface.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "differs from"):
-            stage(output, models=library, mobile=True, recognizer="spatial_attention")
+            stage(output, models=library, mobile=True, recognizer="clearlpr")
         self.assertEqual(json.loads((output / CATALOG).read_bytes()), catalog)
         shutil.rmtree(folder)
-        stage(output, models=library, mobile=True, recognizer="spatial_attention")
+        stage(output, models=library, mobile=True, recognizer="clearlpr")
         catalog = json.loads((output / CATALOG).read_bytes())
-        self.assertEqual(catalog["default"], "spatial_attention")
+        self.assertEqual(catalog["default"], "clearlpr")
         self.assertNotIn("cnn_ctc", [r["recognizer"] for r in catalog["recognizers"]])
         self.assertFalse((output / "recog_cnn_ctc.onnx").exists())
 
-    def test_mac_catalog_and_mobile_isolation(self):
+    def test_mac_and_mobile_share_published_catalog(self):
         library = self.root / "library"
         output = self.root / "app"
         shutil.copytree(MODELS, library)
-        # Simulate a preview using a copy of a published model, independent of training outputs.
-        preview = library / "experimental/cnn_ctc"
-        release = library / "recognition/cnn_ctc"
-        preview.parent.mkdir(exist_ok=True)
-        release.rename(preview)
         selected = stage(output, models=library, macos=True, recognizer="cnn_ctc")
         catalog = json.loads((output / CATALOG).read_bytes())
         self.assertEqual(selected, "cnn_ctc")
         self.assertEqual(catalog["default"], selected)
         entries = {e["recognizer"]: e for e in catalog["recognizers"]}
         self.assertEqual(len(entries), len(catalog["recognizers"]))
-        expected = {n for n in INPUTS if any((library / d / n).is_dir() for d in ("recognition", "experimental"))}
-        self.assertEqual(set(entries), expected | {"cnn_ctc_ref", "clearlpr"})
-        self.assertEqual(entries["clearlpr"]["color_order"], [])
-        self.assertEqual(entries["clearlpr"]["alphabet"], ALPHABET)
+        expected = {n for n in INPUTS if (library / "recognition" / n).is_dir()}
+        self.assertEqual(set(entries), expected | {"cnn_ctc_ref", "clearlpr_ref"})
+        self.assertEqual(entries["clearlpr_ref"]["color_order"], [])
+        self.assertEqual(entries["clearlpr_ref"]["alphabet"], ALPHABET)
         self.assertTrue(all("detail" not in entry for entry in entries.values()))
         self.assertEqual(entries["cnn_ctc_ref"]["alphabet"], ORIGINAL)
         for entry in entries.values():
@@ -128,35 +123,27 @@ class BundleTests(unittest.TestCase):
         catalog["recognizers"].append({"recognizer": "retired", "file": retired.name})
         (output / CATALOG).write_text(json.dumps(catalog))
 
-        # A formal release supersedes its preview, even if the old snapshot is damaged.
-        shutil.copytree(preview, release)
-        (preview / "interface.json").write_text("{}")
         stage(output, models=library, macos=True, recognizer="cnn_ctc")
         recognizers = json.loads((output / CATALOG).read_bytes())["recognizers"]
         self.assertFalse(retired.exists())
         self.assertEqual({r["recognizer"] for r in recognizers}, set(entries))
         self.assertEqual([r["name"] for r in recognizers if r["recognizer"] == "cnn_ctc"], ["CNN + CTC"])
-        # Without the release, the damaged preview must block the Mac build.
-        release.rename(self.root / "held-release")
-        with self.assertRaisesRegex(ValueError, "differs from"):
-            stage(output, models=library, macos=True)
-        (self.root / "held-release").rename(release)
         stage(output, models=library, mobile=True)
         mobile = json.loads((output / CATALOG).read_bytes())["recognizers"]
         self.assertEqual({p.name for p in output.iterdir()}, {POSE, CATALOG, *(r["file"] for r in mobile)})
         self.assertEqual(
             {r["recognizer"] for r in mobile},
-            {p.name for p in (library / "recognition").iterdir() if p.is_dir()} | {"cnn_ctc_ref", "clearlpr"},
+            {p.name for p in (library / "recognition").iterdir() if p.is_dir()} | {"cnn_ctc_ref", "clearlpr_ref"},
         )
 
-    def test_clearlpr_is_the_unmodified_number_only_reference(self):
-        recognition = RecognitionModel(MODELS, recognizer="clearlpr")
+    def test_clearlpr_ref_is_the_unmodified_number_only_reference(self):
+        recognition = RecognitionModel(MODELS, recognizer="clearlpr_ref")
         self.assertEqual(recognition.path.parent, MODELS / "reference/SunlifeV")
         self.assertEqual(
             file_sha256(recognition.path), "e6e5ebd74288cd3af34ae607fa8dc3e813f40fb2684564eb66d83b9af4f1f457"
         )
         self.assertEqual(recognition.size, (160, 64))
-        self.assertNotIn("clearlpr", INPUTS)
+        self.assertNotIn("clearlpr_ref", INPUTS)
         image = np.zeros((64, 160, 3), np.uint8)
         number, color, _ = recognition.read(image)
         self.assertIsNone(color)
@@ -166,7 +153,7 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn("color_labels", counts)
 
     def test_mobile_can_default_to_either_reference_without_changing_training(self):
-        for key in ("clearlpr", "cnn_ctc_ref"):
+        for key in ("clearlpr_ref", "cnn_ctc_ref"):
             self.assertNotIn(key, INPUTS)
             stage(self.root, mobile=True, recognizer=key)
             catalog = json.loads((self.root / CATALOG).read_bytes())
@@ -183,7 +170,7 @@ class BundleTests(unittest.TestCase):
             RecognitionModel(self.root)
         export = recognition_path(MODELS, "cnn_ctc")[1].parent
         with self.assertRaisesRegex(ValueError, "Requested"):
-            RecognitionModel(export, recognizer="spatial_attention")
+            RecognitionModel(export, recognizer="clearlpr")
 
     def test_publish_checks_artifacts_and_preserves_selection(self):
         args = parse_args(["publish", "--run", "tiny", "--target", "recognition", "--confirm", "test"])
@@ -191,7 +178,7 @@ class BundleTests(unittest.TestCase):
         library = self.root / "library"
         library.mkdir()
         config = library / "selection.json"
-        config.write_text('{"recognizer":"spatial_attention"}')
+        config.write_text('{"recognizer":"clearlpr"}')
         export = recognition_path(MODELS, "cnn_ctc")[1].parent
         source = json.loads((export / "source.json").read_bytes())
         (run / "models").mkdir(parents=True)
@@ -213,7 +200,7 @@ class BundleTests(unittest.TestCase):
         self.enterContext(patch("training.publish.approval", side_effect=approved))
         with redirect_stdout(io.StringIO()):
             publish(run, library=library)
-        self.assertEqual(json.loads(config.read_bytes())["recognizer"], "spatial_attention")
+        self.assertEqual(json.loads(config.read_bytes())["recognizer"], "clearlpr")
         recognition = RecognitionModel(library, recognizer="cnn_ctc")
         self.assertEqual(recognition.recognizer, "cnn_ctc")
         legacy = {

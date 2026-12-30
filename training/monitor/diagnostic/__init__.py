@@ -9,7 +9,7 @@ from training.recognition import ONNX_FILES
 
 from .. import modified, read
 
-SUPPORTED = ("cnn_ctc", "spatial_attention", "svtr")
+SUPPORTED = ("cnn_ctc", "clearlpr", "svtr")
 CACHE = Path(os.environ.get("HIGGS_DIAGNOSTICS_ROOT", OUTPUT / "diagnostics"))
 SCHEMA = 4
 

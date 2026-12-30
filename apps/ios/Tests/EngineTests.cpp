@@ -382,7 +382,7 @@ int main(int argc,char **argv) {
     std::string base=argv[1];
     Engine engine((base+"/pose26.onnx").c_str(),(base+"/recog.onnx").c_str());
     auto r=engine.recognize(frame,{{4,7,75,2,71,36,8,31},.9f,false});
-    bool numberOnly=std::string(argv[2])=="clearlpr";
+    bool numberOnly=std::string(argv[2])=="clearlpr_ref";
     assert(std::isfinite(r.mean) && (numberOnly ? r.color==U'\0' : colors.find(r.color)!=colors.npos));
     std::fill(pixels.begin(),pixels.end(),0xff808080);
     assert(engine.scan(frame,true).empty() && engine.scan(frame,false).empty());

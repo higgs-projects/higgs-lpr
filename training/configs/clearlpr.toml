@@ -1,0 +1,5 @@
+recognizer = "clearlpr"
+recipe = "synthetic"
+device = "mps"
+epochs = 15
+batch = 32

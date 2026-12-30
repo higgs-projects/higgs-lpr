@@ -1,4 +1,4 @@
-"""Custom OCR data stays outside the published splits and all four trainers share the same pool."""
+"""Custom OCR data stays outside the published splits and all trainers share the same pool."""
 
 import hashlib
 import io

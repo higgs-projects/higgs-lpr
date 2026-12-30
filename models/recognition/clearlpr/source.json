@@ -1,0 +1,9 @@
+{
+  "run": "mobile-base",
+  "action": "export",
+  "checkpoint_sha256": "43a0f53659cbef7545dfd23a2d83b4b69899e0965f722501bd579b387cd904c9",
+  "artifacts": {
+    "recog_clearlpr.onnx": "aad668627c4e288e550bdac3e8ef4d3ac823297c93f8409f5ff84835aef7f7ad",
+    "interface.json": "7748b3df444301fb7cffd61c31099e2b40bf8e13ddce23ebe393248a751b043a"
+  }
+}

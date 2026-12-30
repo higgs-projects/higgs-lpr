@@ -77,9 +77,6 @@ class DiagnosticTests(unittest.TestCase):
             patch.object(worker, "published", return_value=[]),
             patch.object(worker, "state", return_value={"state": "queued"}),
         ):
-            job = Path(tmp) / ".jobs/final"
-            job.mkdir(parents=True)
-            (job / "launch").touch()
-            self.assertEqual(list(worker.candidates()), [])
-            (job / "complete").touch()
+            with patch("training.monitor.held", return_value=True):
+                self.assertEqual(list(worker.candidates()), [])
             self.assertEqual(list(worker.candidates()), [rows[-1]])

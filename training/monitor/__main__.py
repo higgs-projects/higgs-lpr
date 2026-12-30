@@ -11,7 +11,6 @@ from training.recognition import TITLES
 from . import dashboard
 from .diagnostic import report as analysis_report
 from .network import network
-from .reports import diagnostics
 
 ASSETS = {
     "/": ("index.html", "text/html"),
@@ -19,7 +18,6 @@ ASSETS = {
     "/monitor.css": ("monitor.css", "text/css"),
     "/monitor.js": ("monitor.js", "text/javascript"),
     "/analysis.js": ("analysis.js", "text/javascript"),
-    "/diagnostics.js": ("diagnostics.js", "text/javascript"),
     "/network.js": ("network.js", "text/javascript"),
 }
 
@@ -41,12 +39,6 @@ class Dashboard(BaseHTTPRequestHandler):
             if not data:
                 return self.send_error(404)
             payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
-            mime = "application/json"
-        elif self.path.startswith("/api/diagnostics/"):
-            report = diagnostics(self.path.removeprefix("/api/diagnostics/"))
-            if not report:
-                return self.send_error(404)
-            payload = json.dumps(report, allow_nan=False).encode()
             mime = "application/json"
         elif self.path.startswith("/api/network/"):
             try:

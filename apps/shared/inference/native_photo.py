@@ -70,15 +70,7 @@ def executable():
 
 @contextmanager
 def photo_engine(models, detector_models, recognizer):
-    preview = models / "experimental" / (recognizer or "")
-    source = (
-        preview
-        if recognizer
-        and (preview / "interface.json").is_file()
-        and not (models / "recognition" / recognizer).is_dir()
-        else models
-    )
-    name, recognition = recognition_path(source, recognizer)
+    name, recognition = recognition_path(models, recognizer)
     detector = detector_path(detector_models or models)
     binary = executable()
     with TemporaryDirectory() as tmp:

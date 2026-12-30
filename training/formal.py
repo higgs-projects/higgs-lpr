@@ -53,6 +53,8 @@ def resolve(opts, output):
         option, kind = OPTIONS[key]
         if type(value) is not kind or (kind is str and not value.strip()):
             raise ValueError(f"Invalid {key} in {path}")
+        if key == "device" and opts.device:
+            value = opts.device
         if key == "weights" or (key == "recipe" and value.endswith(".toml")):
             value = (path.parent / Path(value).expanduser()).resolve()
         if kind is bool:
