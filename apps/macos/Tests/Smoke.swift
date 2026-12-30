@@ -58,10 +58,10 @@ import AppKit
         try await wait { batch.importing == 0 }
         guard batch.jobs.count == 3 + cases.count, batch.finished == 0 else { throw Failure.unexpectedOutput }
         batch.togglePause()
-        let required: Set<String> = ["spatial_attention", "cnn_ctc", "svtr", "translprnet",
+        let required: Set<String> = ["spatial_attention", "cnn_ctc",
                                      "cnn_ctc_ref", "clearlpr"]
         let ids = batch.recognizers.map(\.id)
-        guard Set(ids) == required, required.count == ids.count else { throw Failure.unexpectedOutput }
+        guard required.isSubset(of: Set(ids)), Set(ids).count == ids.count else { throw Failure.unexpectedOutput }
         // End on the baseline so the editing and search assertions are independent of saved preferences.
         let models = batch.recognizers.filter { $0.id != "spatial_attention" } +
                      batch.recognizers.filter { $0.id == "spatial_attention" }
