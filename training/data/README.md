@@ -17,6 +17,8 @@ lpr/
 
 P40 上设置 `export PLATE_ROOT=/work/datasets/lpr`。优先读 `datasets/<来源>/images/`，CBLPRD 读 `datasets/cblprd/crops/<划分>/images/`。本地图像缺失才按成员名读 `originals/` 中的 ZIP。摘要不符直接报错。
 
+**Mac 直接读 ZIP**。已有四份相同原包时，从 P40 同步 `benchmarks/`、`metadata/`、`manifests/` 和 `datasets/` 中的标注与划分即可。跳过三个公开实拍库的 `images/` 和 `datasets/cblprd/crops/*/images/`。保留自采原图和 CRPD 独立复核图。同步后运行下方的 `library.audit` 核对隔离情况。无需重新建库或运行 `unpack`。
+
 实拍库只改 `datasets/<来源>/index.jsonl` 中对应记录的 `plates[]`。保留原顺序、成员名、图像摘要和来源划分。三库的 `official.jsonl` 固定官方原标注，CBLPRD 使用未改动的原索引。`custom` 只改其自有测试标注。不要直接改两份任务清单。
 
 下列操作在无活动训练时执行。首次命令为预演。发布时指定活动库外、同文件系统上不存在的备份路径，保留发布前的清单。不会自动重新纳入已隔离的记录。
@@ -219,9 +221,10 @@ originals/
 
 ```bash
 uv run --locked --no-group train -m training.data.library --split-dir "$PLATE_ROOT/originals/ccpd-split"
-uv run --locked --no-group train -m training.data.unpack --all-sources
 uv run --locked --no-group train -m training.data.library.audit
 uv run --locked --no-group train -m training sample --recipe baseline
 ```
 
-成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续[训练与评测](../README.md#训练与评测)。主库不生成独立五色库或 custom。`unpack --all-sources` 生成 CBLPRD 原始划分的裁图和清单，已有清单保留。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。
+建库同时生成 CBLPRD 的训练和验证清单，不保存解压图片。仅 P40 等有充足空间的训练机可选执行 `uv run --locked --no-group train -m training.data.unpack --all-sources`，减少反复读 ZIP 的开销。
+
+查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续[训练与评测](../README.md#训练与评测)。主库不生成独立五色库或 custom。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。

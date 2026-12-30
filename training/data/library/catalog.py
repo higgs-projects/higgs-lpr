@@ -1,16 +1,17 @@
 """Retain every upstream member, including ambiguous, unassigned and malformed examples."""
 
-import csv
 import json
 import shutil
 from collections import Counter
+from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
 from training import file_sha256
 
 from .. import cblprd
-from ..manifest import check_corners, check_plate, write_line
+from ..manifest import check_corners, check_plate, record, write_line
 from . import ARCHIVES, ccpd
+from .storage import archive
 
 REVISION = "02aaea15137c4d2fe662e57d257c6822356e9304"
 SPLIT_HASHES = {
@@ -18,6 +19,51 @@ SPLIT_HASHES = {
     "val": "e29e541321b5a60faf9818832a75f945b3d4dae8cf6863e060be6d5a43c0b0ef",
     "test": "f525d35f98d51c3a8783b048dd656f201bf9489729490114da043bb5d7714226",
 }
+
+
+def crop_manifests(root, index, destination):
+    """Preserve train.txt and val.txt order so an unpacked library gives the same seeded draws."""
+    missing = [split for split in ("train", "val") if not (destination / split / "labels.jsonl").exists()]
+    if not missing:
+        return
+    with index.open(encoding="utf-8") as stream:
+        images = {r["member"]: r for r in map(json.loads, stream) if r["origin_split"] in missing}
+    original = archive(root / "originals", "cblprd")
+    for split in missing:
+        folder = destination / split
+        folder.mkdir(parents=True, exist_ok=True)
+        count = sum(r["origin_split"] == split for r in images.values())
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder) as temp:
+            for line in original.read(split + ".txt").decode("utf-8-sig").splitlines():
+                if not line.strip():
+                    continue
+                name, number, kind = line.rsplit(None, 2)
+                row = images.pop(name)
+                if (row["origin_split"], row["plates"][0]["number"], row["subset"]) != (
+                    split,
+                    number.upper(),
+                    kind,
+                ):
+                    raise ValueError("CBLPRD split or label mismatch")
+                digest = row["sha256"]
+                write_line(
+                    temp,
+                    record(
+                        f"images/{digest[:2]}/{digest}.jpg",
+                        digest,
+                        row["width"],
+                        row["height"],
+                        row["plates"],
+                        split=split,
+                        source="cblprd",
+                        kind="crop",
+                    ),
+                )
+                count -= 1
+            if count:
+                raise ValueError("Incomplete CBLPRD split")
+            temp.flush()
+            (folder / "labels.jsonl").hardlink_to(temp.name)
 
 
 def split_files(folder, target):
@@ -61,18 +107,6 @@ def road_labels(data):
 
 
 def annotations(archive, key):
-    if key == "clpd":
-        rows = csv.DictReader(archive.read("CLPD/CLPD.csv").decode("gb18030").splitlines())
-        labels = {}
-        for row in rows:
-            corners = [[int(row[f"x{i}"]), int(row[f"y{i}"])] for i in range(1, 5)]
-            name = "CLPD/" + row["path"]
-            if name in labels:
-                raise ValueError("Repeated CLPD file")
-            labels[name] = dict(
-                number=row["label"].strip().upper(), corners=corners, color=None, double_row=None
-            )
-        return labels
     if key == "cblprd":
         labels = {}
         for split in ("train", "val"):
@@ -98,8 +132,6 @@ def sample(key, name, labels, official):
     if key == "crpd":
         prefix, split, _, _ = name.split("/")
         return prefix.removeprefix("CRPD_"), split, labels.pop(name)
-    if key == "clpd":
-        return "all", "holdout", [labels.pop(name)]
     if key == "cblprd":
         split, number, kind = labels.pop(name)
         return kind, split, [cblprd.annotation(number, kind)]
@@ -136,10 +168,7 @@ def issues(key, subset, plates, w, h):
         problems.add("no_annotation")
     for plate in plates:
         try:
-            # CLPD does not provide layout. Do not invent it in the stored labels.
-            check_plate(
-                {**plate, "double_row": False} if key == "clpd" else plate, w, h, crop=key == "cblprd"
-            )
+            check_plate(plate, w, h, crop=key == "cblprd")
         except ValueError as e:
             problems.add(str(e))
     return sorted(problems)

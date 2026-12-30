@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from training import MODELS, PROVINCES, file_sha256
-from training.data import cblprd, clpr, custom, glpd
+from training.data import cblprd, custom
 from training.data.library import ARCHIVES
 from training.data.library.audit import corrected_holdout, held_out_rows
 from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, number_id, records, samples
@@ -18,10 +18,8 @@ from training.data.paths import split_dir
 
 from .province import capped_draws, capped_groups, repeats
 
-EXTERNAL = ("clpr",)
 
-
-def real_pool(data, sources, *, external=(), holdout=None, color_ids=(), rows=None):
+def real_pool(data, sources, *, holdout=None, color_ids=(), rows=None):
     """Reserve all main IDs. A conflict on one plate excludes its entire parent image."""
     ids, hashes, candidates, parents = {}, {}, [], set()
     blocked, seen = holdout or (set(), set())
@@ -43,10 +41,10 @@ def real_pool(data, sources, *, external=(), holdout=None, color_ids=(), rows=No
                 if number in blocked or digest in seen or parent in seen or number_id(number) in color_ids:
                     parents.add(parent)
                 if sources is None or source in sources:
-                    if source in ("cblprd", "glpd"):
+                    if source == "cblprd":
                         raise ValueError("Use the synthetic section for generated samples")
                     candidates.append((number, source, parent, digest))
-    missing = set(sources or []) - {row[1] for row in candidates} - set(external)
+    missing = set(sources or []) - {row[1] for row in candidates}
     numbers, counts, selection, excluded = [], Counter(), set(), set()
     for i, (number, source, parent, digest) in enumerate(candidates):
         if parent in parents:
@@ -57,7 +55,7 @@ def real_pool(data, sources, *, external=(), holdout=None, color_ids=(), rows=No
         selection.add(i)
         counts[source] += 1
         numbers.append(number)
-    if (not numbers and not external) or missing:
+    if not numbers or missing:
         raise ValueError(f"Empty OCR training pool or missing sources: {sorted(missing)}")
     reserved = set(ids).union(blocked), set(hashes).union(seen)
     return numbers, counts, reserved, selection, len(excluded)
@@ -77,7 +75,7 @@ def reserve_benchmarks(roots, reserved):
                 blocked.update(p["number"] for p in row["plates"] if p["number"])
 
 
-def mine(data, sources, recognizer, scenes, rectification, local=(), selection=None):
+def mine(data, sources, recognizer, scenes, rectification, selection=None):
     """A fixed reference recognizer scores train crops only, independent of the network being fitted."""
     from training.inference import RecognitionModel
 
@@ -86,7 +84,7 @@ def mine(data, sources, recognizer, scenes, rectification, local=(), selection=N
     main = samples(
         data, "train", sources=sources, scenes=scenes, rectification=rectification, selection=selection
     )
-    for sample in chain(main, local):
+    for sample in main:
         text, _, _ = model.read(sample.read(model.size))
         flags.append(text != sample.number)
     return np.asarray(flags), file_sha256(model.path)
@@ -155,10 +153,9 @@ def isolation(args, data):
     paths = dict(getattr(args, "holdouts", {}))
     # Explicit split paths in the same shared library retain its evaluation boundary.
     if (root / "metadata/release.json").is_file():
-        for name in (*EXTERNAL, "custom"):
-            folder = root / "datasets" / name
-            if folder.is_dir():
-                paths.setdefault(name, folder)
+        folder = root / "datasets/custom"
+        if folder.is_dir():
+            paths.setdefault("custom", folder)
     registry = root / "metadata/local.json"
     if registry.is_file():
         local = json.loads(registry.read_bytes())
@@ -167,20 +164,11 @@ def isolation(args, data):
         if file_sha256(folder / "dataset.json") != entry["sha256"]:
             raise ValueError("Changed local release: custom")
         paths.setdefault("custom", folder)
-    for key in EXTERNAL:
-        if hasattr(args, key):
-            paths[key] = getattr(args, key)
     reserved = set(), set()
     roots = {root, split_dir(data, "train").resolve().parent.parent.parent}
     if args.cblprd:
         roots.add(args.cblprd.parent.parent.parent)
     reserve_benchmarks(roots, reserved)
-    releases = {}
-    if "clpr" in paths:
-        folder = paths["clpr"]
-        info = clpr.check(folder, root / "originals", index_only=not hasattr(args, "clpr"))
-        releases["clpr"] = info["index_sha256"]
-        clpr.reserve(folder, reserved)
     for folder in {paths.get("cblprd"), args.cblprd} - {None}:
         cblprd.reserve(folder, reserved)
     colors = [root / "manifests/color", getattr(args, "color_data", None), getattr(args, "color", None)]
@@ -192,7 +180,6 @@ def isolation(args, data):
     report = dict(
         version=1,
         sha256=digest.hexdigest(),
-        releases=releases,
         main_splits={s: file_sha256(split_dir(data, s) / "labels.jsonl") for s in ("val", "test")},
         numbers=len(blocked),
         images=len(seen),
@@ -231,30 +218,16 @@ def prepare(args, data, run, epochs):
     (run / "recipe.toml").write_bytes(raw)
     sources = recipe["dataset"].get("sources")
     train_digest = training_digest(data)
-    external = [key for key in EXTERNAL if hasattr(args, key)]
     holdout, color_ids, isolation_info = isolation(args, data)
     rows = [] if "scene" in recipe or "special" in recipe else None
     numbers, counts, reserved, selection, excluded = real_pool(
-        data, sources, external=external, holdout=holdout, color_ids=color_ids, rows=rows
+        data, sources, holdout=holdout, color_ids=color_ids, rows=rows
     )
     del holdout
     isolation_info["excluded_main_numbers"] = excluded
     if args.action == "train":
         args._main_selection = selection
     quota = recipe.get("synthetic", {}).get("samples_per_epoch", 0)
-    local, details = [], {}
-    for key in external:
-        pool, details[key] = clpr.collect(args.clpr, args.library_root / "originals", reserved, color_ids)
-        details[key]["excluded_main_numbers"] = excluded
-        counts[key] += len(pool)
-        if rows is not None:
-            rows.extend(
-                (item.number, key, (item.scene_sha256,) if item.scene_sha256 else ()) for item in pool
-            )
-        local.extend(pool)
-    numbers.extend(sample.number for sample in local)
-    if args.action == "train":
-        args._source_samples = local
     real = len(numbers)
     if not real:
         raise ValueError("No eligible OCR training images")
@@ -277,26 +250,12 @@ def prepare(args, data, run, epochs):
         samples_per_epoch=total,
         seed=args.seed,
     )
-    info.update(details)
     if quota:
-        key = recipe["synthetic"]["source"]
-        manifest = run / (key + ".jsonl")
-        if key == "glpd":
-            info[key] = glpd.prepare(
-                args.glpd, args.library_root / "originals", manifest, quota, args.seed, reserved, color_ids
-            )
-        else:
-            info[key] = cblprd.prepare(
-                args.cblprd,
-                data,
-                manifest,
-                None,
-                args.seed,
-                quota=quota,
-                support=support,
-                reserved=reserved,
-                color_ids=color_ids,
-            )
+        manifest = run / "cblprd.jsonl"
+        info["cblprd"] = cblprd.prepare(
+            args.cblprd, data, manifest, None, args.seed,
+            quota=quota, support=support, reserved=reserved, color_ids=color_ids,
+        )
         with manifest.open(encoding="utf-8") as stream:
             numbers.extend(row["plates"][0]["number"] for row in map(json.loads, stream))
         info["synthetic_prefixes"] = Counter(n[0] for n in numbers[real:])
@@ -305,7 +264,7 @@ def prepare(args, data, run, epochs):
     hard = np.zeros(real, dtype=bool)
     if rule := recipe.get("hard_examples"):
         hard, digest = mine(
-            data, sources, rule["recognizer"], args.scenes, args.rectification, local, selection
+            data, sources, rule["recognizer"], args.scenes, args.rectification, selection
         )
         info["reference_sha256"] = digest
         info["hard_plates"] = int(hard.sum())
@@ -329,7 +288,7 @@ def prepare(args, data, run, epochs):
                 rectification=args.rectification,
                 selection=selection,
             )
-            groups, info["quality_thresholds"] = measure(chain(stream, local), numbers[:real], origins, train)
+            groups, info["quality_thresholds"] = measure(stream, numbers[:real], origins, train)
             flags = encode_groups(groups)
         adjuster = Sampler(
             np.asarray(numbers[:real]),
@@ -358,8 +317,7 @@ def check_pool(run, data):
     meta = json.loads((run / "run.json").read_bytes())["sampling"]
     if training_digest(data) != meta["train_manifest_sha256"]:
         raise ValueError("OCR training manifest changed after sampling")
-    key = "glpd" if "glpd" in meta else "cblprd"
-    if meta["synthetic"] and file_sha256(run / (key + ".jsonl")) != meta[key]["sha256"]:
+    if meta["synthetic"] and file_sha256(run / "cblprd.jsonl") != meta["cblprd"]["sha256"]:
         raise ValueError("Synthetic manifest changed after sampling")
 
 

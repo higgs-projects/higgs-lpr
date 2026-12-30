@@ -1,0 +1,10 @@
+[Unit]
+Description=Higgs LPR check for newly evaluated OCR models
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

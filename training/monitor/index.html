@@ -7,6 +7,9 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/monitor.css">
 <script defer src="/monitor.js"></script>
+<script defer src="/network.js"></script>
+<script defer src="/diagnostics.js"></script>
+<script defer src="/analysis.js"></script>
 </head>
 <body>
 <header><div class="bar">
@@ -15,40 +18,178 @@
   <span id="poll" aria-live="polite">连接中</span><button id="toggle">暂停刷新</button>
 </div></header>
 <main>
-  <section id="queues" hidden aria-label="任务队列">
-    <div class="row"><h2>任务队列</h2><span id="summary"></span>
-      <button id="expand" aria-expanded="false" aria-controls="jobs">展开明细</button>
-    </div>
-    <div id="stages"></div>
-    <div id="jobs" hidden></div>
-  </section>
   <p id="message" role="status">正在读取训练记录…</p>
   <article hidden>
     <div class="heading">
-      <div><div class="row"><h1 id="title"></h1><span id="status"></span></div><div id="info"></div></div>
-      <div class="row chooser"><button id="follow" hidden>跟随任务</button><label>实验<select id="run" aria-label="切换实验"></select></label></div>
+      <h1>训练任务</h1>
+      <label>模型<select id="model" aria-label="选择模型"></select></label>
+      <label>记录<select id="run" aria-label="切换训练任务"></select></label>
     </div>
-    <section id="stats" aria-label="训练概览">
-      <div><small>读号训练进度</small><b id="epoch"></b><progress id="progress" max="1"></progress><span id="counts"></span></div>
-      <div><small>验证集最佳整牌准确率</small><b id="accuracy"></b><span id="best"></span></div>
-      <div><small>距离 99.5% 目标</small><b id="gap"></b><span id="needed"></span></div>
-      <div><small>本轮平均速度</small><b id="speed"></b><span id="saved"></span></div>
-    </section>
+    <section id="primary"></section>
+    <nav id="views" aria-label="任务视图">
+      <button data-view="overview" aria-pressed="true">训练概览</button>
+      <button data-view="network" aria-pressed="false">网络结构</button>
+      <button id="analysisTab" data-view="analysis" aria-pressed="false">模型诊断</button>
+      <button id="diagnosticTab" data-view="diagnosis" aria-pressed="false" hidden>皖川专项</button>
+    </nav>
+    <div id="analysis" hidden>
+      <section id="analysisState" role="status"></section>
+      <div id="analysisBody" hidden>
+        <div class="filters">
+          <label>数据集<select id="datasetPick"></select></label>
+          <label>子集<select id="subsetPick"></select></label>
+          <label>字符位置<select id="positionPick"></select></label>
+          <label>标注<select id="truthPick"></select></label>
+          <label>预测<select id="predictionPick"></select></label>
+          <label>样本<select id="matchPick"><option value="">全部</option><option value="wrong">字符读错</option><option value="plate">整牌读错</option><option value="right">字符读对</option></select></label>
+          <button id="clearPick">重置</button>
+        </div>
+        <p id="sampleScope" class="muted"></p>
+        <div class="charts">
+          <section>
+            <div class="row"><h2>字符混淆矩阵</h2><small id="pairCount"></small>
+              <button id="clearPair">清除选格</button></div>
+            <div id="matrix"></div>
+            <p class="muted">行是标注，列是预测。点击格子筛选样本。∅ 表示漏读或多读。</p>
+          </section>
+          <section>
+            <div class="row"><h2>字符特征</h2>
+              <small id="vecCount"></small>
+              <select id="method" aria-label="降维方式"><option value="pca">PCA</option><option value="umap">UMAP</option></select>
+            </div>
+            <div id="vectors"></div>
+            <div class="caption"><b>● 读对</b><span class="miss">● 读错</span><span id="vecNote"></span></div>
+          </section>
+        </div>
+        <section id="example">
+          <div class="row">
+            <h2>样本检查</h2><span class="muted" id="exampleIndex"></span>
+            <button id="prevExample" aria-label="上一个样本">←</button><button id="nextExample" aria-label="下一个样本">→</button>
+          </div>
+          <div id="exampleBody">
+            <div id="thumbs" aria-label="当前筛选的车牌样本"></div>
+            <div class="pairImages">
+              <figure><canvas id="sampleCrop" width="480" height="192"></canvas><figcaption id="truthText"></figcaption></figure>
+              <figure><canvas id="sampleHeat" width="480" height="192"></canvas><figcaption id="predText"></figcaption></figure>
+            </div>
+            <div class="row controls">
+              <select id="mapKind" aria-label="热力图类型"></select>
+              <label>叠加强度<input type="range" min="0" max="100" value="80" id="mapOpacity"></label>
+              <span class="muted" id="mapNote"></span>
+            </div>
+            <h3 id="sequenceTitle"></h3>
+            <div id="stepChart"></div>
+            <div id="sequenceNote" class="muted"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div id="diagnosis" hidden>
+      <p role="status" id="diagStatus"></p>
+      <div id="diagBody" hidden>
+        <div class="row diagBar">
+          <h2>CCPD2019 · 皖川首字诊断</h2>
+          <select id="groupFilter" aria-label="筛选预测">
+            <option value="">全部样本</option><option value="皖川">皖 → 川</option>
+            <option value="皖皖">皖 → 皖</option><option value="川川">川 → 川</option>
+          </select>
+          <select id="sceneFilter" aria-label="筛选子集"></select>
+        </div>
+        <div class="charts">
+          <section>
+            <div class="row"><h2>首字特征 · PCA</h2>
+              <select id="projection" aria-label="选择特征层">
+                <option value="0">上下文前</option><option value="1" selected>本次上下文后</option>
+                <option value="2">原版上下文后</option>
+              </select>
+            </div>
+            <div id="scatter"></div>
+            <div id="legend" class="caption"></div>
+            <p class="muted" id="pcaNote"></p>
+          </section>
+          <section>
+            <div class="row"><h2>首字注意力</h2><small id="sampleNo"></small>
+              <button id="backSample" aria-label="上一张">←</button><button id="nextSample" aria-label="下一张">→</button>
+            </div>
+            <div id="sampleContent">
+              <div id="heatPair">
+                <figure><canvas id="raw" width="180" height="192"></canvas><figcaption>输入局部</figcaption></figure>
+                <figure><canvas id="heat" width="180" height="192"></canvas><figcaption>注意力叠加</figcaption></figure>
+              </div>
+              <label class="tools">叠加强度<input type="range" min="0" max="100" value="82" id="opacity"><span id="heatLabel"></span></label>
+              <p id="sampleInfo"></p>
+              <div id="votes"></div>
+              <p class="muted">仅展示左侧 60 / 160 像素。亮黄表示权重高。分差为首槽的皖得分减川得分，正值偏皖。</p>
+            </div>
+          </section>
+        </div>
+        <section class="details">
+          <div class="diagSummary"><h2>固定视觉主干与注意力 · 逐项换回原版模块</h2>
+            <p id="diagScope" class="muted"></p></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>模块组合</th><th>纠正原错例</th><th>皖 → 川</th><th>皖首字正确率</th><th>川 → 皖</th><th>川首字正确率</th></tr></thead>
+            <tbody id="swapResults"></tbody>
+          </table></div>
+          <div class="diagSummary"><p id="sceneRates"></p><p id="massNote" class="muted"></p></div>
+        </section>
+      </div>
+    </div>
+    <div id="network" hidden>
+      <p role="status" id="graphStatus"></p>
+      <div id="graphBody" hidden>
+        <div class="row graphHeading">
+          <h2 id="graphTitle"></h2>
+          <select id="graphMode" aria-label="结构视图">
+            <option value="source">模块结构 · 源码</option>
+            <option value="onnx">算子连接 · ONNX</option>
+          </select>
+        </div>
+        <p id="graphNote" class="muted"></p>
+        <div id="diagram">
+          <section id="flow" aria-label="网络模块"></section>
+          <section id="inspector" aria-label="模块详情"></section>
+        </div>
+        <section id="operators" hidden></section>
+      </div>
+    </div>
+    <div id="overview">
     <div class="charts">
-      <section><div class="row"><h2>验证准确率</h2><select id="metric" aria-label="选择验证指标"><option value="plate">整牌全对</option><option value="province_accuracy">省份首字</option><option value="color_accuracy">底色分类</option></select></div>
-        <div class="plot" id="validation"></div><div class="caption" id="valLabel"></div>
+      <section>
+        <div class="row"><h2>验证准确率</h2>
+          <select id="metric" aria-label="选择验证指标">
+            <option value="plate">整牌全对</option><option value="province_accuracy">省份首字</option>
+            <option value="non_wan_accuracy">非皖整牌</option><option value="prefix_macro_accuracy">首字 · 各省均值</option>
+            <option value="province_macro_accuracy">整牌 · 各省均值</option><option value="color_accuracy">底色分类</option>
+          </select>
+          <button class="zoom" aria-label="放大验证曲线" aria-pressed="false">⛶</button>
+        </div>
+        <div class="plot" id="validation" tabindex="0" aria-label="验证曲线，左右键切换轮次"></div>
+        <div class="caption" id="valLabel"></div>
+        <label class="tools"><input type="checkbox" id="target" checked>显示 99.5% 目标线</label>
       </section>
-      <section><div class="row"><h2>训练损失</h2><select id="period" aria-label="选择损失周期"><option value="live">最近批次</option><option value="epochs">按轮查看</option></select></div>
-        <div class="plot" id="loss"></div><div class="caption" id="lossLabel"></div>
+      <section>
+        <div class="row"><h2>训练损失</h2>
+          <select id="period" aria-label="选择损失周期"><option value="live">最近批次</option><option value="epochs">按轮查看</option></select>
+          <button class="zoom" aria-label="放大损失曲线" aria-pressed="false">⛶</button>
+        </div>
+        <div class="plot" id="loss" tabindex="0" aria-label="损失曲线，左右键切换记录"></div>
+        <div class="caption" id="lossLabel"></div>
+        <label class="tools">指数平滑<input id="smoothing" type="range" min="0" max="0.95" step="0.05" value="0">
+          <output id="smoothingValue" for="smoothing">0.00</output></label>
       </section>
     </div>
     <section class="details">
-      <nav aria-label="查看数据"><button data-tab="batches">训练日志</button><button data-tab="epochs">逐轮验证</button><button data-tab="tests">分来源评测</button></nav>
+      <nav aria-label="查看数据"><button data-tab="epochs">训练轮次</button><button data-tab="tests">分库评测</button></nav>
       <div class="table-wrap"><table><thead></thead><tbody></tbody></table></div>
       <p id="empty" hidden></p>
     </section>
-    <footer>本机只读 · 每 5 秒检查更新 · 读号按整牌全对计分，定位与底色单独评估。</footer>
+    </div>
+    <footer>只读 · 5 秒刷新 · 公开测试按标注裁图整牌全对计分，昼夜达标需另行验证。</footer>
   </article>
+  <section id="queues" hidden aria-labelledby="pendingTitle">
+    <div class="row"><h2 id="pendingTitle">待执行任务</h2><span id="summary"></span></div>
+    <div id="jobs"></div>
+  </section>
 </main>
 </body>
 </html>

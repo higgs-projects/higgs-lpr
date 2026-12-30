@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 from training.data.custom_history import scan
 from training.data.library import ARCHIVES, official_index, periods
+from training.data.library.catalog import crop_manifests
 from training.data.library.storage import ArchiveImage, crop_input
 from training.data.manifest import manifest_rows, plate_ref, subset_key
 from training.evaluate import grouped_scores
@@ -48,6 +49,33 @@ class NormalizedLibraryTest(TestCase):
         with ZipFile(self.originals / ARCHIVES["cblprd"], "w") as z:
             z.writestr(row["member"], b"crop")
         self.assertEqual(crop_input(root, path, "train", digest).read_bytes(), b"crop")
+
+    def test_synthetic_lists_need_no_extracted_images(self):
+        folder = self.root / "datasets/cblprd"
+        folder.mkdir(parents=True)
+        index = folder / "index.jsonl"
+        with ZipFile(self.originals / ARCHIVES["cblprd"], "w") as z, index.open("w") as stream:
+            for split, number in (("train", "桂A12345"), ("val", "皖B12345")):
+                name = f"nested/{split}.jpg"
+                z.writestr(name, split.encode())
+                z.writestr(f"{split}.txt", f"{name} {number} 普通蓝牌\n")
+                row = dict(
+                    member=name,
+                    origin_split=split,
+                    width=160,
+                    height=64,
+                    sha256=hashlib.sha256(split.encode()).hexdigest(),
+                    subset="普通蓝牌",
+                    plates=[dict(number=number)],
+                )
+                stream.write(json.dumps(row) + "\n")
+        crop_manifests(self.root, index, folder / "crops")
+        for split in ("train", "val"):
+            dest = folder / "crops" / split
+            self.assertFalse((dest / "images").exists())
+            row = json.loads((dest / "labels.jsonl").read_bytes())
+            ref = crop_input(folder / "crops", dest / row["image"], split, row["sha256"])
+            self.assertEqual(ref.read_bytes(), split.encode())
 
     def test_split_and_plate_order(self):
         scene = dict(

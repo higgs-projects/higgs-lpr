@@ -74,6 +74,7 @@ def benchmark(
     layout="annotated",
     diagnostic=False,
     on_predictions=None,
+    on_progress=None,
 ):
     if diagnostic and key != "custom":
         raise ValueError("--diagnostic is only valid for custom")
@@ -140,6 +141,9 @@ def benchmark(
                     provinces.merge(local)
                 groups[subset].update(result)
                 lighting[period if period in ("day", "night") else "unknown"].update(result)
+            if on_progress is not None:
+                on_progress(sum(g["plates"] for g in groups.values()),
+                            sum(g["exact"] for g in groups.values()), protocol["plates"])
     for counts in groups.values():
         total.update(counts)
     if limit is None and (

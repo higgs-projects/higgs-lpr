@@ -1,15 +1,19 @@
-"""Read-only snapshots of recognition experiments. No access to archives or torch weights."""
+"""Read-only snapshots of recognition experiments. No access to training images or torch weights."""
 
 import json
 import math
 import re
 import time
+from pathlib import Path
 
 from training import OUTPUT
 
 SOURCE_NAMES = ("ccpd2019", "ccpd2020", "crpd", "cblprd")
 PROGRESS = re.compile(r"^(\w+) (\d+) (\d+) / (\d+) loss=(\d+\.\d+) (\d+\.\d+) plates/s$", re.MULTILINE)
-FIELDS = ("epoch", "trained", "loss", "seconds", "plates", "exact", "province_accuracy", "color_accuracy")
+FEATURES = re.compile(r"^spatial_attention (train|val) features (\d+) \S+$", re.MULTILINE)
+GPU = re.compile(r"^\S+ (?:[\w.-]+ )?GPU (\d+) GPU-[\da-fA-F-]+", re.MULTILINE)
+FIELDS = ("epoch", "trained", "loss", "seconds", "plates", "exact", "province_accuracy",
+          "color_accuracy", "non_wan_accuracy", "prefix_macro_accuracy", "province_macro_accuracy")
 
 
 def read(path):
@@ -30,8 +34,11 @@ def modified(path):
 def progress(log, name):
     try:
         with log.open("rb") as stream:
-            stream.seek(max(0, stream.seek(0, 2) - 65536))
-            text = stream.read().decode("utf-8", "replace").rstrip()
+            size = stream.seek(0, 2)
+            stream.seek(0)
+            head = stream.read(4096).split(b"\n", 1)[0] if size > 65536 else b""
+            stream.seek(max(0, size - 65536))
+            text = (head + b"\n" + stream.read()).decode("utf-8", "replace").strip()
     except OSError:
         return "", []
     batches = []
@@ -42,7 +49,49 @@ def progress(log, name):
                     epoch=int(epoch), seen=int(seen), budget=int(budget), loss=float(loss), speed=float(speed)
                 )
             )
-    return text, batches[-10:]
+    return text, batches[-60:]
+
+
+def live_batches(data):
+    """Return numeric metrics only. Never pass arbitrary log or sidecar contents to the client."""
+    keys = ("epoch", "seen", "budget", "loss", "speed")
+    return [
+        {k: b[k] for k in keys}
+        for b in data.get("batches", [])[-60:]
+        if isinstance(b, dict)
+        and all(isinstance(b.get(k), (int, float)) and math.isfinite(b[k]) for k in keys)
+        and 0 < b["seen"] <= b["budget"] and b["epoch"] > 0
+    ]
+
+
+def feature_progress(meta, text, live, training_started):
+    # Older trainers log counts before a split ends. Infer completion only on a stage transition.
+    history = {split: int(n) for split, n in FEATURES.findall(text)}
+    data = meta.get("data") or {}
+    splits = data.get("recognition", data)
+    sample = meta.get("sampling") or {}
+    totals = {s: splits.get(s, {}).get("plates") for s in ("train", "val")}
+    if "real" in sample:
+        totals["train"] = sample["real"] + (sample.get("synthetic") or 0)
+    elif meta["args"].get("recognition_prefix_cap") or meta["args"].get("cblprd"):
+        totals["train"] = None
+    features = {}
+    for split in ("train", "val"):
+        item = live.get("features", {}).get(split, {})
+        seen = item.get("seen", history.get(split))
+        if type(seen) is not int or seen < 0:
+            continue
+        done = item.get("done") is True
+        total = seen if done else totals[split]
+        if total and total < seen:
+            total = None
+        if not item and (training_started or (split == "train" and "val" in history)):
+            done = True
+            seen = total or seen
+        seconds = item.get("seconds")
+        speed = seen / seconds if isinstance(seconds, (float, int)) and seconds > 0 else None
+        features[split] = dict(seen=seen, budget=total, done=done, speed=speed)
+    return features
 
 
 def scores(folder):
@@ -58,15 +107,31 @@ def scores(folder):
         )
         if item.get("source") == key and item.get("limited") is False:
             total = item["total"]
-            result.append(dict(source=key, plates=total["plates"], exact=total["exact"]))
-    counts = read(folder / "test.json").get("counts", {})
-    n, exact = internal_counts(counts)
+            score = dict(source=key, plates=total["plates"], exact=total["exact"])
+            if item.get("subsets"):
+                score["subsets"] = {
+                    name: {k: counts[k] for k in ("plates", "exact")}
+                    for name, counts in item["subsets"].items()
+                }
+            result.append(score)
+    internal = read(folder / "test.json")
+    n, exact = internal_counts(internal.get("counts", {}))
     if n:
-        result.append(dict(source="internal", plates=n, exact=exact))
+        score = dict(source="internal", plates=n, exact=exact)
+        subsets = {}
+        for name, group in internal.get("subsets", {}).items():
+            plates, correct = internal_counts(group.get("counts", {}))
+            if plates:
+                subsets[name] = dict(plates=plates, exact=correct)
+        if subsets:
+            score["subsets"] = subsets
+        result.append(score)
     return result
 
 
 def snapshot(folder, now):
+    from .reports import evaluation, report_file
+
     meta = read(folder / "run.json")
     args = meta.get("args", {})
     if args.get("action") != "train" or args.get("target") not in ("recognition", "both"):
@@ -78,6 +143,9 @@ def snapshot(folder, now):
     if not rec.exists() and not log.exists() and "artifacts" in meta:
         return None
     text, batches = progress(log, model)
+    gpu = GPU.search(text)
+    live = read(rec / "progress.json") if model == "spatial_attention" else {}
+    batches = live_batches(live) or batches
     validation = read(rec / "validation.json")
     epochs = [
         {k: v for k in FIELDS if isinstance(v := row.get(k), (int, float)) and math.isfinite(v)}
@@ -88,8 +156,12 @@ def snapshot(folder, now):
         for p in (
             log,
             rec / "validation.json",
+            rec / "progress.json",
             rec / "last.pt",
             folder / "test.json",
+            folder / "evaluation-progress.json",
+            folder / "benchmarks/v2/reference.json",
+            folder / "acceptance.json",
             *folder.glob("benchmarks/**/*.province.json"),
             rec / "color.json",
             folder / "run.json",
@@ -98,25 +170,48 @@ def snapshot(folder, now):
     goal = args["recognition_epochs"]
     completed = epochs[-1]["epoch"] if epochs else 0
     current = batches[-1] if batches and batches[-1]["epoch"] > completed else None
+    features = feature_progress(meta, text, live, completed or current) if model == "spatial_attention" else {}
+    extracting = next((s for s, f in features.items() if not f["done"]), None)
     tested = scores(folder)
-    if text.endswith("finished") or (len(tested) == 6 and completed == goal):
+    status = evaluation(folder, meta, tested)
+    finished = status["stage"] == "done" if status else len(tested) == 6 and completed == goal
+    if text.endswith("finished") or finished:
         phase = "已完成"
     elif "Traceback (most recent call last)" in text or text.endswith("stopped on error"):
         phase = "运行异常"
-    elif now - last > 300:
-        phase = "等待更新"
     elif tested or (folder / "models").is_dir():
         phase = "评测中"
     elif completed >= goal:
         phase = "颜色训练与导出" if args.get("color") else "导出中"
+    elif extracting:
+        phase = "提取训练特征" if extracting == "train" else "提取验证特征"
+    elif current and current["seen"] == current["budget"]:
+        phase = "验证中"
     elif current or completed:
         phase = "训练中"
     else:
         phase = "准备中"
+    if now - last > 300 and phase not in ("已完成", "运行异常"):
+        from .queues import held
+
+        # Formal jobs can spend several minutes evaluating one source without writing logs.
+        if not held(folder.parent / ".locks" / f"run-{folder.name}.lock"):
+            phase = "等待更新"
+    recipe = (meta.get("study") or {}).get("recipe") or args.get("recipe")
+    recipe = recipe if isinstance(recipe, dict) else {}
+    sampling = recipe.get("sampling") or {}
     return dict(
         run=folder.name,
+        recipe=recipe.get("name") or Path(recipe.get("path") or "").stem,
+        sampling=sampling.get("strategy"),
+        budget=sampling.get("samples_per_epoch"),
+        seed=args.get("seed"),
+        guidance=bool(args.get("svtr_guidance")),
+        exported=bool(meta.get("artifacts")),
         model=model,
         device=args.get("recognition_device"),
+        gpu=int(gpu[1]) if gpu else None,
+        features=features,
         batch=args.get("recognition_batch"),
         goal=goal,
         phase=phase,
@@ -129,6 +224,8 @@ def snapshot(folder, now):
         current=current,
         batches=batches,
         tests=tested,
+        evaluation=status,
+        diagnostics=modified(report_file(folder)) if model == "spatial_attention" else 0,
     )
 
 
@@ -148,7 +245,13 @@ def dashboard(root=OUTPUT):
         if row["run"] in parents and row["phase"] == "等待更新":
             row["phase"] = "已另行续训"
     data.sort(key=lambda r: -r["updated"])
-    return {"runs": data, "queues": queues(root, data)}
+    from .diagnostic import published, state
+
+    services = list(published()) if root == OUTPUT else []
+    stages = queues(root, data)
+    for row in [*data, *services]:
+        row["analysis"] = state(row, root)
+    return {"runs": data, "queues": stages, "published": services}
 
 
 def runs(root=OUTPUT):

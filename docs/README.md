@@ -58,7 +58,7 @@ uv run --locked --no-group train -m tests.demo plate.jpg --crop
 - **模型原理**　[YOLO 定位](../training/detector/README.md) · [PTN 矫正](../training/geometry/README.md) · [识别器总览](../training/recognition/README.md) · [CNN + CTC](../training/recognition/cnn_ctc/README.md) · [SpatialAttention](../training/recognition/spatial_attention/README.md) · [SVTR-T](../training/recognition/svtr/README.md) · [TransLPRNet](../training/recognition/translprnet/README.md)
 - **模型实验**　[三模型 A–F 对照](../experiments/ocr/README.md) · [实验增量配方](../experiments/ocr/recipes/README.md) · [导出正式训练配方](../experiments/ocr/recipes/README.md#把实验配方交给正式训练) · [复现 ocr-05](../experiments/ocr/README.md#复现-ocr-05-实验) · [CNN + CTC 微调](../experiments/ocr/cnn_ctc/README.md) · [SVTR-T 错误分析](../experiments/ocr/svtr/README.md) · [清晰度与昼夜](../experiments/ocr/quality/README.md)
 - **SpatialAttention 实验**　[长度与重复字符](../experiments/ocr/spatial_attention/README.md) · [逐层解冻](../experiments/ocr/spatial_attention/vision/README.md) · [省份首字](../experiments/ocr/spatial_attention/province/README.md) · [字符上下文](../experiments/ocr/spatial_attention/context/README.md)
-- **应用效果**　[推理策略实验](../experiments/inference/README.md) · [历史结果](../experiments/inference/results.md) · [Python 与 C++ 对照](../experiments/inference/backend-comparison.md)
+- **应用效果**　[推理策略实验](../experiments/inference/README.md)
 - **评测与发布**　[怎么算识别率](research.md) · [实验记录模板](experiment-template.md) · [正式训练与验收](../training/configs/README.md) · [真机验证](validation.md) · [应用模型](../models/README.md)
 
 </details>

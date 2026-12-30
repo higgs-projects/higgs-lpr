@@ -114,7 +114,7 @@ class RecipeTests(unittest.TestCase):
             path = Path(args.recipe["path"])
             self.file.write_text(
                 path.read_text()
-                .replace('["ccpd2019", "ccpd2020", "crpd"]', '["crpd", "fixture"]')
+                .replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '')
                 .replace("262144", "9")
             )
             work = self.root / key

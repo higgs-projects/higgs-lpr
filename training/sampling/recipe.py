@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 
 from training import ROOT
+from training.data.library import REAL_SOURCES
 
 DELTA_KEYS = {
     "sampling": {"max_province_share"},
@@ -159,9 +160,9 @@ def validate_recipe(config):
         and sources
         and all(isinstance(s, str) and s.strip() for s in sources)
         and len(set(sources)) == len(sources)
-        and not {"cblprd", "glpd"}.intersection(sources)
+        and set(sources) <= set(REAL_SOURCES)
     ):
-        raise ValueError("dataset.sources must contain distinct real source names")
+        raise ValueError("dataset.sources must contain distinct sources from ccpd2019, ccpd2020 and crpd")
     if type(data.get("seed", 3912)) is not int or data.get("seed", 3912) < 0:
         raise ValueError("dataset.seed must be a non-negative integer")
 
@@ -186,8 +187,8 @@ def validate_recipe(config):
         raise ValueError("Scene and special resampling require province_balanced")
     total = positive("sampling", "samples_per_epoch")
     if "synthetic" in config:
-        if config["synthetic"].get("source") not in ("cblprd", "glpd"):
-            raise ValueError("synthetic.source must be cblprd or glpd")
+        if config["synthetic"].get("source") != "cblprd":
+            raise ValueError("synthetic.source must be cblprd")
         if positive("synthetic", "samples_per_epoch") >= total:
             raise ValueError("Synthetic quota must be smaller than the epoch budget")
     if "hard_examples" in config:

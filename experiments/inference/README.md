@@ -40,7 +40,7 @@ uv run --locked --no-sync python -B -m experiments.inference.report experiments/
 
 以关闭某项为参照，开启后由错变对算**救回**，由对变错算**误伤**。误伤率以关闭时正确数为分母，新增错误读数只统计无输出变为错读。净增百分点为 `100 × (救回 − 误伤) / 样本数`。耗时差取默认流程减去关闭后的配对均值。零触发缺少判断依据，单项收益不能相加。
 
-[历史回放](results.md)只测了七项，未测格式异常补读。新实验以 `protocol.json` 中的 `arms` 为准。
+实验以 `protocol.json` 中的 `arms` 为准。
 
 [引擎流程](../../docs/architecture.md) · [真机验证](../../docs/validation.md) · [实验指南](../README.md)
 
@@ -53,4 +53,4 @@ uv run --locked --no-group train -m experiments.inference.compare_backends \
   --models training/output/ocr-05-spatial-attention-f/models --seed 3912 --per-source 64
 ```
 
-报告包含来源索引、样本和权重摘要。对照另一识别模型时可加 `--ocr-only` 跳过相同检测器的复测。`python_exact` 和 `native_exact` 的分母均为 `plates`；`different_text` 统计预测不一致，`gained`、`lost` 分别统计改对、改错。`same_input_disagree` 统计把原生裁图像素送回 Python 后仍不同的读数。实测见[历史权重配对结果](backend-comparison.md)。
+报告包含来源索引、样本和权重摘要。对照另一识别模型时可加 `--ocr-only` 跳过相同检测器的复测。`python_exact` 和 `native_exact` 的分母均为 `plates`；`different_text` 统计预测不一致，`gained`、`lost` 分别统计改对、改错。`same_input_disagree` 统计把原生裁图像素送回 Python 后仍不同的读数。

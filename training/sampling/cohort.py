@@ -63,12 +63,6 @@ def distribution(numbers, sources):
 
 def build_index(args, root, info, baseline_sha256, *, protect_validation=False):
     rows = list(main_rows(args, "train"))
-    local = args._source_samples
-    origin = (key for key in sampler.EXTERNAL for _ in range(info.get(key, {}).get("images", 0)))
-    for key, sample in zip(origin, local, strict=True):
-        if not sample.scene_sha256:
-            raise ValueError("Missing external image digest")
-        rows.append((sample.number, key, (sample.scene_sha256,)))
     if len(rows) != info["real"] or Counter(row[1] for row in rows) != info["sources"]:
         raise ValueError("Sampling and index disagree")
     blocked = set(), set()

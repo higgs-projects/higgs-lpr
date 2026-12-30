@@ -40,11 +40,6 @@ def training_samples(args, run):
         scenes=args.scenes,
         rectification=args.rectification,
     )
-    yield from getattr(args, "_source_samples", ())
-    if hasattr(args, "glpd"):
-        from training.data import glpd
-
-        yield from glpd.samples(args.library_root / "originals", run / "glpd.jsonl")
     if args.cblprd:
         from training.data import cblprd
 

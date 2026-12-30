@@ -182,8 +182,6 @@ def run_pipeline(args, data):
             for key in targets:
                 worker = copy(args)
                 if key == "detector":
-                    # The recognition pool can include hundreds of MB of compressed CLPR images.
-                    vars(worker).pop("_source_samples", None)
                     vars(worker).pop("_main_selection", None)
                 jobs[key] = pool.submit(run_target, key, worker, run)
             checkpoints = {key: job.result() for key, job in jobs.items()}

@@ -24,11 +24,11 @@ Mac 的本地照片和摄像头画面经确认后写入 `custom/batches/<批次 
 
 在 Xcode 的 Debug 配置中将 `LPR_CANDIDATE` 设为训练运行目录的绝对路径，即可[试用候选模型](../../training/configs/README.md#试用与人工复核)。Release 构建沿用公共模型。
 
-点窗口顶部「识别模型」切换。首次启动默认用 SpatialAttention，之后记住上次选择。所有已打包的识别器共用 YOLO26s Pose。格式异常、低置信度双层框和疑似警牌按需用原版 CNN + CTC [补读](../../docs/architecture.md#原版-cnn--ctc-补读)。CSV 的模型列记录实际读号的模型，备注列标出补读原因。
+点窗口顶部「识别模型」切换。首次启动默认用 ClearLPR · 五色，之后记住上次选择。所有已打包的识别器共用 YOLO26s-Pose。格式异常、低置信度双层框和疑似警牌按需用原版 CNN + CTC [补读](../../docs/architecture.md#原版-cnn--ctc-补读)。CSV 的模型列记录实际读号的模型，备注列标出补读原因。
 
 | 模型 | 构建默认值 | 用途 |
 | --- | --- | --- |
-| SpatialAttention | `spatial_attention` | 默认。八个字符位置并行读号 |
+| ClearLPR · 五色 | `spatial_attention` | 默认。八个字符位置并行读号 |
 | CNN + CTC | `cnn_ctc` | 轻量模型，86 类字表，21 步序列 |
 | SVTR-T（需另行导出） | `svtr` | 局部和全局视觉特征，42 步 CTC |
 | TransLPRNet（需另行导出） | `translprnet` | 根据已识别字符逐字解码 |

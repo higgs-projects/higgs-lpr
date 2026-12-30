@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import COLORS, MODELS, file_sha256
-from .recognition import INPUTS, ONNX_FILES, ONNX_RECOGNIZERS
+from .recognition import INPUTS, ONNX_FILES, ONNX_RECOGNIZERS, TITLES
 
 POSE = "pose26.onnx"
 REFERENCE_DIRS = {
@@ -17,14 +17,6 @@ REFERENCE_DIRS = {
 REFERENCE = ONNX_FILES["cnn_ctc_ref"]
 CTC_REFERENCE_PATH = REFERENCE_DIRS["cnn_ctc_ref"] / REFERENCE
 CATALOG = "recognizers.json"
-TITLES = {
-    "spatial_attention": "SpatialAttention",
-    "cnn_ctc": "CNN + CTC",
-    "svtr": "SVTR-T",
-    "translprnet": "TransLPRNet",
-    "cnn_ctc_ref": "原版 CNN + CTC",
-    "clearlpr": "原版 ClearLPR",
-}
 
 
 def verify(folder, artifacts):

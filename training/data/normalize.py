@@ -3,27 +3,24 @@
 import argparse
 import hashlib
 import json
-import shutil
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from training import file_sha256
-from training.data.library import ARCHIVES, official_index, periods
+from training.data.library import ARCHIVES, REAL_SOURCES, official_index, periods
 from training.data.library.__main__ import fingerprint, save
 from training.data.library.mixed import convert
 from training.data.manifest import REF_SCHEMA, check_plate, manifest_rows, plate_ref, write_line
 from training.data.paths import settings
-
-REAL = ("ccpd2019", "ccpd2020", "crpd")
 
 
 def plate_digest(plates):
     return hashlib.sha256(json.dumps(plates, sort_keys=True).encode()).digest()
 
 
-def review_inputs(root, output, release, corrections):
+def review_inputs(root, output, release):
     """Validate corrections against the pinned bytes and preserve every source record."""
     changes, reserved = {}, set()
     # Compare against the published projection, including edits reverted to official labels.
@@ -32,7 +29,6 @@ def review_inputs(root, output, release, corrections):
         for split in ("train", "val", "test")
         for scene in manifest_rows(root / "manifests/detection" / split, split)
     }
-    coverage = json.loads((corrections / "coverage.json").read_bytes()) if corrections else {}
     for key in ARCHIVES:
         folder = root / "datasets" / key
         public = official_index(root, key)
@@ -40,11 +36,6 @@ def review_inputs(root, output, release, corrections):
         if file_sha256(public) != original:
             raise ValueError(f"Wrong official index: {key}")
         path = folder / "index.jsonl"
-        if key in REAL and corrections:
-            path = corrections / key / "index.jsonl"
-            entry = coverage[f"{key}/index.jsonl"]
-            if entry["original_sha256"] != original or file_sha256(path) != entry["corrected_sha256"]:
-                raise ValueError(f"Wrong correction version: {key}")
         target = output / "datasets" / key
         target.mkdir(parents=True)
         tags = periods(folder)
@@ -82,8 +73,6 @@ def review_inputs(root, output, release, corrections):
         save(target / "dataset.json", info)
         if public.name != "official.jsonl":
             (target / "official.jsonl").hardlink_to(public)
-        if corrections:
-            shutil.copyfile(corrections / key / "flags.jsonl", target / "flags.jsonl")
     if published:
         raise ValueError("Unknown source member in published scenes")
     return changes, reserved
@@ -93,7 +82,7 @@ def project(root, output, release, changes, reserved):
     """Keep the existing split membership. On conflicts test wins over val, then train."""
     counts, ignored = Counter(), Counter()
     roles, hashes = {}, set()
-    times = {k: periods(root / "datasets" / k) for k in REAL}
+    times = {k: periods(root / "datasets" / k) for k in REAL_SOURCES}
     with (output / "excluded.jsonl").open("w") as log:
         excluded = root / "metadata/correction_exclusions.jsonl"
         if excluded.exists():
@@ -180,22 +169,11 @@ def project(root, output, release, changes, reserved):
     save(output / "metadata/release.json", release)
 
 
-def prepare(root, out, corrections):
+def prepare(root, out):
     release = json.loads((root / "metadata/release.json").read_bytes())
-    changes, reserved = review_inputs(root, out, release, corrections)
+    changes, reserved = review_inputs(root, out, release)
     custom = Path("custom/scene/test/labels.jsonl")
     custom_file = root / "datasets" / custom
-    if corrections and custom_file.exists():
-        entry = json.loads((corrections / "coverage.json").read_bytes())[str(custom)]
-        if (
-            file_sha256(custom_file) != entry["original_sha256"]
-            or file_sha256(corrections / custom) != entry["corrected_sha256"]
-        ):
-            raise ValueError("custom has changed")
-        dest = out / "datasets" / custom
-        dest.parent.mkdir(parents=True)
-        shutil.copyfile(corrections / custom, dest)
-        custom_file = dest
     if custom_file.exists():
         with custom_file.open() as rows:
             for row in map(json.loads, rows):
@@ -240,13 +218,12 @@ def publish(root, out, backup):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--corrections", type=Path, help="Import the former reviewed indexes once")
     parser.add_argument(
         "--backup", type=Path, help="Publish with this new rollback directory. Omit for dry run."
     )
     args = parser.parse_args()
     root = settings().root
     with TemporaryDirectory(dir=root) as tmp:
-        prepare(root, Path(tmp), args.corrections)
+        prepare(root, Path(tmp))
         if args.backup:
             publish(root, Path(tmp), args.backup.resolve())

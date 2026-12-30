@@ -11,6 +11,7 @@ from .cli import parse_args
 from .data.commands import check_data
 from .data.paths import settings, task_keys
 from .evaluation import protocol, read_plate
+from .evaluation.progress import EvaluationProgress
 
 OPTIONS = {
     "recognizer": ("recognizer", str),
@@ -78,6 +79,7 @@ def measure(folder, opts, root, roles):
         raise ValueError("Expected a completed training run with a held-out split")
     summary = None
     if not (folder / "test.json").is_file():
+        print("Checking internal test data", flush=True)
         summary = check_data(args)
         evaluate(folder, args.data, summary, tasks=args.tasks, scenes=args.scenes)
     if "recognition" not in roles:
@@ -89,7 +91,10 @@ def measure(folder, opts, root, roles):
         path = directory / f"{key}.province.json"
         if not path.is_file():
             print("Evaluating", key, flush=True)
-            result = benchmark(root, key, folder / "models", recognizer=net, by_province=True)
+            result = benchmark(
+                root, key, folder / "models", recognizer=net, by_province=True,
+                on_progress=EvaluationProgress(folder, key),
+            )
             write_json(path, result)
 
     path = directory / "reference.json"
@@ -110,10 +115,13 @@ def measure(folder, opts, root, roles):
         raise ValueError("Split changed since training")
     data = args.tasks.get("recognition", args.data)
     counts = Counter()
+    progress = EvaluationProgress(folder, "reference")
+    budget = summary.get("recognition", summary)["test"]["plates"]
     for item in samples(data, "test", scenes=args.scenes, rectification=args.rectification):
         prediction, _, _ = read_plate(model, item.read(model.size), item.double_row)
         counts["plates"] += 1
         sequence_counts(counts, item.number, prediction)
+        progress(counts["plates"], counts["repeat_exact"] + counts["no_repeat_exact"], budget)
     write_json(
         path,
         dict(

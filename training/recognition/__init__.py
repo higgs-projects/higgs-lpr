@@ -42,6 +42,14 @@ ONNX_RECOGNIZERS = {
     "cnn_ctc_ref": InputSpec(ctc.SIZE, ctc.STEPS, ctc.ORIGINAL),
     "clearlpr": INPUTS["spatial_attention"],
 }
+TITLES = {
+    "spatial_attention": "ClearLPR · 五色",
+    "cnn_ctc": "CNN + CTC",
+    "svtr": "SVTR-T",
+    "translprnet": "TransLPRNet",
+    "cnn_ctc_ref": "原版 CNN + CTC",
+    "clearlpr": "原版 ClearLPR",
+}
 ONNX_FILES = {name: f"recog_{name}.onnx" for name in ONNX_RECOGNIZERS}
 
 

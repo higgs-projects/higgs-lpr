@@ -10,6 +10,9 @@ ARCHIVES = {
 }
 
 
+REAL_SOURCES = tuple(k for k in ARCHIVES if k != "cblprd")
+
+
 def official_index(root, key):
     """Use the pinned upstream labels for public scores, even after local corrections."""
     if key not in ARCHIVES:

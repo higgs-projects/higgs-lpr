@@ -108,6 +108,10 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
 
 ## 产物与监控
 
+运行 `uv run --locked -m training.monitor`，在[本机看板](http://127.0.0.1:8765/)选择模型和任务，查看每轮进度、网络结构和分子集评测。Linux 后台部署见[日志与监控](../experiments/linux/README.md#日志与监控)。
+
+评测完成后运行 `uv run --locked -m training.monitor.diagnostic --limit 1`，用 CPU 为一个待诊断的模型生成报告。指定已发布模型可用 `--run published-spatial_attention`。CNN+CTC、SpatialAttention 和 SVTR-T 共用固定抽样，每个公开来源的每个原始子集最多 32 块牌，仅用于可视化。完整识别率以评测报告为准。诊断默认写到 `training/output/diagnostics/`，按模型摘要隔离。
+
 [初始权重](pretrained/README.md)放在 `training/pretrained/`。训练结果写入 `training/output/<run>/`，经[验收和人工确认](configs/README.md#确认发布)后才会更新应用使用的公共模型。
 
 | 文件 | 用途 |

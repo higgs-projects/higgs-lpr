@@ -67,16 +67,14 @@ def record(counts, expected, predicted, alphabet, provinces=None, *, raw=None, o
 
 
 def measure(row, image, recognition, cropper=rectify, provinces=None, *, audit=None, layout="annotated",
-            predictions=None, hits=None):
+            predictions=None):
     counts, valid = targets(row, image, provinces, details=True, audit=audit)
-    for number, quad, double, omit, index in valid:
+    for number, quad, double, omit, _ in valid:
         crop = image if quad is None else cropper(image, quad, recognition.size)
         (predicted, _, _), raw = predict(recognition, crop, double and layout == "annotated")
         if predictions is not None:
             predictions.append((number, predicted))
-        correct = record(counts, number, predicted, recognition.alphabet, provinces, raw=raw, omit=omit)
-        if hits is not None and correct:
-            hits.add(index)
+        record(counts, number, predicted, recognition.alphabet, provinces, raw=raw, omit=omit)
     return counts
 
 

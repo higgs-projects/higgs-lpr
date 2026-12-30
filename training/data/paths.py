@@ -10,7 +10,7 @@ from training import OUTPUT, ROOT
 
 SPLITS = ("train", "val", "test")
 DEFAULT_CONFIG = ROOT / "datasets.toml"
-TASKS = {"detector", "recognition", "color", "cblprd", "clpr", "glpd", "custom"}
+TASKS = {"detector", "recognition", "color", "cblprd", "custom"}
 
 
 def task_name(name):
@@ -68,7 +68,7 @@ def settings(config=None, *, root=None, data=None, overrides=None):
         raise ValueError("Each task requires a separate dataset")
     if file == DEFAULT_CONFIG and (base / "metadata/release.json").is_file():
         # A fresh build from the public ZIPs may lack local supplements.
-        for key in ("color", "cblprd", "clpr", "glpd", "custom"):
+        for key in ("color", "cblprd", "custom"):
             if key in tasks and not tasks[key].exists():
                 del tasks[key]
 
@@ -108,7 +108,7 @@ def add_options(p, command):
         p.add_argument(f"--{split}-dir", type=Path, help=f"override {split} directory")
     if command in ("paths", "check"):
         p.add_argument(
-            "--source", choices=("detection", "recognition", "color", "cblprd", "clpr", "glpd", "custom")
+            "--source", choices=("detection", "recognition", "color", "cblprd", "custom")
         )
 
 
@@ -163,8 +163,6 @@ def configure(args, parser, *, output=None):
     if standalone:
         if source:
             parser.error("--source selects a configured task and cannot override standalone splits")
-        if getattr(args, "recipe", None) and args.recipe.get("synthetic", {}).get("source") == "glpd":
-            parser.error("Use --root for the GLPD archive and index")
         return
 
     if args.action == "train" and (not args.recipe or args.target != "recognition"):
@@ -172,22 +170,13 @@ def configure(args, parser, *, output=None):
             args.custom_tests = paths.tasks["custom"]
 
     if args.action in ("train", "sample") and args.recipe:
-        selected = set(args.recipe["dataset"].get("sources", []))
-        if args.recipe.get("synthetic", {}).get("source") == "glpd":
-            selected.add("glpd")
         args.library_root = paths.root
         args.color_data = paths.tasks.get("color")
         args.holdouts = {
             key: path
             for key, path in paths.tasks.items()
-            if key in ("clpr", "custom", "cblprd") and path.is_dir()
+            if key in ("custom", "cblprd") and path.is_dir()
         }
-        for name in ("clpr", "glpd"):
-            if name not in selected:
-                continue
-            if name not in paths.tasks:
-                parser.error(f"Set tasks.{name} to the {name} dataset directory")
-            setattr(args, name, paths.tasks[name])
 
     keys = ("detector", "recognition")
     if args.action == "sample":

@@ -13,7 +13,7 @@ from training import file_sha256
 from ..manifest import REF_SCHEMA
 from ..paths import SPLITS, settings, task_keys
 from . import ARCHIVES
-from .catalog import catalog
+from .catalog import catalog, crop_manifests
 from .mixed import mixed
 from .scan import scan
 
@@ -109,6 +109,9 @@ def build(root, lists):
             list(pool.map(lambda key: scan(root, cache, key), ARCHIVES))
         for key in ARCHIVES:
             catalog(cache, root / "originals", dest, key, lists)
+        # Generate the synthetic split lists even on ZIP-only hosts.
+        synthetic = dest / "datasets/cblprd"
+        crop_manifests(root, synthetic / "index.jsonl", synthetic / "crops")
         mixed(dest, root / "originals")
         describe(dest)
         for name in directories:

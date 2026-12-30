@@ -10,9 +10,8 @@ from pathlib import Path
 from threading import Lock
 from zipfile import ZipFile
 
-from . import ARCHIVES
+from . import ARCHIVES, REAL_SOURCES
 
-GLPD_ARCHIVE = "GLPD_1000_31.zip"
 _opening = Lock()
 
 
@@ -23,7 +22,7 @@ def archive(originals, key):
 
 @lru_cache(maxsize=5)
 def _open(originals, key):
-    path = originals / (GLPD_ARCHIVE if key == "glpd" else ARCHIVES[key])
+    path = originals / ARCHIVES[key]
     if path.resolve() != path or not path.is_file():
         raise ValueError(f"Missing or indirect original archive: {path}")
     return ZipFile(path)
@@ -85,7 +84,7 @@ class ArchiveImage:
         member = Path(row["image"])
         if (
             row["kind"] != "scene"
-            or row["source"] not in ("ccpd2019", "ccpd2020", "crpd")
+            or row["source"] not in REAL_SOURCES
             or member.is_absolute()
             or ".." in member.parts
             or member.suffix.lower() != ".jpg"

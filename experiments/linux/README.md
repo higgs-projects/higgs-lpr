@@ -82,6 +82,14 @@ systemctl --user enable --now higgs-lpr-context@{0,1}.service
 
 ## 日志与监控
 
+如需在评测后自动生成[模型诊断](../../training/README.md#产物与监控)，可选安装以下用户级定时器。每两分钟检查一次，每次最多用 CPU 处理一个已完成的模型。看板可独立运行。
+
+```bash
+install -Dm644 experiments/linux/higgs-lpr-diagnostics.{service,timer} -t ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now higgs-lpr-diagnostics.timer
+```
+
 在 Linux 上查看任务和日志。监控服务只监听服务器回环地址。首次部署时安装一次，已启用的服务器可直接查看状态。
 
 ```bash

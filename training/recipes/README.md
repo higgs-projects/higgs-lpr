@@ -1,6 +1,6 @@
 # 识别训练配方
 
-[任务清单](../data/README.md)固定训练、验证和测试划分。内置的 8 份 TOML 都能单独交给 `training sample` 或 `training train --recipe`，决定训练来源、采样方式和每轮样本量。
+[任务清单](../data/README.md)固定训练、验证和测试划分。内置的 7 份 TOML 都能单独交给 `training sample` 或 `training train --recipe`，决定训练来源、采样方式和每轮样本量。
 
 ## 配方是怎么来的
 
@@ -30,7 +30,7 @@ flowchart LR
     c["CCPD2019 + CCPD2020"] --> short["ccpd_cblprd · 加 43,008 张合成牌"]
 ```
 
-箭头表示配方之间的差异。每次采样只读取指定的 TOML。`legacy/` 保留已停用的历史配置，不参与默认训练。
+箭头表示配方之间的差异。每次采样只读取指定的 TOML。
 
 ## 基础配方
 

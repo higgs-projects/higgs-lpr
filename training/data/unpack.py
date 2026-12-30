@@ -11,8 +11,9 @@ from tempfile import NamedTemporaryFile
 from training import file_sha256
 
 from .library import ARCHIVES
-from .library.storage import ArchiveImage, archive
-from .manifest import record, records, write_line
+from .library.catalog import crop_manifests
+from .library.storage import ArchiveImage
+from .manifest import records
 from .paths import SPLITS, settings
 
 
@@ -34,51 +35,6 @@ def materialize(image):
         temp.flush()
         path.hardlink_to(temp.name)
     return len(raw)
-
-
-def crop_manifests(root, index, destination):
-    """Preserve train.txt and val.txt order so an unpacked library gives the same seeded draws."""
-    missing = [split for split in ("train", "val") if not (destination / split / "labels.jsonl").exists()]
-    if not missing:
-        return
-    with index.open(encoding="utf-8") as stream:
-        images = {r["member"]: r for r in map(json.loads, stream) if r["origin_split"] in missing}
-    original = archive(root / "originals", "cblprd")
-    for split in missing:
-        folder = destination / split
-        folder.mkdir(parents=True, exist_ok=True)
-        count = sum(r["origin_split"] == split for r in images.values())
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder) as temp:
-            for line in original.read(split + ".txt").decode("utf-8-sig").splitlines():
-                if not line.strip():
-                    continue
-                name, number, kind = line.rsplit(None, 2)
-                row = images.pop(name)
-                if (row["origin_split"], row["plates"][0]["number"], row["subset"]) != (
-                    split,
-                    number.upper(),
-                    kind,
-                ):
-                    raise ValueError("CBLPRD split or label mismatch")
-                digest = row["sha256"]
-                write_line(
-                    temp,
-                    record(
-                        f"images/{digest[:2]}/{digest}.jpg",
-                        digest,
-                        row["width"],
-                        row["height"],
-                        row["plates"],
-                        split=split,
-                        source="cblprd",
-                        kind="crop",
-                    ),
-                )
-                count -= 1
-            if count:
-                raise ValueError("Incomplete CBLPRD split")
-            temp.flush()
-            (folder / "labels.jsonl").hardlink_to(temp.name)
 
 
 def unpack_index(root, key, reserve_gib):

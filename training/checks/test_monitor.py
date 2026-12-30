@@ -6,7 +6,10 @@ import time
 import unittest
 from pathlib import Path
 
+from training.evaluation.progress import EvaluationProgress
 from training.monitor import dashboard, runs, snapshot
+from training.monitor.network import architecture, network
+from training.monitor.reports import diagnostics
 
 
 class MonitorTests(unittest.TestCase):
@@ -26,6 +29,52 @@ class MonitorTests(unittest.TestCase):
         self.report = dict(epochs=[dict(epoch=1, exact=98, plates=100)], selected=1)
         (self.rec / "validation.json").write_text(json.dumps(self.report))
 
+    def test_diagnostics_bound_to_export_and_not_in_poll(self):
+        self.meta["args"]["recognizer"] = "spatial_attention"
+        self.meta["artifacts"] = {"recog_spatial_attention.onnx": "abc"}
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        path = self.folder / "diagnostics.json"
+        report = dict(schema=2, model="abc", samples=[{"crop": "preview"}])
+        path.write_text(json.dumps(report))
+        self.assertEqual(diagnostics("experiment", self.root), report)
+        self.assertIsNone(diagnostics("../experiment", self.root))
+        self.assertNotIn("preview", str(runs(self.root)))
+        path.write_text(json.dumps(dict(report, model="other")))
+        self.assertIsNone(diagnostics("experiment", self.root))
+
+    def test_evaluation_progress_is_not_a_completed_score(self):
+        self.meta["args"]["formal"] = {"profile": "sample"}
+        self.meta["data"] = {"test": {"plates": 10}}
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        (self.folder / "models").mkdir()
+        status = runs(self.root)[0]["evaluation"]
+        self.assertEqual(status["stage"], "internal")
+        self.assertNotIn("seen", status)
+        progress = EvaluationProgress(self.folder, "internal")
+        progress(1, 0, 10)
+        progress(2, 1, 10)
+        self.assertEqual(runs(self.root)[0]["evaluation"]["seen"], 1)
+        progress(10, 9, 10)
+        row = runs(self.root)[0]
+        self.assertEqual(row["evaluation"]["exact"], 9)
+        self.assertEqual(row["tests"], [])
+        (self.folder / "test.json").write_text('{"counts":{"crops":10,"crop_exact":9}}')
+        status = runs(self.root)[0]["evaluation"]
+        self.assertEqual(status["stage"], "crpd")
+        self.assertNotIn("seen", status)
+        base = self.folder / "benchmarks/v2"
+        base.mkdir(parents=True)
+        for key in status["order"][1:]:
+            item = dict(source=key, limited=False, total=dict(plates=5, exact=4))
+            (base / f"{key}.province.json").write_text(json.dumps(item))
+        self.assertEqual(runs(self.root)[0]["evaluation"]["stage"], "reference")
+        (base / "reference.json").write_text('{"counts":{"plates":10,"repeat_exact":2,"no_repeat_exact":6}}')
+        row = runs(self.root)[0]
+        self.assertEqual(row["evaluation"]["reference"]["exact"], 8)
+        self.assertEqual(row["phase"], "评测中")
+        (self.folder / "acceptance.json").write_text('{"status":"awaiting_review"}')
+        self.assertEqual(runs(self.root)[0]["phase"], "已完成")
+
     def test_live_progress_and_expiry(self):
         self.log.write_text(
             "private path\nsvtr 1 32 / 64 loss=0.21234 33.1 plates/s\n"
@@ -40,6 +89,47 @@ class MonitorTests(unittest.TestCase):
         self.assertNotIn("private path", str(row))
         self.assertEqual(snapshot(self.folder, time.time() + 310)["phase"], "等待更新")
 
+    def test_spatial_features_from_old_log_and_epoch_transition(self):
+        self.meta.update(sampling={"real": 100, "synthetic": 20},
+                         data={"recognition": {"train": {"plates": 80}, "val": {"plates": 90}}})
+        self.meta["args"]["recognizer"] = "spatial_attention"
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        (self.rec / "validation.json").unlink()
+        header = "2026-12-30T16:14:03+08:00 experiment GPU 1 GPU-fefe-12\n"
+        text = header + "spatial_attention train features 64 cuda:0\n"
+        self.log.write_text(text)
+        row = runs(self.root)[0]
+        self.assertEqual((row["gpu"], row["phase"]), (1, "提取训练特征"))
+        self.assertEqual(row["features"]["train"]["budget"], 120)
+        self.log.write_text(text + "spatial_attention val features 64 cuda:0\n")
+        row = runs(self.root)[0]
+        self.assertEqual(row["phase"], "提取验证特征")
+        self.assertEqual(row["features"]["train"]["seen"], 120)
+        self.assertEqual(row["features"]["val"]["budget"], 90)
+        (self.rec / "validation.json").write_text(json.dumps(self.report))
+        row = runs(self.root)[0]
+        self.assertTrue(row["features"]["val"]["done"])
+        self.assertIsNone(row["current"])
+        self.assertEqual(row["phase"], "训练中")
+
+    def test_spatial_snapshot_without_redirected_log(self):
+        self.meta["args"]["recognizer"] = "spatial_attention"
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        path = self.rec / "progress.json"
+        batch = dict(epoch=2, seen=30, budget=70, speed=15.0, loss=0.25, unrelated="private")
+        live = dict(features={"val": dict(seen=100, seconds=4, done=True)}, batches=[batch])
+        path.write_text(json.dumps(live))
+        row = runs(self.root)[0]
+        self.assertEqual(row["features"]["val"]["speed"], 25)
+        self.assertEqual(row["current"]["seen"], 30)
+        self.assertNotIn("private", str(row))
+        batch["seen"] = 70
+        path.write_text(json.dumps(live))
+        self.assertEqual(runs(self.root)[0]["phase"], "验证中")
+        self.report["epochs"].append(dict(epoch=2, exact=99, plates=100))
+        (self.rec / "validation.json").write_text(json.dumps(self.report))
+        self.assertIsNone(runs(self.root)[0]["current"])
+
     def test_validation_and_full_scores(self):
         self.log.write_text("svtr 1 32 / 64 loss=0.21234 33.1 plates/s\nfinished\n")
         scores = self.folder / "benchmarks"
@@ -52,6 +142,29 @@ class MonitorTests(unittest.TestCase):
         self.assertIsNone(row["current"])
         self.assertEqual(row["tests"], [dict(source="ccpd2019", plates=12, exact=11)])
 
+    def test_graph_and_bounded_metrics(self):
+        self.assertIsNone(network("../experiment", self.root))
+        self.assertIsNone(network("missing", self.root))
+        self.meta["args"]["recipe"] = dict(path="/private/mixed.toml", sampling={"samples_per_epoch": 64})
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        scores = self.folder / "benchmarks/v2"
+        scores.mkdir(parents=True)
+        item = dict(source="crpd", limited=False, total=dict(plates=3, exact=2),
+                    subsets={"single": dict(plates=3, exact=2, ignored="private")})
+        (scores / "crpd.province.json").write_text(json.dumps(item))
+        row = runs(self.root)[0]
+        self.assertEqual((row["recipe"], row["budget"]), ("mixed", 64))
+        self.assertEqual(row["tests"][0]["subsets"], {"single": dict(plates=3, exact=2)})
+        self.assertNotIn("private", str(row))
+
+    def test_recognition_graphs(self):
+        for model, steps in [("spatial_attention", 8), ("svtr", 42), ("cnn_ctc", 21), ("translprnet", 8)]:
+            with self.subTest(model=model):
+                graph = architecture(model, {})
+                self.assertEqual(graph["nodes"][-2]["output"][1], steps)
+                self.assertEqual(graph["nodes"][-1]["output"], [1, 5])
+                self.assertEqual(graph["params"], sum(n["params"] for n in graph["nodes"]))
+
     def test_partial_report_and_error(self):
         (self.rec / "validation.json").write_text('{"epochs":')
         self.log.write_text("Traceback (most recent call last):\n")
@@ -61,6 +174,13 @@ class MonitorTests(unittest.TestCase):
         self.meta["args"]["target"] = "detector"
         (self.folder / "run.json").write_text(json.dumps(self.meta))
         self.assertFalse(runs(self.root))
+
+    def test_internal_subset_scores_are_not_mixed_with_detection(self):
+        counts = dict(rectified=4, recognition_exact=3, detected=2)
+        data = dict(counts=counts, subsets={"ccpd2019/blur": dict(counts=counts)})
+        (self.folder / "test.json").write_text(json.dumps(data))
+        row = snapshot(self.folder, time.time())["tests"][0]
+        self.assertEqual(row["subsets"], {"ccpd2019/blur": dict(plates=4, exact=3)})
 
     def test_internal_denominator_includes_original_crops(self):
         (self.folder / "test.json").write_text(

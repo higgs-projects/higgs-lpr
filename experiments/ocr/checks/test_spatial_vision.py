@@ -169,7 +169,6 @@ class VisionTests(unittest.TestCase):
             recipe={"dataset": {"sources": []}},
             scenes=None,
             rectification="scene",
-            _source_samples=[sample],
         )
         index = dict(
             split=np.array(["train", "excluded", "dev", "val"]),
@@ -181,7 +180,7 @@ class VisionTests(unittest.TestCase):
             write_json(root / "split.json", {})
             with (
                 patch.object(cache, "rebuild"),
-                patch.object(cache, "samples", side_effect=[[sample, sample], [sample]]),
+                patch.object(cache, "samples", side_effect=[[sample, sample, sample], [sample]]),
             ):
                 cache.build_cache(args, root, None, index)
             images = np.load(root / "rgb.npy")

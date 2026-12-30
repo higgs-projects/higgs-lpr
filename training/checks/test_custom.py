@@ -148,7 +148,6 @@ class CustomTests(unittest.TestCase):
                 run = self.root / "output" / model
                 info = json.loads((run / "run.json").read_bytes())
                 self.assertEqual(info["sampling"], result)
-                self.assertNotIn("_source_samples", info["args"])
                 epoch = json.loads((run / "recognition/validation.json").read_bytes())["epochs"][0]
                 self.assertEqual(epoch["trained"], 8)
                 self.assertEqual(epoch["plates"], 3)

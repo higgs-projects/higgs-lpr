@@ -1,27 +1,18 @@
-"""Source-level isolation for the CLPR tarball and the independent synthetic GLPD archive."""
+"""Guard split isolation across public sources and test-only personal data."""
 
-import hashlib
 import io
 import json
 import os
-import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
 
-import cv2
-import numpy as np
-
-from training import file_sha256
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
-from training.data import clpr, glpd
 from training.data.paths import settings
-from training.recognition.samples import training_samples
-from training.sampling.sampler import prepare, preview
+from training.sampling.sampler import prepare
 
 
 class PublicSourceTests(unittest.TestCase):
@@ -30,10 +21,10 @@ class PublicSourceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.enterContext(patch.dict(os.environ, {"PLATE_ROOT": str(self.root)}, clear=True))
-        config = self.root / "legacy.toml"
+        config = self.root / "library.toml"
         config.write_text(
             '[tasks]\ndetector="manifests/detection"\nrecognition="manifests/recognition"\n'
-            'color="manifests/color"\nclpr="datasets/clpr"\nglpd="datasets/glpd"\ncustom="datasets/custom"\n'
+            'color="manifests/color"\ncustom="datasets/custom"\n'
         )
         os.environ["PLATE_CONFIG"] = str(config)
         cfg = settings()
@@ -41,149 +32,30 @@ class PublicSourceTests(unittest.TestCase):
         self.originals = self.root / "originals"
         self.data = cfg.tasks["recognition"]
         self.custom = cfg.tasks["custom"]
-        (self.custom / "train").mkdir(parents=True)
+        self.custom.mkdir(parents=True)
         self.cfg = cfg
         self.recipe = self.root / "study.toml"
 
-    def clpr_archive(self):
-        folder = self.cfg.tasks["clpr"]
-        folder.mkdir()
-        labels = self.originals / "clpr_labels"
-        labels.mkdir()
-        texts = {
-            "train.txt": [
-                "base/a.jpg 桂A11111",
-                "base/b.jpg 京A11222",
-                "modelscope/val/c.jpg 京A11220",
-                "modelscope/train/d.jpg 宁A22222",
-                "base/e.jpg 云A55555",
-            ],
-            "val.txt": ["base/f.jpg 宁A22222"],
-            "double_train.txt": ["CBLPRD_double/x.jpg 京B11111 双层黄牌"],
-            "double_val.txt": ["CBLPRD_double/y.jpg 苏A11111 双层黄牌"],
-        }
-        with tarfile.open(self.originals / clpr.ARCHIVE, "w:gz") as archive:
-            for i, (name, lines) in enumerate(texts.items()):
-                (labels / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
-                for j, line in enumerate(lines):
-                    pixels = np.full((36, 94, 3), i * 10 + j, np.uint8)
-                    raw = cv2.imencode(".jpg", pixels)[1].tobytes()
-                    item = tarfile.TarInfo("images/" + line.split()[0])
-                    item.size = len(raw)
-                    archive.addfile(item, io.BytesIO(raw))
-        hashes = {name: file_sha256(labels / name) for name in texts}
-        hashes[clpr.ARCHIVE] = file_sha256(self.originals / clpr.ARCHIVE)
-        self.enterContext(patch.dict(clpr.DIGESTS, hashes, clear=True))
-        clpr.build(self.originals, folder)
-
-    def glpd_archive(self):
-        folder = self.cfg.tasks["glpd"]
-        folder.mkdir()
-        # Minimal fixture with repeated IDs and one number shared with CLPR.
-        with (
-            ZipFile(self.originals / glpd.GLPD_ARCHIVE, "w") as archive,
-            (folder / "index.jsonl").open("w") as out,
-        ):
-            for i, n in enumerate(["桂A11111", "京A11222", "粤B22222", "粤B22222", "京D33333"]):
-                raw = cv2.imencode(".png", np.full((40, 94, 3), 20 + i, np.uint8))[1].tobytes()
-                name = f"GLPD_1000_31/{i}.png"
-                archive.writestr(name, raw)
-                print(
-                    json.dumps(
-                        dict(
-                            source="glpd",
-                            member=name,
-                            role="synthetic",
-                            plates=[dict(number=n)],
-                            sha256=hashlib.sha256(raw).hexdigest(),
-                        )
-                    ),
-                    file=out,
-                )
-        (self.originals / glpd.LABELS).write_text("test")
-        (folder / "dataset.json").write_text(
-            json.dumps(
-                dict(
-                    source="glpd",
-                    files=glpd.inputs(self.originals),
-                    index_sha256=file_sha256(folder / "index.jsonl"),
-                )
-            )
-        )
-
-    def options(self, sources, quota=0):
+    def options(self, sources):
         content = (
             '[dataset]\ntask="recognition"\nsources=' + json.dumps(sources) + "\n"
             '[sampling]\nstrategy="province_balanced"\nsamples_per_epoch=8\n'
             "max_extra_per_number=4\nmax_province_share=0.5\n"
         )
-        if quota:
-            content += f'[synthetic]\nsource="glpd"\nsamples_per_epoch={quota}\n'
         self.recipe.write_text(content)
         return ["--recipe", str(self.recipe)]
 
-    def test_source_isolation_validation_and_synthetic_draws(self):
-        self.clpr_archive()
-        self.glpd_archive()
-        cv2.imwrite(str(self.custom / "train/桂A11111.jpg"), np.full((40, 90, 3), 73, np.uint8))
-        cv2.imwrite(str(self.custom / "train/青A12345.jpg"), np.full((40, 90, 3), 92, np.uint8))
-        flags = self.options(["crpd", "clpr"], 2)
-        info = preview(parse_args(["sample", *flags]))
-        self.assertEqual(info["sources"], {"crpd": 1, "clpr": 2})
-        self.assertEqual(info["clpr"]["excluded_main_numbers"], 1)
-        self.assertEqual(info["glpd"]["prefixes"], {"京": 1, "粤": 1})
-        args = parse_args(["train", "--run", "unit", *flags])
-        run = self.root / "plan"
-        run.mkdir()
-        self.assertEqual(prepare(args, self.data, run, [1]), info)
-        (run / "run.json").write_text(json.dumps(dict(sampling=info)))
-        args.data = self.data
-        pool = list(training_samples(args, run))
-        self.assertEqual([p.number for p in pool[:3]], ["京B11220", "桂A11111", "云A55555"])
-        self.assertEqual(len({p.number for p in pool}), 5)
-        for sample in pool:
-            self.assertEqual(sample.read((128, 40)).shape, (40, 128, 3))
-        (run / "glpd.jsonl").write_text("changed")
-        with self.assertRaisesRegex(ValueError, "Synthetic manifest"):
-            list(training_samples(args, run))
+    def test_only_real_sources_in_main_pool(self):
+        for source in ("cblprd", "custom", "unsupported"):
+            with self.subTest(source=source), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args(["sample", *self.options(["crpd", source])])
 
-    def test_clpr_isolation_ignores_legacy_custom_training(self):
-        self.clpr_archive()
-        cv2.imwrite(str(self.custom / "train/赣A12345.jpg"), np.full((40, 90, 3), 44, np.uint8))
-        info = preview(parse_args(["sample", *self.single_province_options(["crpd"])]))
-        self.assertNotIn("custom", info)
-        self.assertEqual(info["sources"]["crpd"], 1)
-        self.assertEqual(info["isolation"]["excluded_main_numbers"], 1)
-        isolation = info["isolation"]
-        info = preview(parse_args(["sample", *self.options(["crpd", "clpr"])]))
-        self.assertNotIn("custom", info)
-        self.assertEqual(info["clpr"]["origins"], {"base": 2})
-        self.assertEqual(info["isolation"], isolation)
-        self.assertEqual(clpr.check(self.cfg.tasks["clpr"], self.originals, full=True)["images"], 8)
-        (self.originals / "clpr_labels/train.txt").write_text("changed")
-        with self.assertRaisesRegex(ValueError, "revision"):
-            preview(parse_args(["sample", *self.options(["crpd", "clpr"])]))
-
-    def test_glpd_cannot_be_a_real_source(self):
+    def test_only_cblprd_can_supplement_recognition(self):
+        flags = self.options(["crpd"])
+        with self.recipe.open("a") as stream:
+            stream.write('[synthetic]\nsource="unknown"\nsamples_per_epoch=2\n')
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            parse_args(["sample", *self.options(["crpd", "glpd"])])
-
-    def test_glpd_archive_labels_and_image_count(self):
-        folder = self.cfg.tasks["glpd"]
-        folder.mkdir()
-        raw = cv2.imencode(".png", np.zeros((32, 96, 3), np.uint8))[1].tobytes()
-        labels = self.originals / glpd.LABELS
-        with ZipFile(self.originals / glpd.GLPD_ARCHIVE, "w") as archive, labels.open("w") as out:
-            for i in range(1000):
-                archive.writestr(f"GLPD_1000_31/{i}.png", raw)
-                print(f"{i}.png 青A{i:05d}", file=out)
-        with patch.object(glpd, "PROVINCES", "青"):
-            report = glpd.build(self.originals, folder)
-            self.assertEqual(report["prefixes"], {"青": 1000})
-            self.assertEqual(glpd.check(folder, self.originals, full=True), report)
-            labels.write_text("0.png 青A00000\n")
-            with self.assertRaisesRegex(ValueError, "changed"):
-                glpd.check(folder, self.originals)
+            parse_args(["sample", *flags])
 
     def single_province_options(self, sources):
         options = self.options(sources)

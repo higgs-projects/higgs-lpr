@@ -20,6 +20,7 @@ from .data.paths import scene_folders, task_keys, task_name
 from .evaluation import internal_counts, read_plate
 from .evaluation import protocol as evaluation_protocol
 from .evaluation.metrics import PrefixMetrics
+from .evaluation.progress import EvaluationProgress
 from .inference import Detector, RecognitionModel, rectify
 from .recognition.sequence_metrics import sequence_counts
 
@@ -136,10 +137,15 @@ def evaluate(run, root, data, *, tasks=None, scenes=None):
 
     buckets = defaultdict(Counter)
     meter = PrefixMetrics()
+    progress = EvaluationProgress(run, "internal") if recognition and meta.get("args", {}).get("formal") else None
+    budget = data.get("recognition", data)["test"]["plates"] if progress else None
+    seen = correct = 0
     for path, item in test_records(root, tasks):
         period = item.get("time_of_day")
         counts = buckets[subset_key(item), period if period in ("day", "night") else "unknown"]
         targets = item["plates"]
+        if progress:
+            before, hits = internal_counts(counts)
         if item.get("kind") == "crop":
             if recognition:
                 if linked_crop(item):
@@ -151,6 +157,11 @@ def evaluate(run, root, data, *, tasks=None, scenes=None):
                 score_plate(
                     counts, recognition, crop, targets[0], original="scene_sha256" not in item, meter=meter
                 )
+                if progress:
+                    n, exact = internal_counts(counts)
+                    seen += n - before
+                    correct += exact - hits
+                    progress(seen, correct, budget)
             continue
         image = load(path)
         counts["images"] += 1
@@ -165,6 +176,11 @@ def evaluate(run, root, data, *, tasks=None, scenes=None):
                     target,
                     meter=meter,
                 )
+            if progress:
+                n, exact = internal_counts(counts)
+                seen += n - before
+                correct += exact - hits
+                progress(seen, correct, budget)
         if detector:
             score_detections(counts, detector.detect(image), image, targets, recognition)
 

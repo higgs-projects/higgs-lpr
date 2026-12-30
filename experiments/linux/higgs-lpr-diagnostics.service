@@ -1,0 +1,15 @@
+[Unit]
+Description=Higgs LPR offline OCR diagnostics for completed evaluations
+
+[Service]
+Type=oneshot
+WorkingDirectory=/work/higgs/higgs-lpr
+Environment=PLATE_ROOT=/work/datasets/lpr
+Environment=CUDA_VISIBLE_DEVICES=
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+ExecStart=/work/higgs/higgs-lpr/.venv/bin/python -Bu -m training.monitor.diagnostic
+Nice=18
+CPUQuota=70%
+IOSchedulingClass=idle
+UMask=0077
+TimeoutStartSec=20min

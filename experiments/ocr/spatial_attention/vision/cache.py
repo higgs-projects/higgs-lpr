@@ -24,7 +24,7 @@ def build_cache(args, root, previous, index):
         rectification=args.rectification,
     )
     val = samples(data, "val", scenes=args.scenes, rectification=args.rectification)
-    stream = chain(main, args._source_samples, val)
+    stream = chain(main, val)
     count = len(index["numbers"])
     path = root / "rgb.npy"
     temp = path.with_suffix(".tmp")

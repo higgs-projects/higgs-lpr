@@ -1,17 +1,26 @@
-"""Serve only the monitor and numeric summaries on loopback."""
+"""Serve only the monitor and selected reports on loopback."""
 
 import argparse
 import json
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from training.recognition import TITLES
+
 from . import dashboard
+from .diagnostic import report as analysis_report
+from .network import network
+from .reports import diagnostics
 
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/monitor.css": ("monitor.css", "text/css"),
     "/monitor.js": ("monitor.js", "text/javascript"),
+    "/analysis.js": ("analysis.js", "text/javascript"),
+    "/diagnostics.js": ("diagnostics.js", "text/javascript"),
+    "/network.js": ("network.js", "text/javascript"),
 }
 
 
@@ -22,9 +31,31 @@ class Dashboard(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/runs", "/api/dashboard"):
             data = dashboard()
+            data["titles"] = TITLES
             payload = json.dumps(
                 data if self.path == "/api/dashboard" else data["runs"], allow_nan=False
             ).encode()
+            mime = "application/json"
+        elif self.path.startswith("/api/analysis/"):
+            data = analysis_report(self.path.removeprefix("/api/analysis/"))
+            if not data:
+                return self.send_error(404)
+            payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+            mime = "application/json"
+        elif self.path.startswith("/api/diagnostics/"):
+            report = diagnostics(self.path.removeprefix("/api/diagnostics/"))
+            if not report:
+                return self.send_error(404)
+            payload = json.dumps(report, allow_nan=False).encode()
+            mime = "application/json"
+        elif self.path.startswith("/api/network/"):
+            try:
+                graph = network(self.path.removeprefix("/api/network/"))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return self.send_error(503)
+            if not graph:
+                return self.send_error(404)
+            payload = json.dumps(graph, allow_nan=False).encode()
             mime = "application/json"
         elif self.path in ASSETS:
             name, mime = ASSETS[self.path]

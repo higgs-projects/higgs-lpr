@@ -15,7 +15,7 @@
 
 阈值按整数百分比输入，亮度范围为 0–255，边距按原牌宽度计算。降低门槛可能增加误读。功耗保护和重试上限始终有效。
 
-[默认流程与触发条件](../../../docs/architecture.md) · [推理策略消融](../../../experiments/inference/README.md) · [历史回放结果](../../../experiments/inference/results.md)
+[默认流程与触发条件](../../../docs/architecture.md) · [推理策略消融](../../../experiments/inference/README.md)
 
 ## 维护参数
 
