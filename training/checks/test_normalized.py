@@ -1,0 +1,109 @@
+"""Checks for local images, shared annotations and separate evaluation axes."""
+
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from zipfile import ZipFile
+
+from training.data.custom_history import scan
+from training.data.library import ARCHIVES, official_index, periods
+from training.data.library.storage import ArchiveImage, crop_input
+from training.data.manifest import manifest_rows, plate_ref, subset_key
+from training.evaluate import grouped_scores
+
+
+class NormalizedLibraryTest(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.originals = self.root / "originals"
+        self.originals.mkdir()
+
+    def test_local_first_missing_only(self):
+        raw = b"scene"
+        image = ArchiveImage(self.originals, "crpd", "scene.jpg", hashlib.sha256(raw).hexdigest())
+        path = image.local_path()
+        path.parent.mkdir(parents=True)
+        path.write_bytes(raw)
+        self.assertEqual(image.read_bytes(), raw)
+        with ZipFile(self.originals / ARCHIVES["crpd"], "w") as z:
+            z.writestr(image.name, raw)
+        path.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            image.read_bytes()
+        path.unlink()
+        self.assertEqual(image.read_bytes(), raw)
+
+    def test_missing_synthetic_crop(self):
+        digest = hashlib.sha256(b"crop").hexdigest()
+        root = self.root / "datasets/cblprd/crops"
+        root.mkdir(parents=True)
+        path = root / "train/images" / digest[:2] / (digest + ".jpg")
+        row = dict(sha256=digest, origin_split="train", member="nested/id.jpg")
+        (root.parent / "index.jsonl").write_text(json.dumps(row))
+        with ZipFile(self.originals / ARCHIVES["cblprd"], "w") as z:
+            z.writestr(row["member"], b"crop")
+        self.assertEqual(crop_input(root, path, "train", digest).read_bytes(), b"crop")
+
+    def test_split_and_plate_order(self):
+        scene = dict(
+            kind="scene",
+            split="test",
+            source="crpd",
+            subset="double",
+            sha256="a" * 64,
+            plates=[dict(number="粤A12345"), dict(number="桂B23456")],
+            time_of_day="night",
+        )
+        folder = self.root / "manifests/recognition/test"
+        parent = self.root / "manifests/detection/test"
+        for d in (parent, folder):
+            d.mkdir(parents=True)
+        (parent / "labels.jsonl").write_text(json.dumps(scene))
+        refs = [json.dumps(plate_ref(scene, i, str(i) * 64)) for i in range(2)]
+        manifest = folder / "labels.jsonl"
+        manifest.write_text("\n".join(refs))
+        rows = list(manifest_rows(folder, "test"))
+        self.assertEqual([r["plates"][0]["number"] for r in rows], ["粤A12345", "桂B23456"])
+        self.assertEqual(subset_key(rows[1]), "crpd/double")
+        self.assertEqual(rows[1]["time_of_day"], "night")
+        result = scan({"a" * 64: []}, [manifest], "tuning")
+        self.assertEqual(result["images"], ["a" * 64])
+        self.assertEqual(result["evidence"][0]["rows"], 2)
+        self.assertIn("scene_sha256", result["evidence"][0])
+        for bad in (refs[::-1], refs[:1], refs + refs):
+            manifest.write_text("\n".join(bad))
+            with self.assertRaises(ValueError):
+                list(manifest_rows(folder, "test"))
+
+    def test_official_and_time_labels(self):
+        folder = self.root / "datasets/crpd"
+        folder.mkdir(parents=True)
+        (folder / "index.jsonl").write_text("edited")
+        (folder / "official.jsonl").write_text("original")
+        self.assertEqual(official_index(self.root, "crpd").read_text(), "original")
+        row = json.dumps(dict(sha256="a" * 64, time_of_day="day")) + "\n"
+        target = folder / "time_of_day.jsonl"
+        target.write_text(row)
+        self.assertEqual(periods(folder), {"a" * 64: "day"})
+        target.write_text(row * 2)
+        with self.assertRaises(ValueError):
+            periods(folder)
+
+    def test_weighted_groups(self):
+        total, groups, times = grouped_scores(
+            {
+                ("ccpd2019/blur", "night"): Counter(rectified=3, recognition_exact=1),
+                ("ccpd2019/fn", "unknown"): Counter(rectified=1, recognition_exact=1),
+            },
+            False,
+            True,
+        )
+        self.assertEqual(total["rectified"], 4)
+        self.assertEqual(groups["ccpd2019/blur"]["metrics"]["recognition_accuracy"], 1 / 3)
+        self.assertEqual(times["unknown"]["counts"]["rectified"], 1)
+        self.assertIsNone(times["day"]["metrics"]["recognition_accuracy"])

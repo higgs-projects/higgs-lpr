@@ -12,6 +12,7 @@ import numpy as np
 
 from training import file_sha256
 from training.benchmark import load_image, targets
+from training.data.library import official_index
 from training.data.paths import settings
 from training.inference import RecognitionModel, rectify
 from training.recognition.layers import ctc
@@ -56,7 +57,7 @@ def inspect(logits, expected, counts):
 
 
 def sample_groups(root, key, limit, seed):
-    index = root / "datasets" / key / "index.jsonl"
+    index = official_index(root, key)
     protocol = json.loads((root / "benchmarks" / f"{key}.json").read_bytes())
     if file_sha256(index) != protocol["index_sha256"]:
         raise ValueError("Unexpected source index")

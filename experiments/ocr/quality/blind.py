@@ -18,6 +18,7 @@ import numpy as np
 from training import OUTPUT, file_sha256
 from training.artifacts import read, verify
 from training.benchmark import load_image
+from training.data.library import official_index
 from training.data.manifest import check_corners
 from training.data.quality import SOURCES as SOURCES_REAL
 from training.inference import rectify
@@ -70,7 +71,7 @@ def index():
             spec = read(ROOT / "benchmarks" / f"{key}.json")
             if release["benchmarks"][key] != spec:
                 raise ValueError(f"Unpinned protocol: {key}")
-            path = ROOT / "datasets" / key / "index.jsonl"
+            path = official_index(ROOT, key)
             verify(path, spec["index_sha256"])
             db.execute("INSERT INTO protocols VALUES (?,?)", (key, json.dumps(spec)))
             items = {}

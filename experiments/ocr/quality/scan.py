@@ -15,7 +15,7 @@ from training import MODELS as WEIGHTS
 from training import OUTPUT
 from training.artifacts import read, verify
 from training.benchmark import load_image, targets
-from training.data.library.storage import archive
+from training.data.library import official_index
 from training.inference import RecognitionModel, rectify
 
 from . import OUT, ROOT, SOURCES
@@ -102,7 +102,7 @@ FEATURES = "width height intensity contrast low high white black lap residual dx
 def scan(key, models, pool):
     started = time.monotonic()
     spec = read(ROOT / "benchmarks" / f"{key}.json")
-    index = ROOT / "datasets" / key / "index.jsonl"
+    index = official_index(ROOT, key)
     assert spec == read(ROOT / "metadata/release.json")["benchmarks"][key]
     verify(index, spec["index_sha256"])
     for net, m in models.items():
@@ -118,8 +118,7 @@ def scan(key, models, pool):
             identity = (r["sha256"], str(r["plates"]))
             jobs.setdefault(identity, (r, []))[1].append((line, r["subset"], r.get("time_of_day", "unknown")))
     assert sum(len(refs) for _, refs in jobs.values()) == spec["images"]
-    z = archive(ROOT / "originals", key)
-    ordered = sorted(jobs.values(), key=lambda job: z.getinfo(job[0]["member"]).header_offset)
+    ordered = list(jobs.values())
 
     def process(job):
         r, refs = job

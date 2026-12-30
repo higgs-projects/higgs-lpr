@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from training.artifacts import read, verify
+from training.data.library import official_index
 from training.data.paths import settings
 
 SOURCES = ("crpd", "ccpd2020", "ccpd2019")
@@ -75,7 +76,7 @@ def check(root, folder=None):
         spec = read(root / "benchmarks" / f"{source}.json")
         if spec != release["benchmarks"][source]:
             raise ValueError(f"Changed protocol: {source}")
-        index = root / "datasets" / source / "index.jsonl"
+        index = official_index(root, source)
         verify(index, spec["index_sha256"])
         quality = quality_index(root, source, spec, folder=folder)
         counts = Counter()

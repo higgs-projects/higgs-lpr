@@ -5,6 +5,7 @@ from collections import Counter
 
 from training import file_sha256
 from training.artifacts import read
+from training.data.library import official_index
 from training.data.manifest import check_corners
 from training.recognition import ONNX_RECOGNIZERS
 
@@ -13,7 +14,7 @@ from . import SOURCES, excluded, protocol, required, review
 
 def audit_source(root, source, models):
     spec = read(root / "benchmarks" / f"{source}.json")
-    path = root / "datasets" / source / "index.jsonl"
+    path = official_index(root, source)
     if (
         spec != read(root / "metadata/release.json")["benchmarks"][source]
         or file_sha256(path) != spec["index_sha256"]

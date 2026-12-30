@@ -10,7 +10,7 @@ from pathlib import Path
 from training import file_sha256
 from training.artifacts import read, write_json
 
-from .manifest import canonical_number, number_id
+from .manifest import REF_SCHEMA, canonical_number, manifest_rows, number_id
 from .paths import settings
 
 STAGES = ("train", "val", "tuning")
@@ -52,12 +52,20 @@ def scan(ids, files, stage):
     """Input manifests must include inherited weights and development/selection data."""
     images, numbers, evidence = set(), set(), []
     for path in files:
-        h = hashlib.sha256()
-        count = 0
+        detail = dict(file=path.name, sha256=file_sha256(path))
         with path.open("rb") as stream:
-            for line in stream:
-                h.update(line)
-                row = json.loads(line)
+            first = json.loads(next(stream, b"{}"))
+            stream.seek(0)
+            if first.get("schema") == REF_SCHEMA:
+                if path.name != "labels.jsonl" or path.parent.parent.name != "recognition":
+                    raise ValueError("OCR history requires the original paired manifests")
+                parent = path.parents[2] / "detection" / path.parent.name / "labels.jsonl"
+                detail["scene_sha256"] = file_sha256(parent)
+                rows = manifest_rows(path.parent, path.parent.name)
+            else:
+                rows = map(json.loads, stream)
+            count = 0
+            for row in rows:
                 if stage != "tuning" and row.get("split") not in (
                     ("train",) if stage == "train" else ("val", "dev")
                 ):
@@ -73,7 +81,7 @@ def scan(ids, files, stage):
                 count += 1
         if not count:
             raise ValueError(f"Empty history: {path}")
-        evidence.append(dict(file=path.name, sha256=h.hexdigest(), rows=count))
+        evidence.append(dict(**detail, rows=count))
     return matches(ids, images, numbers, evidence=evidence, complete=True)
 
 

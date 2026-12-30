@@ -6,8 +6,9 @@ from pathlib import Path
 
 from training import file_sha256
 
+from ..manifest import manifest_rows
 from ..paths import SPLITS, settings
-from . import ARCHIVES
+from . import ARCHIVES, official_index
 
 
 def historical_training(folder):
@@ -21,7 +22,7 @@ def historical_training(folder):
 
 
 def held_out_rows(root, key, expected):
-    path = root / "datasets" / key / "index.jsonl"
+    path = official_index(root, key)
     protocol = json.loads((root / "benchmarks" / (key + ".json")).read_bytes())
     if protocol != expected or file_sha256(path) != protocol["index_sha256"]:
         raise ValueError(f"Different benchmark index: {key}")
@@ -33,6 +34,20 @@ def held_out_rows(root, key, expected):
             ):
                 continue
             yield row
+
+
+def corrected_holdout(root, key):
+    """Keep corrected identities out of training without inflating official totals."""
+    path = root / "datasets" / key / "index.jsonl"
+    if path == official_index(root, key):
+        return
+    info = json.loads((path.parent / "dataset.json").read_bytes())
+    if file_sha256(path) != info["index_sha256"]:
+        raise ValueError(f"Refresh corrected manifests before sampling: {key}")
+    with path.open(encoding="utf-8") as stream:
+        for row in map(json.loads, stream):
+            if row["origin_split"] in ("val", "test", "holdout") or row["subset"] in ("weather", "np"):
+                yield row
 
 
 def audit(root: Path):
@@ -61,6 +76,9 @@ def audit(root: Path):
             results["v1_1_train_overlap_with_benchmarks"][key] = dict(
                 distinct_file_hashes=len(matches), distinct_numbers=len(repeats)
             )
+        for row in corrected_holdout(root, key):
+            reserved_images.add(row["sha256"])
+            reserved_numbers.update(p["number"] for p in row["plates"] if p["number"])
         if groups != protocol["groups"]:
             raise ValueError("Benchmark size mismatch")
     for task in ("detection", "recognition"):
@@ -70,22 +88,21 @@ def audit(root: Path):
             images = plates = overlap = 0
             numbers = set()
             prefixes = Counter()
-            with (folder / "labels.jsonl").open(encoding="utf-8") as stream:
-                for row in map(json.loads, stream):
-                    images += 1
-                    if row["split"] != split or known_images.setdefault(row["sha256"], split) != split:
-                        raise ValueError("Project split or image conflict")
-                    for plate in row["plates"]:
-                        n = plate["number"]
-                        if known_numbers.setdefault(n, split) != split:
-                            raise ValueError("Cross-split number")
-                        numbers.add(n)
-                        prefixes[n[0]] += 1
-                        plates += 1
-                    if split == "train":
-                        overlap += int(
-                            row["sha256"] in reserved_images or row.get("scene_sha256") in reserved_images
-                        )
+            for row in manifest_rows(folder, split):
+                images += 1
+                if row["split"] != split or known_images.setdefault(row["sha256"], split) != split:
+                    raise ValueError("Project split or image conflict")
+                for plate in row["plates"]:
+                    n = plate["number"]
+                    if known_numbers.setdefault(n, split) != split:
+                        raise ValueError("Cross-split number")
+                    numbers.add(n)
+                    prefixes[n[0]] += 1
+                    plates += 1
+                if split == "train":
+                    overlap += int(
+                        row["sha256"] in reserved_images or row.get("scene_sha256") in reserved_images
+                    )
             if overlap or (split == "train" and not reserved_numbers.isdisjoint(numbers)):
                 raise ValueError("Published training data conflicts with upstream holdout")
             results[task][split] = dict(

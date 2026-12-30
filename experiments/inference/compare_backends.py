@@ -13,6 +13,7 @@ import numpy as np
 from apps.shared.inference.native_photo import evaluate_frame, single_model
 from training import MODELS, file_sha256
 from training.benchmark import load_image, official_rows
+from training.data.library import official_index
 from training.data.manifest import check_corners
 from training.data.paths import settings
 from training.evaluate import iou
@@ -21,7 +22,7 @@ from training.inference import Detector, RecognitionModel, rectify
 
 def sample(root, source, limit, seed):
     protocol = json.loads((root / "benchmarks" / f"{source}.json").read_bytes())
-    index = root / "datasets" / source / "index.jsonl"
+    index = official_index(root, source)
     if file_sha256(index) != protocol["index_sha256"]:
         raise ValueError(f"Changed source index: {source}")
     rng = random.Random(seed)

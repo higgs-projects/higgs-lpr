@@ -12,8 +12,8 @@ import numpy as np
 
 from training.inference import rectify
 
-from ..manifest import SPLITS, record, write_line
-from .storage import archive
+from ..manifest import SPLITS, plate_ref, record, write_line
+from .storage import ArchiveImage
 
 RANK = {"train": 0, "val": 1, "test": 2, "holdout": 3}
 SEED = 842
@@ -74,8 +74,12 @@ def rectified(scene, index, raw):
 
 
 def convert(job):
-    split, row, z = job
-    raw = z.read(row["member"])
+    split, row, originals = job
+    raw = ArchiveImage(originals, row["source"], row["member"], row["sha256"]).read_bytes()
+    return project_image(split, row, raw)
+
+
+def project_image(split, row, raw):
     if hashlib.sha256(raw).hexdigest() != row["sha256"]:
         raise ValueError("Archive no longer matches catalog")
     im = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
@@ -144,7 +148,7 @@ def mixed(dest, originals, workers=6):
                     omit(row, reason or "duplicate_image", split)
                     continue
                 seen.add(row["sha256"])
-                yield split, row, archive(originals, row["source"])
+                yield split, row, originals
 
         pool = stack.enter_context(ThreadPoolExecutor(workers))
         total = 0
@@ -161,9 +165,9 @@ def mixed(dest, originals, workers=6):
                 write_line(outputs["detector", split], scene)
                 counts["detector/" + split + "/" + row["source"]] += 1
                 # Keep the deterministic PNG identity for deduplication and old split
-                # fingerprints. Linked pixels are reconstructed from the ZIP on demand.
+                # fingerprints. Linked pixels are read from the original scene on demand.
                 for crop, _ in crops:
-                    write_line(outputs["recognition", split], crop)
+                    write_line(outputs["recognition", split], plate_ref(scene, crop["plate_index"], crop["sha256"]))
                     counts["recognition/" + split + "/" + row["source"]] += 1
                 total += 1
                 if total % 10000 == 0:

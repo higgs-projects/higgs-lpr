@@ -10,9 +10,24 @@ lpr/
 ├── datasets/     各来源索引、标注、原始划分和自有数据
 ├── manifests/    按任务组织 train、val、test
 ├── benchmarks/   按来源保留评测划分和子集
-├── quality/      可选，三库公开测试记录的盲读分级
 └── metadata/     数据版本、排重依据和排除记录
 ```
+
+## 读取和修改标注
+
+P40 上设置 `export PLATE_ROOT=/work/datasets/lpr`。优先读 `datasets/<来源>/images/`，CBLPRD 读 `datasets/cblprd/crops/<划分>/images/`。本地图像缺失才按成员名读 `originals/` 中的 ZIP。摘要不符直接报错。
+
+实拍库只改 `datasets/<来源>/index.jsonl` 中对应记录的 `plates[]`。保留原顺序、成员名、图像摘要和来源划分。三库的 `official.jsonl` 固定官方原标注，CBLPRD 使用未改动的原索引。`custom` 只改其自有测试标注。不要直接改两份任务清单。
+
+下列操作在无活动训练时执行。首次命令为预演。发布时指定活动库外、同文件系统上不存在的备份路径，保留发布前的清单。不会自动重新纳入已隔离的记录。
+
+```bash
+uv run --locked --no-group train -m training.data.normalize
+uv run --locked --no-group train -m training.data.normalize --backup "$PLATE_ROOT-retired/publish-$(date +%Y%m%d-%H%M%S)"
+uv run --locked --no-group train -m training.data.library.audit
+```
+
+发布会更新任务清单和版本摘要，先保留 test，再保留 val，最后处理 train。按整张图隔离冲突，详情见 `metadata/correction_exclusions.jsonl`。官方评测始终使用 `benchmarks/` 固定的原始索引。
 
 ## 训练、验证、测试清单
 
@@ -22,7 +37,7 @@ lpr/
 
 | 识别清单入口 | 划分依据 | 默认用途 |
 | --- | --- | --- |
-| `manifests/recognition/{train,val,test}/labels.jsonl` | 主库已经隔离的三个划分，每行带来源 | CCPD2019、CCPD2020、CRPD |
+| `manifests/recognition/{train,val,test}/labels.jsonl` | 按父图摘要和牌序关联整车标注 | CCPD2019、CCPD2020、CRPD |
 | `manifests/recognition/custom/` | 自采批次的 test 清单 | 只测试，按模型判断独立性 |
 
 custom 的入口使用相对目录链接，保留原有索引及图片位置。Mac 导入的新批次通过同一入口立即可见。迁移旧库时在共享库根目录执行以下命令一次（已有入口可跳过）：
@@ -33,11 +48,11 @@ ln -s ../../datasets/custom manifests/recognition/custom
 
 | 任务 / 划分 | CCPD2019 | CCPD2020 | CRPD | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| detection/train | 141,508 | 1,992 | 22,635 | 166,135 张整车图 |
-| detection/val | 15,693 | 497 | 4,918 | 21,108 张整车图 |
+| detection/train | 141,508 | 1,978 | 22,635 | 166,121 张整车图 |
+| detection/val | 15,693 | 493 | 4,915 | 21,101 张整车图 |
 | detection/test | 97,222 | 4,996 | 2,470 | 104,688 张整车图 |
-| recognition/train | 141,508 | 1,992 | 28,010 | 171,510 块牌 |
-| recognition/val | 15,693 | 497 | 6,248 | 22,438 块牌 |
+| recognition/train | 141,508 | 1,978 | 28,010 | 171,496 块牌 |
+| recognition/val | 15,693 | 493 | 6,244 | 22,430 块牌 |
 | recognition/test | 97,222 | 4,996 | 4,274 | 106,492 块牌 |
 
 YOLO 使用 detection 整车清单。OCR 使用 recognition 单牌清单，一个 CRPD 多牌场景会产生多个识别目标。可选 CBLPRD 合成库有训练裁图 325,005 张、验证裁图 17,105 张。
@@ -122,13 +137,13 @@ uv run --locked -m training.data.custom_history --model "$MODEL" \
 
 ### 省份分布
 
-主训练组有 128,205 个不同号码，皖牌占裁图的 81.20%。使用 [mixed 配方](../recipes/README.md#分省均衡与数据来源)时，单省每轮最多占 30%。
+主训练组有 128,190 个不同号码，皖牌占裁图的 81.20%。使用 [mixed 配方](../recipes/README.md#分省均衡与数据来源)时，单省每轮最多占 30%。
 
 需要缩小数据量时，用 `--recognition-prefix-cap` 设置每个首字的样本上限，按 `--seed` 无放回抽样。此参数与 `--recipe` 互斥。
 
 ### 颜色辅助训练
 
-主训练组中 28,010 块牌有底色标注，含蓝 23,088、黄 4,524、白 398。主验证组有颜色标注的 6,248 块也只覆盖这三类。其余样本仍参与读号训练。
+主训练组中 28,010 块牌有底色标注，含蓝 23,088、黄 4,524、白 398。主验证组有颜色标注的 6,244 块也只覆盖这三类。其余样本仍参与读号训练。
 
 默认从 CRPD 和 CBLPRD 有底色的样本学习颜色。仅在另行配置独立颜色库时使用 `--color` 补训[五色分类层](../recognition/color.py)。
 
@@ -136,19 +151,18 @@ uv run --locked -m training.data.custom_history --model "$MODEL" \
 
 单独使用 `--cblprd` 时从合成训练组按类别抽样，每类默认最多 200 张。使用 `--recipe synthetic` 或 `--recipe hard_examples` 时改由方案指定总配额和分配规则。合成数据与道路数据应分开评测。
 
-## 测试集质量分级
+## 按原始子集和时段评测
 
-共享库的 `quality/` 包含 `version.json` 和 `ccpd2019.jsonl`、`ccpd2020.jsonl`、`crpd.jsonl`。每条记录按来源、原索引行号 `line`（从 1 开始）、图像摘要和 `plate_index`（从 0 开始）绑定到一块牌。同图多牌分别统计。相同裁图可共享 `view_id`，但官方划分中的每条记录都计分。
+每次推理同时统计总分和 `subsets`，按正确数与完整分母计算。内部测试的键为 `来源/子集`，公开测试按来源分别出报告。CCPD2019 两个口径如下，单位为车牌记录。
 
-`grade` 保存 A–D 等级，`blind_read` 是 GPT 盲读文本，`unreadable` 只在一个字符都未读出时为真。分级与识别真值分开保存。训练采样、选轮、内部 test 和 custom 都不读取它。
+| 口径 | FN | Challenge | Blur | DB | Rotate | Tilt | 合计 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 官方 test | 20,967 | 50,003 | 20,611 | 10,132 | 10,053 | 30,216 | 141,982 |
+| 内部 test | 20,200 | 40,770 | 7,164 | 3,715 | 6,244 | 19,129 | 97,222 |
 
-在另一台机器上复用时，将整个 `quality/` 随相同版本的数据集复制，然后在项目根目录执行校验。无需实验缓存或模型。
+CCPD2020 按 green，CRPD 按 single、double、multi，CBLPRD 按七种牌型。公开分母保留跨组重复、模糊和无效记录。内部清单隔离重复和冲突。两者不能混报。
 
-```bash
-uv run --locked --no-group train -m training.data.quality
-```
-
-没有该目录时沿用完整评测。目录存在但版本、文件摘要或记录位置不符时停止报错，防止把等级配错车牌。参见[分级指标](../../docs/research.md#按盲读质量分组)。
+实拍来源的 `time_of_day.jsonl` 用场景 SHA-256 关联人工时段，同图多牌共享时段。缺失或证据不足归入 unknown。首批按场景和亮度选图后目视判断，387 张不同整车图中 177 张白天、133 张夜晚、77 张未确定。按公开测试口径含重复项，白天 283 条、夜晚 248 条、未知 150,821 条。抽样仅供诊断。[计分原则](../../docs/research.md#按来源子集和时段统计)
 
 ## 分来源评测
 
@@ -205,8 +219,9 @@ originals/
 
 ```bash
 uv run --locked --no-group train -m training.data.library --split-dir "$PLATE_ROOT/originals/ccpd-split"
+uv run --locked --no-group train -m training.data.unpack --all-sources
 uv run --locked --no-group train -m training.data.library.audit
 uv run --locked --no-group train -m training sample --recipe baseline
 ```
 
-成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续[训练与评测](../README.md#训练与评测)。主库不生成独立五色库、custom 或 CBLPRD 补训裁图副本。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。
+成功后查看 `metadata/release.json` 和审计输出，确认 `training_overlap` 的两项计数均为 0。保持同一个 `PLATE_ROOT`，继续[训练与评测](../README.md#训练与评测)。主库不生成独立五色库或 custom。`unpack --all-sources` 生成 CBLPRD 原始划分的裁图和清单，已有清单保留。完整的 `training check` 会校验已配置的颜色库，仅有主库时使用上述审计。

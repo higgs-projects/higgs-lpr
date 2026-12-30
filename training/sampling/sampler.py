@@ -12,8 +12,8 @@ import numpy as np
 from training import MODELS, PROVINCES, file_sha256
 from training.data import cblprd, clpr, custom, glpd
 from training.data.library import ARCHIVES
-from training.data.library.audit import held_out_rows
-from training.data.manifest import SPLITS, canonical_number, number_id, records, samples
+from training.data.library.audit import corrected_holdout, held_out_rows
+from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, number_id, records, samples
 from training.data.paths import split_dir
 
 from .province import capped_draws, capped_groups, repeats
@@ -72,7 +72,7 @@ def reserve_benchmarks(roots, reserved):
             continue
         protocols = json.loads(release.read_bytes())["benchmarks"]
         for source in ARCHIVES:
-            for row in held_out_rows(root, source, protocols[source]):
+            for row in chain(held_out_rows(root, source, protocols[source]), corrected_holdout(root, source)):
                 seen.add(row["sha256"])
                 blocked.update(p["number"] for p in row["plates"] if p["number"])
 
@@ -210,6 +210,18 @@ def isolation(args, data):
     return reserved, color_ids, report
 
 
+def training_digest(data):
+    """A reference-only OCR split inherits labels from its paired detection manifest."""
+    path = split_dir(data, "train") / "labels.jsonl"
+    with path.open("rb") as stream:
+        first = json.loads(next(stream, b"{}"))
+    digest = file_sha256(path)
+    if first.get("schema") == REF_SCHEMA:
+        scene = path.parents[2] / "detection/train/labels.jsonl"
+        return hashlib.sha256((digest + file_sha256(scene)).encode()).hexdigest()
+    return digest
+
+
 def prepare(args, data, run, epochs):
     recipe = args.recipe
     path = Path(recipe["path"])
@@ -218,7 +230,7 @@ def prepare(args, data, run, epochs):
         raise ValueError("Recipe changed after argument parsing")
     (run / "recipe.toml").write_bytes(raw)
     sources = recipe["dataset"].get("sources")
-    train_digest = file_sha256(split_dir(data, "train") / "labels.jsonl")
+    train_digest = training_digest(data)
     external = [key for key in EXTERNAL if hasattr(args, key)]
     holdout, color_ids, isolation_info = isolation(args, data)
     rows = [] if "scene" in recipe or "special" in recipe else None
@@ -344,7 +356,7 @@ def preview(args):
 def check_pool(run, data):
     """Row indices refer to the precise preflight manifests, including their original order."""
     meta = json.loads((run / "run.json").read_bytes())["sampling"]
-    if file_sha256(split_dir(data, "train") / "labels.jsonl") != meta["train_manifest_sha256"]:
+    if training_digest(data) != meta["train_manifest_sha256"]:
         raise ValueError("OCR training manifest changed after sampling")
     key = "glpd" if "glpd" in meta else "cblprd"
     if meta["synthetic"] and file_sha256(run / (key + ".jsonl")) != meta[key]["sha256"]:

@@ -1,9 +1,10 @@
 """Portable JSONL manifests for scenes and isolated recognition crops."""
+
 import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from itertools import batched
+from itertools import batched, chain
 from pathlib import Path
 from typing import NamedTuple
 
@@ -12,7 +13,7 @@ import numpy as np
 
 from training import ALPHABET, COLORS, file_sha256
 
-from .library.storage import ArchiveImage
+from .library.storage import ArchiveImage, crop_input
 from .paths import SPLITS, scene_folders, split_dir
 
 SCHEMA = "plate/v1"
@@ -35,12 +36,97 @@ def canonical_number(value):
 
 def record(image, sha, width, height, plates, *, split, source, kind="scene"):
     """The content digest is both file identifier and integrity check."""
-    return dict(schema=SCHEMA, split=split, kind=kind, source=source, image=Path(image).as_posix(),
-                sha256=sha, width=width, height=height, plates=plates)
+    return dict(
+        schema=SCHEMA,
+        split=split,
+        kind=kind,
+        source=source,
+        image=Path(image).as_posix(),
+        sha256=sha,
+        width=width,
+        height=height,
+        plates=plates,
+    )
 
 
 def write_line(out, value):
-    print(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False), file=out)
+    print(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False),
+        file=out,
+    )
+
+
+REF_SCHEMA = "plate/ref-v1"
+
+
+def plate_ref(scene, index, digest):
+    return dict(schema=REF_SCHEMA, scene_sha256=scene["sha256"], plate_index=index, sha256=digest)
+
+
+def annotated_plates(scenes):
+    for scene in scenes:
+        for idx in range(len(scene["plates"])):
+            yield scene, idx
+
+
+def expand_ref(ref, scene, idx):
+    """Reconstruct a legacy-compatible view without storing a second set of labels."""
+    digest = ref["sha256"]
+    if (
+        type(ref["plate_index"]) is not int
+        or ref != plate_ref(scene, idx, digest)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+    ):
+        raise ValueError("OCR reference does not match the next scene plate")
+    plate = dict(scene["plates"][idx], corners=None)
+    row = record(
+        f"images/rectified/{digest[:2]}/{digest}.png",
+        digest,
+        *LEGACY_CROP_SIZE,
+        [plate],
+        split=scene["split"],
+        source=scene["source"],
+        kind="crop",
+    )
+    row.update(scene_sha256=scene["sha256"], plate_index=idx)
+    for key in ("subset", "origin_split", "time_of_day"):
+        if key in scene:
+            row[key] = scene[key]
+    return row
+
+
+def manifest_rows(folder, split):
+    """Stream paired files in lockstep. Original standalone plate/v1 files remain valid."""
+    path = folder / "labels.jsonl"
+    parents = None
+    with path.open(encoding="utf-8") as stream:
+        for i, line in enumerate(stream, 1):
+            try:
+                item = json.loads(line)
+                if isinstance(item, dict) and item.get("schema") == REF_SCHEMA:
+                    if i == 1 and folder.parent.name == "recognition":
+                        source = folder.parent.parent / "detection" / split / "labels.jsonl"
+                        with source.open(encoding="utf-8") as scenes:
+                            parents = annotated_plates(map(json.loads, scenes))
+                            for ref in chain([item], map(json.loads, stream)):
+                                scene, idx = next(parents, (None, None))
+                                if scene is None or scene["split"] != split or scene["kind"] != "scene":
+                                    raise ValueError("Missing or invalid OCR parent")
+                                yield expand_ref(ref, scene, idx)
+                            if next(parents, None) is not None:
+                                raise ValueError("Incomplete OCR index")
+                        return
+                    raise ValueError("Unexpected OCR reference")
+                yield item
+            except (ValueError, TypeError, KeyError) as exc:
+                raise ValueError(f"{path}: {exc}") from exc
+
+
+def subset_key(row):
+    group = row.get("subset")
+    if not group and row.get("plates"):
+        group = row["plates"][0].get("plate_type")
+    return f"{row.get('source', 'local')}/{group or 'default'}"
 
 
 def records(data, split):
@@ -48,34 +134,42 @@ def records(data, split):
     path = folder / "labels.jsonl"
     if not path.is_file():
         raise FileNotFoundError(f"Missing {path}. Check the dataset path with uv run -m training paths.")
-    with path.open(encoding="utf-8") as f:
-        for i, line in enumerate(f, 1):
-            try:
-                item = json.loads(line)
-                if not isinstance(item, dict) or not isinstance(item["plates"], list):
-                    raise ValueError("Expected a record with a plates array")
-                if split in ("train", "val") and item.get("source") == "custom":
-                    raise ValueError("custom is test-only")
-                name = Path(item["image"])
-                if "storage" in item and item["storage"] != "originals":
-                    raise ValueError("Unknown image storage")
-                if item.get("storage") == "originals":
-                    image = ArchiveImage.from_manifest(folder, item)
-                else:
-                    image = (folder / name).resolve()
-                    if name.is_absolute() or not image.is_relative_to(folder) or image.suffix.lower() not in SUFFIXES:
-                        raise ValueError("Expected a relative JPG, PNG or BMP inside the split")
-                if "schema" in item:
-                    if (item["schema"] != SCHEMA or item["split"] != split or item["kind"] not in ("scene", "crop", "color")
-                            or not isinstance(item["source"], str) or not item["source"]
-                            or not isinstance(item["sha256"], str)
-                            or type(item["width"]) is not int or type(item["height"]) is not int):
-                        raise ValueError("Invalid plate/v1 metadata or split")
-                elif item.get("kind", "scene") != "scene":
-                    raise ValueError("Crop records require plate/v1 metadata")
-            except (ValueError, TypeError, KeyError) as exc:
-                raise ValueError(f"{split} row {i}: {exc}") from exc
-            yield image, item
+    for i, item in enumerate(manifest_rows(folder, split), 1):
+        try:
+            if not isinstance(item, dict) or not isinstance(item["plates"], list):
+                raise ValueError("Expected a record with a plates array")
+            if split in ("train", "val") and item.get("source") == "custom":
+                raise ValueError("custom is test-only")
+            name = Path(item["image"])
+            if "storage" in item and item["storage"] != "originals":
+                raise ValueError("Unknown image storage")
+            if item.get("storage") == "originals":
+                image = ArchiveImage.from_manifest(folder, item)
+            else:
+                image = (folder / name).resolve()
+                if (
+                    name.is_absolute()
+                    or not image.is_relative_to(folder)
+                    or image.suffix.lower() not in SUFFIXES
+                ):
+                    raise ValueError("Expected a relative JPG, PNG or BMP inside the split")
+            if "schema" in item:
+                if (
+                    item["schema"] != SCHEMA
+                    or item["split"] != split
+                    or item["kind"] not in ("scene", "crop", "color")
+                    or not isinstance(item["source"], str)
+                    or not item["source"]
+                    or not isinstance(item["sha256"], str)
+                    or type(item["width"]) is not int
+                    or type(item["height"]) is not int
+                ):
+                    raise ValueError("Invalid plate/v1 metadata or split")
+            elif item.get("kind", "scene") != "scene":
+                raise ValueError("Crop records require plate/v1 metadata")
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"{split} row {i}: {exc}") from exc
+        yield image, item
 
 
 def rows(data, split):
@@ -111,7 +205,9 @@ def check_plate(plate, w, h, *, crop=False, color_only=False):
     if plate.get("color") is not None and plate["color"] not in COLORS:
         raise ValueError("Unrecognized colour")
     if crop:
-        if plate.get("corners") is not None or (plate.get("double_row") is not None and type(plate["double_row"]) is not bool):
+        if plate.get("corners") is not None or (
+            plate.get("double_row") is not None and type(plate["double_row"]) is not bool
+        ):
             raise ValueError("A crop does not supply a detection quadrilateral")
         return
     if type(plate["double_row"]) is not bool:
@@ -125,13 +221,21 @@ def check_corners(corners, w, h):
         raise ValueError("Expected four in-frame corners")
     edges = np.roll(q, -1, axis=0) - q
     dx, dy = edges.T
-    if (dx*np.roll(dy, -1) - dy*np.roll(dx, -1) <= 4).any():
+    if (dx * np.roll(dy, -1) - dy * np.roll(dx, -1) <= 4).any():
         raise ValueError("Expected convex TL, TR, BR, BL corners")
     if q[:2, 1].mean() >= q[2:, 1].mean() or q[[0, 3], 0].mean() >= q[[1, 2], 0].mean():
         raise ValueError("Corner order must start at top left")
 
 
 def inspect(path, item):
+    if (
+        isinstance(path, Path)
+        and len(path.parents) >= 4
+        and item.get("source") == "cblprd"
+        and item.get("sha256")
+        and not path.exists()
+    ):
+        path = crop_input(path.parents[3], path, item["split"], item["sha256"])
     raw = path.read_bytes()
     key = hashlib.sha256(raw)
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
@@ -175,13 +279,17 @@ def _inspections(data, split, color_only, workers, parents):
                 yield from pool.map(verify, batch)
 
 
-def audit(data, *, splits=SPLITS, color_only=False, workers=1, scenes=None, verify_scenes=True, published=True):
+def audit(
+    data, *, splits=SPLITS, color_only=False, workers=1, scenes=None, verify_scenes=True, published=True
+):
     """Retain legacy fingerprints for existing scene-only datasets and runs."""
     seen_numbers, seen_images, summary = {}, {}, {}
     for split in splits:
         manifest = split_dir(data, split) / "labels.jsonl"
         if not manifest.is_file():
-            raise FileNotFoundError(f"Missing {manifest}. Check the dataset path with uv run -m training paths.")
+            raise FileNotFoundError(
+                f"Missing {manifest}. Check the dataset path with uv run -m training paths."
+            )
         with manifest.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256")
         images = count = crop_count = 0
@@ -211,7 +319,7 @@ def audit(data, *, splits=SPLITS, color_only=False, workers=1, scenes=None, veri
             raise ValueError(f"{split}: at least one annotated plate required")
         summary[split] = {"images": images, "plates": count, "sha256": digest.hexdigest()}
         if crop_count:
-            summary[split].update(crops=crop_count, scenes=images-crop_count)
+            summary[split].update(crops=crop_count, scenes=images - crop_count)
         if color_only:
             summary[split]["colors"] = classes
     return summary
@@ -307,12 +415,19 @@ class SceneIndex:
         check_corners(plate["corners"], width, height)
         color = row["plates"][0].get("color")
         return PlateSample(
-            path, plate["corners"], plate["number"], COLORS.index(color) if color else -1, sha,
-            LEGACY_CROP_SIZE if rectification == "crop" else None, plate.get("double_row"),
+            path,
+            plate["corners"],
+            plate["number"],
+            COLORS.index(color) if color else -1,
+            sha,
+            LEGACY_CROP_SIZE if rectification == "crop" else None,
+            plate.get("double_row"),
         )
 
 
-def samples(data, split, *, selection=None, sources=None, scenes=None, rectification="scene"):
+def samples(
+    data, split, *, with_metadata=False, selection=None, sources=None, scenes=None, rectification="scene"
+):
     """Keep only references and labels in memory. Load the pixels when a batch needs them."""
     index = 0
     if scenes is None:
@@ -326,11 +441,14 @@ def samples(data, split, *, selection=None, sources=None, scenes=None, rectifica
         for plate in item["plates"]:
             if selection is None or index in selection:
                 if linked_crop(item):
-                    yield parents.resolve(item, rectification=rectification)
+                    sample = parents.resolve(item, rectification=rectification)
                 else:
                     color = COLORS.index(plate["color"]) if plate.get("color") else -1
                     corners = None if item.get("kind") == "crop" else plate["corners"]
-                    yield PlateSample(path, corners, plate["number"], color, double_row=plate.get("double_row"))
+                    sample = PlateSample(
+                        path, corners, plate["number"], color, double_row=plate.get("double_row")
+                    )
+                yield (sample, item) if with_metadata else sample
             index += 1
 
 

@@ -34,17 +34,9 @@ mkdir -p training/output/audit-ocr-v2
 uv run --locked -m training.evaluation --output training/output/audit-ocr-v2/limits.json --review-html training/output/audit-ocr-v2/crpd.html
 ```
 
-## 按盲读质量分组
+## 按来源子集和时段统计
 
-单模型和成组 OCR 评测复用同一份[测试集分级](../training/data/README.md#测试集质量分级)，每次推理同时计入全量和相应分组。报告中 `quality.version` 和 `quality.sha256` 标识分级版本与该来源文件，`quality.source_plates` 是来源完整分母。
-
-| `quality.groups` | 统计范围 |
-| --- | --- |
-| `A`、`B`、`C`、`D` | 较有把握读全、局部存疑、严重退化、遮挡或裁框异常，四组互斥 |
-| `A+B` | A 和 B 的并集 |
-| `filtered`、`excluded` | GPT 至少读出一个字符、完全未读出字符，两组互斥。C、D 样本也可能读出部分字符 |
-
-各组包含 `plates`、`exact`、`accuracy` 和 `coverage`。覆盖率分母为本次该来源的 `total.plates`，空组准确率为 `null`。官方成绩始终使用完整 `total`。盲读等级不用于更改标签、判定昼夜或删除样本。
+报告同时保留官方总数和[每个原始子集](../training/data/README.md#按原始子集和时段评测)。内部 test 按 `来源/子集` 报告，使用维护后的标注。公开基准按来源单独报告，使用原始标注。汇总时相加正确数和分母，不平均各子集百分比。
 
 ## 判断是否达标
 
@@ -52,7 +44,7 @@ uv run --locked -m training.evaluation --output training/output/audit-ocr-v2/lim
 
 按来源和拍摄时段分别报告整牌正确数 `C`、全部真值牌数 `N` 和 `C/N`。白天允许错 `floor(N/200)` 块，夜晚允许错 `floor(3N/200)` 块。两组分别判断，空组记为未测。无效四角、解码失败和缺号保留在完整分母。例如 CCPD2019 来源基准有 141,982 条，某次实际送入 OCR 的 141,967 条仅表示成功进入推理的数量。
 
-新分来源 OCR 报告的 `time_of_day` 读取图像记录的同名字段。按采集记录或原始场景人工核实后标为 `day` 或 `night`，其余归 `unknown` 并报告数量。仅凭裁图亮度、强光或 Blur 子集不能确定拍摄时段。合成集单列。报告标明标注版本（官方原始或 corrected）；分时段结论同时披露未知数量及样本覆盖。历史全来源的 `required_995`、`gap_pp` 供旧实验对照，昼夜判断看对应组的 `required_exact` 和 `meets_target`。
+实拍库用图像摘要关联已核实的时段，未核实的归入 `unknown`。合成验证单列。公开测试时段标注仅覆盖部分场景，限量运行、诊断样本或仍有未知时段时，`meets_target` 留空。白天目标 99.5%，夜晚目标 98.5%。
 
 ## 怎么判断改动有效
 

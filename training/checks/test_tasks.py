@@ -19,7 +19,7 @@ from training.data.color import prepare
 from training.data.commands import check_data
 from training.data.library import ARCHIVES
 from training.data.library.__main__ import describe
-from training.data.library.mixed import convert
+from training.data.library.mixed import project_image
 from training.data.manifest import SPLITS, audit, load, number_id, record, records, write_line
 from training.data.paths import settings
 from training.data.tasks import check_tasks
@@ -63,7 +63,7 @@ def fixtures(cfg):
                         sha256=hashlib.sha256(raw).hexdigest(),
                         plates=[plate],
                     )
-                    _, _, scene, crops = convert((split, item, archive))
+                    _, _, scene, crops = project_image(split, item, raw)
                     write_line(out, scene)
                     for crop, data in crops:
                         add_image(recognition, data, crop)

@@ -77,16 +77,11 @@ class QualityReleaseTest(unittest.TestCase):
             freeze(self.root, self.run)
             after = benchmark(self.root, "crpd")
             paired = score(args, net, "crpd", protocol(args, "crpd", None), {"one": model})["one"]
-        quality = after.pop("quality")
         self.assertEqual(before, after)
-        self.assertEqual(quality, paired["quality"])
-        groups = quality["groups"]
-        self.assertEqual(groups["D"], groups["excluded"])
-        self.assertEqual(groups["D"]["exact"], 0)
-        self.assertEqual(groups["C"], groups["filtered"])
-        self.assertEqual(groups["C"]["accuracy"], 1.0)
-        self.assertEqual(groups["C"]["coverage"], 0.5)
-        self.assertIsNone(groups["A+B"]["accuracy"])
+        for result in (after, paired):
+            self.assertNotIn("quality", result)
+            self.assertEqual(result["subsets"], before["subsets"])
+        self.assertEqual(after["time_of_day"]["unknown"]["plates"], 2)
         self.assertEqual(model.read.call_count, 3)
         with self.assertRaises(FileExistsError):
             freeze(self.root, self.run)

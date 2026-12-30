@@ -15,7 +15,9 @@ import numpy as np
 from apps.shared.inference import generate_rules as rules
 from training import file_sha256
 from training.data import custom
+from training.data.library import official_index
 from training.data.library.storage import ArchiveImage
+from training.data.manifest import manifest_rows
 from training.data.paths import settings
 
 HERE = Path(__file__).resolve().parent
@@ -61,15 +63,10 @@ def blocked(root):
         for split in ("train", "val", "test"):
             for _, row in custom.loose(folder, split):
                 reserve(row)
-    for path in [
-        *(
-            root / "manifests" / task / split / "labels.jsonl"
-            for task in ("recognition", "detection")
-            for split in ("train", "val")
-        ),
-    ]:
-        for row in records(path):
-            reserve(row)
+    for task in ("recognition", "detection"):
+        for split in ("train", "val"):
+            for row in manifest_rows(root / "manifests" / task / split, split):
+                reserve(row)
     return hashes, plates
 
 
@@ -79,7 +76,7 @@ def special(plate):
 
 def multiple_plates(root, hashes, numbers):
     # Discard the whole scene if even a distractor overlaps. Pick one rare target before inference.
-    for row in records(root / "datasets/crpd/index.jsonl"):
+    for row in records(official_index(root, "crpd")):
         if (
             row["origin_split"] != "test"
             or row.get("issues")
@@ -119,7 +116,7 @@ def select(root, per_source, mode="photo"):
         counts = Counter()
         candidates = []
         split = "test"
-        for row in records(root / "datasets" / source / "index.jsonl"):
+        for row in records(official_index(root, source)):
             if row["origin_split"] != split or len(row["plates"]) != 1 or row.get("issues"):
                 continue
             plate = row["plates"][0]
@@ -168,7 +165,7 @@ def select(root, per_source, mode="photo"):
 
 
 def pixels(root, row):
-    raw = ArchiveImage(root / "originals", row["source"], row["member"]).read_bytes()
+    raw = ArchiveImage.from_index(root, row).read_bytes()
     if hashlib.sha256(raw).hexdigest() != row["sha256"]:
         raise ValueError("Source image has changed")
     image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)

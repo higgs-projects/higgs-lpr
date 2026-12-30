@@ -84,7 +84,7 @@ uv run --locked -m training.benchmark all --models training/output/spatial01/mod
 
 `all` 表示四个公开来源，`--models` 指向模型目录，`--by-province` 增加分省统计，`--workers 4` 开四个 CPU 线程，`--output` 指定报告目录。
 
-本机共享库有 [`quality/`](data/README.md#测试集质量分级) 时，三个实拍来源的报告自动附带 `quality.groups`。官方整牌识别率仍看 `total.exact_per_plate`。
+公开评测看 `total.exact_per_plate` 和 [来源子集](data/README.md#按原始子集和时段评测)的 `subsets`，内部测试按来源和子集分别报告。
 
 下一步可以[比较两种抽样方法](../experiments/README.md#第一个对照实验)，或[准备正式训练和发布](configs/README.md)。训练完成后，手机上的模型不会自动更换。
 

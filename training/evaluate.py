@@ -1,13 +1,21 @@
 """Score held-out detection, number and colour recognition, and the full cascade."""
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 
 import cv2
 import numpy as np
 
 from . import file_sha256
-from .data.manifest import LEGACY_CROP_SIZE, SceneIndex, linked_crop, load, records, rectification_metadata
+from .data.manifest import (
+    LEGACY_CROP_SIZE,
+    SceneIndex,
+    linked_crop,
+    load,
+    records,
+    rectification_metadata,
+    subset_key,
+)
 from .data.paths import scene_folders, task_keys, task_name
 from .evaluation import internal_counts, read_plate
 from .evaluation import protocol as evaluation_protocol
@@ -82,6 +90,25 @@ def metrics(counts, detector, recognition):
     return scores
 
 
+def grouped_scores(buckets, detector, recognition):
+    """Aggregate each example once per axis, never average percentages."""
+    total = Counter()
+    subsets, times = defaultdict(Counter), defaultdict(Counter)
+    for (subset, period), counts in buckets.items():
+        total.update(counts)
+        subsets[subset].update(counts)
+        times[period].update(counts)
+
+    def report(counts):
+        return dict(counts=counts, metrics=metrics(counts, detector, recognition))
+
+    return (
+        total,
+        {k: report(v) for k, v in subsets.items()},
+        {k: report(times[k]) for k in ("day", "night", "unknown")},
+    )
+
+
 def evaluate(run, root, data, *, tasks=None, scenes=None):
     meta = json.loads((run / "run.json").read_text())
     if meta["data"] is not None and task_keys(meta["data"]) != data:
@@ -107,9 +134,11 @@ def evaluate(run, root, data, *, tasks=None, scenes=None):
             if rectification_metadata(pinned, recognition.size, mode=protocol["mode"]) != protocol:
                 raise ValueError("Recognition input size or scene manifests changed since training")
 
-    counts = Counter()
+    buckets = defaultdict(Counter)
     meter = PrefixMetrics()
     for path, item in test_records(root, tasks):
+        period = item.get("time_of_day")
+        counts = buckets[subset_key(item), period if period in ("day", "night") else "unknown"]
         targets = item["plates"]
         if item.get("kind") == "crop":
             if recognition:
@@ -139,9 +168,12 @@ def evaluate(run, root, data, *, tasks=None, scenes=None):
         if detector:
             score_detections(counts, detector.detect(image), image, targets, recognition)
 
+    counts, subsets, times = grouped_scores(buckets, detector, recognition)
     test = {key: summary["test"] for key, summary in data.items()} if tasks else data["test"]
     report = {
         "test": test,
+        "subsets": subsets,
+        "time_of_day": times,
         "artifacts": meta["artifacts"],
         "counts": counts,
         "metrics": metrics(counts, detector, recognition),

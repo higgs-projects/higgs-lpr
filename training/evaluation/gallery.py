@@ -10,6 +10,7 @@ import numpy as np
 from training import file_sha256
 from training.artifacts import read
 from training.benchmark import load_image
+from training.data.library import official_index
 from training.data.library.catalog import road_labels
 from training.data.library.storage import archive
 
@@ -18,7 +19,7 @@ from . import excluded, review
 
 def gallery(root, destination):
     spec = read(root / "benchmarks/crpd.json")
-    index = root / "datasets/crpd/index.jsonl"
+    index = official_index(root, "crpd")
     audit = review("crpd", spec)
     if not audit or file_sha256(index) != spec["index_sha256"]:
         raise ValueError("The CRPD review belongs to another release")

@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from training import file_sha256
 
+from ..manifest import REF_SCHEMA
 from ..paths import SPLITS, settings, task_keys
 from . import ARCHIVES
 from .catalog import catalog
@@ -32,8 +33,9 @@ def fingerprint(path):
     with path.open(encoding="utf-8") as stream:
         for item in map(json.loads, stream):
             count += 1
-            plates += len(item["plates"])
-            crops += item["kind"] == "crop"
+            ref = item.get("schema") == REF_SCHEMA
+            plates += 1 if ref else len(item["plates"])
+            crops += ref or item["kind"] == "crop"
             digest.update(bytes.fromhex(item["sha256"]))
     if not plates:
         raise ValueError(f"No labels in {path}")
@@ -85,7 +87,9 @@ def describe(dest):
     for task, name in (("detector", "detection"), ("recognition", "recognition")):
         folder = dest / "manifests" / name
         counts = {s: fingerprint(folder / s / "labels.jsonl") for s in SPLITS}
-        save(folder / "metadata/dataset.json", dict(task=task, schema="plate/v1", splits=counts))
+        with (folder / "train/labels.jsonl").open() as rows:
+            schema = json.loads(next(rows)).get("schema", "plate/v1")
+        save(folder / "metadata/dataset.json", dict(task=task, schema=schema, splits=counts))
         summary["tasks"][task] = counts
     stats = json.loads((dest / "metadata/mixed.json").read_bytes())
     stats["counts"] = task_keys(stats["counts"])

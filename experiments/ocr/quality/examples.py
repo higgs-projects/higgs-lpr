@@ -9,6 +9,7 @@ import cv2
 from PIL import Image, ImageDraw, ImageFont
 
 from training.benchmark import load_image
+from training.data.library import official_index
 from training.inference import rectify
 
 from . import MODELS, OUT, ROOT, SOURCES
@@ -88,7 +89,7 @@ def pictures(sample):
         groups[r["source"]][int(r["line"])].append((name, r))
     result = {}
     for key, wanted in groups.items():
-        with (ROOT / "datasets" / key / "index.jsonl").open() as f:
+        with (official_index(ROOT, key)).open() as f:
             for i, raw in enumerate(f, 1):
                 if i not in wanted:
                     continue

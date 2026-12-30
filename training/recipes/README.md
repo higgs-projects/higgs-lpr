@@ -43,12 +43,24 @@ uv run --locked --no-sync -m training sample --recipe synthetic --epoch 1
 
 ## 分省均衡与数据来源
 
-实拍主清单共 171,510 块牌。`custom` 只测试。实拍三库配方每轮抽 262,144 次，合成图包含在总数内。先隔离留出集，再从训练池生成本轮索引。
+实拍主清单共 171,496 块牌。`custom` 只测试。实拍三库配方每轮抽 262,144 次，合成图包含在总数内。先隔离留出集，再从训练池生成本轮索引。
 
 - [mixed](mixed.toml) 按省份补抽，单省最多 30%，超限时跨轮轮换。
 - [mixed_cblprd](mixed_cblprd.toml) 沿用上限，每轮加入 14,336 张 CBLPRD 训练裁图。
 
 `real` 是实拍池大小，`distinct_per_province` 是各省独立号码数，`epochs[].prefixes` 是各省实际抽取次数。每轮总数为 `draws = base + extra + synthetic`。
+
+### 合成车牌如何改善省份分布
+
+[ClearLPR 联合配方](https://github.com/SunlifeV/ClearLPR/blob/main/configs/ccpd_cblprd.yaml) 让 CCPD2019 和 CBLPRD 两个来源的期望抽样权重各占一半。[采样器](https://github.com/SunlifeV/ClearLPR/blob/main/data/dataset.py#L433-L478)按来源归一化，实拍按场景、合成按牌型调权，双层牌加权 1.8。前约 70% 轮次只做组别与来源平衡，后期增加稀有字符权重，并在相同牌型和长度下拼接首字与后缀。首字拼接增加组合多样性，不保证省份等频。
+
+用 P40 内部 CCPD2019 训练标签和 CBLPRD 的全量训练标签套用该权重公式，估算皖牌占比前期 49.62%、后期 48.61%。此估算未套用本项目额外隔离规则，也未训练模型。
+
+本项目 `mixed_cblprd` 同时纳入 CCPD2020 和 CRPD，按实拍独立号码数倾斜补充稀缺省份。种子 3912 的首轮预演共 262,144 次，皖 78,643 次、川 46,067 次。合成部分 14,336 次中皖 28 次、川 91 次。比较方案时，同时记录各省实际抽取次数、不同号码数和各来源首字正确率。
+
+```bash
+uv run --locked --no-group train -m training sample --recipe mixed_cblprd --epoch 1
+```
 
 ## 公开主库的采样规则
 

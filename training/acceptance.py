@@ -5,6 +5,8 @@ import json
 import math
 from pathlib import Path
 
+from training.data.library import official_index
+
 from . import MODELS, PROVINCES, file_sha256
 from .artifacts import read, verify, write_json
 from .bundle import POSE, recognition_path
@@ -142,7 +144,7 @@ def recognition_checks(report, run, meta, test, split, root, load):
         protocol = read(root / f"benchmarks/{key}.json")
         if protocol != release[key] or protocol["source"] != key:
             raise ValueError(f"{key}: dataset release changed")
-        verify(root / f"datasets/{key}/index.jsonl", protocol["index_sha256"])
+        verify(official_index(root, key), protocol["index_sha256"])
         if "audit" in args.get("formal", {}):
             original = args["formal"]["audit"][key]
             if original["index_sha256"] != protocol["index_sha256"] or original[

@@ -2,9 +2,11 @@
 
 本地图片集合可以独立搬迁。读取时只需要该目录里的 `labels.jsonl` 和 `images/`。文件名按图片原始字节的 SHA-256 生成，前两位用于分目录，扩展名按实际编码确定。原图不重新压缩。清单和溯源文件含车牌信息，请仅在授权范围内使用。
 
-## ZIP 中的整车图
+## 实拍整车图和识别引用
 
-`lpr/v2` 的 `manifests/detection/<split>/labels.jsonl` 使用同一标注结构，增加 `storage=originals`。`source` 指定白名单中的 ZIP，`image` 是 ZIP 内成员名，`sha256` 对应解压后的文件字节。整车清单要与 `originals/` 一并搬迁。`origin_split` 和 `subset` 分别保留来源划分和子集。独立裁图使用本地文件。读取关联车牌时，用 `training.data.manifest.samples` 传入识别库、划分和 `scenes` 整车库，再调用样本的 `read(size)`。
+`lpr/v2` 的 `manifests/detection/<split>/labels.jsonl` 使用同一标注结构，增加 `storage=originals`。`source` 指定白名单中的 ZIP，`image` 是 ZIP 内成员名，`sha256` 对应解压后的文件字节。优先按摘要读取 `datasets/<source>/images/<前两位>/<sha256>.jpg`，缺失才访问 ZIP。`origin_split` 和 `subset` 分别保留来源划分和子集。独立裁图使用本地文件。读取关联车牌时，用 `training.data.manifest.samples` 传入识别库、划分和 `scenes` 整车库，再调用样本的 `read(size)`。
+
+识别清单为 `plate/ref-v1`。每块牌保存父图 `scene_sha256`、从零起算的 `plate_index` 和基准裁图 `sha256`。按整车清单中的图片顺序和 `plates[]` 顺序一一对应。号码、颜色、四角、来源和子集从整车记录读取。错序、多行或缺行均报错。独立裁图沿用 `plate/v1`。
 
 ## 读取本地样本
 

@@ -1,5 +1,6 @@
 """Optional CBLPRD plate-only training supplement. Never fabricate detector labels."""
 
+import hashlib
 import json
 import random
 from collections import Counter, defaultdict
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from training import ALPHABET, COLORS, PROVINCES, file_sha256
 
+from .library.storage import crop_input
 from .manifest import SPLITS, SUFFIXES, PlateSample, load, number_id, record, records, write_line
 
 TYPES = {
@@ -137,7 +139,8 @@ def prepare(
             if len(label) not in (7, 8) or not set(label) <= set(ALPHABET[1:]):
                 continue
             path = image_path(root, filename)
-            digest = file_sha256(path)
+            raw = crop_input(root, path, "train", expected).read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
             if expected is not None and expected != digest:
                 raise ValueError("CBLPRD input changed")
             if digest in seen:
@@ -145,7 +148,7 @@ def prepare(
             seen.add(digest)
             blocked.add(label)
             counts[kind] += 1
-            h, w = load(path).shape[:2]
+            h, w = load(raw).shape[:2]
             plate = annotation(label, kind)
             write_line(
                 f,
@@ -167,7 +170,10 @@ def samples(root, manifest):
         for line in f:
             p = json.loads(line)
             path = (root / p["image"]).resolve()
-            if not path.is_relative_to(root.resolve()) or file_sha256(path) != p["sha256"]:
+            if not path.is_relative_to(root.resolve()):
+                raise ValueError("CBLPRD path escaped root")
+            path = crop_input(root, path, "train", p["sha256"])
+            if hashlib.sha256(path.read_bytes()).hexdigest() != p["sha256"]:
                 raise ValueError("CBLPRD input changed")
             plate = p["plates"][0]
             yield PlateSample(path, None, plate["number"], COLORS.index(plate["color"]))
