@@ -26,4 +26,4 @@ uv run --locked -m training.pretrained --check
 
 - LPRNet 只接收裁好的车牌图。运行 `uv run --locked -m training.pretrained.lprnet /path/to/plate.jpg`。
 - ClearLPR 与 plate_color 可直接[按来源评测](../../training/data/README.md#分来源评测)。
-- SVTR-T 先运行 `uv run --locked -m training.pretrained.svtr`，再按[训练说明](../../training/recognition/svtr/README.md#训练与评测)显式指定迁移权重。迁移得到的模型尚未学会车牌字表，不能作为车牌准确率基线。
+- SVTR-T 先运行 `uv run --locked -m training.pretrained.svtr`，再按[训练说明](../../training/recognition/svtr/README.md#训练与评测)显式指定迁移权重。重复转换保留已有文件。仅位置编码的双三次插值允许绝对误差不超过 `1e-6`，其余参数逐项核对。迁移得到的模型尚未学会车牌字表，不能作为车牌准确率基线。

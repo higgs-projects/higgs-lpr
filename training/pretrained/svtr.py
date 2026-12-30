@@ -95,6 +95,16 @@ def transfer(source):
     return model
 
 
+def matches_transfer(expected, existing):
+    """Only the bicubic position grid can round differently across CPU architectures."""
+    return expected.keys() == existing.keys() and all(
+        torch.allclose(tensor, existing[key], atol=1e-6, rtol=0)
+        if key == "position"
+        else torch.equal(tensor, existing[key])
+        for key, tensor in expected.items()
+    )
+
+
 def main():
     model = transfer(backbone())
     dest = PRETRAINED / "transfer" / "recog_svtr.pt"
@@ -113,7 +123,7 @@ def main():
             raise ValueError("Invalid SVTR-T output")
         if dest.exists():
             previous = SVTR.restore(dest).state_dict()
-            if any(not torch.equal(t, previous[k]) for k, t in check.state_dict().items()):
+            if not matches_transfer(check.state_dict(), previous):
                 raise FileExistsError(f"Different checkpoint already exists: {dest}")
         else:
             dest.hardlink_to(candidate)

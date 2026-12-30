@@ -12,7 +12,7 @@ import torch
 from training import MODELS
 from training.pretrained import WEIGHTS, ensure
 from training.pretrained.lprnet import LPRNet
-from training.pretrained.svtr import backbone, transfer
+from training.pretrained.svtr import backbone, matches_transfer, transfer
 
 
 class WeightChecks(unittest.TestCase):
@@ -26,6 +26,13 @@ class WeightChecks(unittest.TestCase):
             self.assertEqual(CHECKPOINT_FILES[model], f"recog_{model}.pt")
             self.assertEqual(ONNX_FILES[model], f"recog_{model}.onnx")
 
+
+    def test_only_position_interpolation_allows_rounding(self):
+        expected = {"position": torch.ones(1), "other": torch.zeros(1)}
+        self.assertTrue(matches_transfer(expected, dict(expected, position=torch.tensor([1.0000005]))))
+        self.assertFalse(matches_transfer(expected, dict(expected, position=torch.tensor([1.00001]))))
+        self.assertFalse(matches_transfer(expected, dict(expected, other=torch.tensor([1e-8]))))
+        self.assertFalse(matches_transfer(expected, {"position": torch.ones(1)}))
 
     def test_reference_locations(self):
         for key, item in WEIGHTS.items():
