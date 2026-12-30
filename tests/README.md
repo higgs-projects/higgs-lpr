@@ -35,8 +35,8 @@ Python 模式支持 `--crop` 直接读裁图、`--retry` 在漏检时换尺寸�
 
 ```bash
 models=training/output/exp01/models
-uv run --no-group train -m tests.demo /path/to/car.jpg --models "$models"
-uv run --no-group train -m tests.latency /path/to/car.jpg --models "$models" --threads 2 --repeats 60
+uv run --locked --no-group train -m tests.demo /path/to/car.jpg --models "$models"
+uv run --locked --no-group train -m tests.latency /path/to/car.jpg --models "$models" --threads 2 --repeats 60
 ```
 
 整车模式需要两份 ONNX 和 `interface.json`。测速只读检测分最高的车牌，分别统计定位、校正、读号及合计耗时的 P50 和 P95，排除文件读取、会话初始化与预热。

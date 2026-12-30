@@ -1,1 +1,1 @@
-"""Shared OCR sampling, quality stratification and training-only image augmentation."""
+"""Shared OCR recipes, split isolation and reproducible epoch orders."""

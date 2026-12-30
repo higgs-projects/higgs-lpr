@@ -4,6 +4,20 @@ sources = ["ccpd2019", "ccpd2020", "crpd"]
 seed = 3912
 
 [sampling]
-strategy = "province_balanced"
+strategy = "source_balanced"
 samples_per_epoch = 262144
-max_extra_per_number = 8
+
+[synthetic]
+source = "cblprd"
+samples_per_epoch = 131072
+
+[stages]
+first_ratio = 0.70
+first_group_alpha = 0.25
+second_group_alpha = 0.30
+rare_alpha = 0.20
+double_row_boost = 1.8
+
+[province_cutmix]
+probability = 0.35
+close_last_epochs = 3

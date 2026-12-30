@@ -10,8 +10,10 @@ import numpy as np
 import yaml
 from PIL import Image
 
-from training import PRETRAINED, file_sha256
+from training import file_sha256
 from training.data.manifest import load, records
+
+from . import INITIAL_WEIGHTS
 
 
 def pose_label(plate, width, height):
@@ -76,7 +78,7 @@ def dataset(root, folder, *, holdout=None):
 def train(args, folder):
     from ultralytics import YOLO
 
-    model = YOLO(str(PRETRAINED / "detector.pt"), task="pose")
+    model = YOLO(str(INITIAL_WEIGHTS), task="pose")
     with TemporaryDirectory(prefix="data-", dir=folder) as temp:
         spec = dataset(args.data, Path(temp), holdout=getattr(args, "_test_holdout", None))
         model.train(

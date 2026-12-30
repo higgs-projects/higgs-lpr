@@ -16,7 +16,7 @@
 
 ## 构建与验证
 
-在 Xcode 的 Debug 配置中将 `LPR_CANDIDATE` 设为训练运行目录的绝对路径，即可[试用候选模型](../../training/configs/README.md#试用与人工复核)。Release 构建沿用公共模型。
+在 Xcode 的 Debug 配置中将 `LPR_CANDIDATE` 设为训练运行目录的绝对路径，即可[试用候选模型](../../models/README.md#试用与人工复核)。Release 构建沿用公共模型。
 
 在 macOS 安装 Xcode、Python 3.9+、curl 和 unzip，从项目根目录执行。
 

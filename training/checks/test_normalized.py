@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from zipfile import ZipFile
 
+from training.data import cblprd
 from training.data.custom_history import scan
 from training.data.library import ARCHIVES, official_index, periods
 from training.data.library.catalog import crop_manifests
@@ -66,7 +67,7 @@ class NormalizedLibraryTest(TestCase):
                     height=64,
                     sha256=hashlib.sha256(split.encode()).hexdigest(),
                     subset="普通蓝牌",
-                    plates=[dict(number=number)],
+                    plates=[cblprd.annotation(number, "普通蓝牌")],
                 )
                 stream.write(json.dumps(row) + "\n")
         crop_manifests(self.root, index, folder / "crops")
@@ -76,6 +77,17 @@ class NormalizedLibraryTest(TestCase):
             row = json.loads((dest / "labels.jsonl").read_bytes())
             ref = crop_input(folder / "crops", dest / row["image"], split, row["sha256"])
             self.assertEqual(ref.read_bytes(), split.encode())
+
+        manifest = self.root / "pool.jsonl"
+        root = folder / "crops"
+        cblprd.prepare(root, None, manifest, None, 3912, reserved=(set(), set()))
+        sample, = cblprd.samples(root, manifest)
+        self.assertEqual((sample.number, sample.path.read_bytes()), ("桂A12345", b"train"))
+        local = sample.path.local_path()
+        local.parent.mkdir(parents=True)
+        local.write_bytes(b"wrong image")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            list(cblprd.samples(root, manifest))
 
     def test_split_and_plate_order(self):
         scene = dict(

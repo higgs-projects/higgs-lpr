@@ -8,30 +8,31 @@ from training import ROOT
 from training.data.library import REAL_SOURCES
 
 OPTIONAL_SECTIONS = {
-    "scene": {"fraction"},
+    "stages": {"first_ratio", "first_group_alpha", "second_group_alpha", "rare_alpha", "double_row_boost"},
+    "province_cutmix": {"probability", "close_last_epochs"},
     "blur": {"probability"},
     "lighting": {"probability"},
-    "special": {"characters"},
     "deformation": {"segments", "horizontal", "vertical"},
     "jitter": {"probability", "shift_pixels", "corner_pixels"},
 }
 
 
 def validate_section(section, values):
-    if section not in OPTIONAL_SECTIONS or not isinstance(values, dict) or values.keys() != OPTIONAL_SECTIONS[section]:
+    if not isinstance(values, dict) or values.keys() != OPTIONAL_SECTIONS[section]:
         raise ValueError(f"Invalid recipe section or options: {section}")
     for key, value in values.items():
-        if key == "characters":
-            valid = (
-                isinstance(value, str)
-                and value
-                and len(set(value)) == len(value)
-                and not any(c.isspace() for c in value)
-            )
+        if key == "close_last_epochs":
+            valid = type(value) is int and value >= 0
         elif key == "segments":
             valid = type(value) is int and 2 <= value <= 160
         elif type(value) not in (int, float):
             valid = False
+        elif key == "double_row_boost":
+            valid = 1 <= value < float("inf")
+        elif key.endswith("_alpha"):
+            valid = 0 <= value <= 1
+        elif key == "first_ratio":
+            valid = 0 < value < 1
         elif key in ("horizontal", "vertical"):
             valid = 0 <= value < 0.5
         elif key.endswith("_pixels"):
@@ -42,13 +43,18 @@ def validate_section(section, values):
             raise ValueError(f"Invalid {section}.{key}: {value!r}")
 
 
+def preset_names():
+    return sorted(path.stem for path in (ROOT / "recipes").glob("*.toml") if path.is_file())
+
+
 def load_recipe(name):
     if name == "custom":
         raise ValueError("custom is test-only")
     path = Path(name).expanduser()
     if path.suffix != ".toml":
-        if path.name != name or not name:
-            raise ValueError("Choose a recipe name or a .toml file")
+        presets = preset_names()
+        if name not in presets:
+            raise ValueError(f"Unknown recipe {name!r}. Choose {', '.join(presets)} or a .toml file")
         path = ROOT / "recipes" / f"{name}.toml"
     raw = path.read_bytes()
     config = tomllib.loads(raw.decode())
@@ -59,9 +65,8 @@ def load_recipe(name):
 def validate_recipe(config):
     allowed = {
         "dataset": {"task", "sources", "seed"},
-        "sampling": {"strategy", "samples_per_epoch", "max_extra_per_number", "max_province_share"},
+        "sampling": {"strategy", "samples_per_epoch"},
         "synthetic": {"source", "samples_per_epoch"},
-        "hard_examples": {"recognizer", "weight"},
     }
     for group, values in config.items():
         if group in OPTIONAL_SECTIONS:
@@ -88,35 +93,24 @@ def validate_recipe(config):
         raise ValueError("dataset.seed must be a non-negative integer")
 
     def positive(section, key):
-        value = config[section].get(key)
+        value = config.get(section, {}).get(key)
         if type(value) is not int or value < 1:
             raise ValueError(f"{section}.{key} must be a positive integer")
         return value
 
     sampling = config.get("sampling", {})
     strategy = sampling.get("strategy")
-    if strategy not in ("natural", "province_balanced"):
-        raise ValueError("sampling.strategy must be natural or province_balanced")
-    if strategy == "province_balanced":
-        positive("sampling", "max_extra_per_number")
-        share = sampling.get("max_province_share", 1)
-        if type(share) not in (int, float) or not 0 < share <= 1:
-            raise ValueError("sampling.max_province_share must be in (0, 1]")
-    elif {"max_extra_per_number", "max_province_share"} & sampling.keys() or "hard_examples" in config:
-        raise ValueError("Number caps and hard examples require province_balanced")
-    if ("scene" in config or "special" in config) and strategy != "province_balanced":
-        raise ValueError("Scene and special resampling require province_balanced")
     total = positive("sampling", "samples_per_epoch")
-    if "synthetic" in config:
-        if config["synthetic"].get("source") != "cblprd":
+    if strategy == "natural":
+        if {"synthetic", "stages", "province_cutmix"} & config.keys():
+            raise ValueError("Synthetic data, stages and province CutMix require source_balanced")
+    elif strategy == "source_balanced":
+        if config.get("synthetic", {}).get("source") != "cblprd":
             raise ValueError("synthetic.source must be cblprd")
-        if positive("synthetic", "samples_per_epoch") >= total:
-            raise ValueError("Synthetic quota must be smaller than the epoch budget")
-    if "hard_examples" in config:
-        if config["hard_examples"].get("recognizer") not in ("clearlpr", "cnn_ctc"):
-            raise ValueError("Choose a published clearlpr or cnn_ctc recognizer for hard examples")
-        if positive("hard_examples", "weight") <= 1:
-            raise ValueError("hard_examples.weight must exceed one")
+        if "stages" not in config or positive("synthetic", "samples_per_epoch") * 2 != total:
+            raise ValueError("source_balanced requires stages and a 50% CBLPRD quota")
+    else:
+        raise ValueError("sampling.strategy must be natural or source_balanced")
 
 
 def configure(args, parser):
@@ -134,6 +128,8 @@ def configure(args, parser):
             args.recipe = load_recipe(args.recipe)
         except (ValueError, OSError) as error:
             parser.error(str(error))
+        if args.action == "sample" and "stages" in args.recipe and args.epoch > args.recognition_epochs:
+            parser.error("--epoch exceeds --recognition-epochs")
         if args.seed is None:
             args.seed = args.recipe["dataset"].get("seed", 3912)
         if args.seed < 0:

@@ -46,13 +46,13 @@ $$
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer cnn_ctc --run cnn_ctc01 \
-  --device mps --recognition-epochs 15 --recognition-batch 64
+  --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 64
 uv run --locked -m training evaluate --run cnn_ctc01
 uv run --locked -m training.benchmark all --models training/output/cnn_ctc01/models \
   --output training/output/cnn_ctc01/benchmarks
 ```
 
-[训练器](../train.py)默认每轮打乱并遍历训练清单。指定 `--recipe` 后按配方采样。全网参与训练。AdamW 微调初始学习率为 0.0001，随机初始化时为 0.001，余弦退火至初值的十分之一。总损失为 CTC 加 0.2 倍[加权底色交叉熵](../layers/color.py)。无颜色标注的样本只监督号码。MPS 上网络前向和参数更新在 GPU，CTC 损失在 CPU 计算，梯度回传到 GPU。
+[训练器](../train.py)按 [balanced](../../recipes/README.md) 配方采样。省略 `--recipe` 时每轮打乱并遍历训练清单。全网参与训练。AdamW 微调初始学习率为 0.0001，随机初始化时为 0.001，余弦退火至初值的十分之一。总损失为 CTC 加 0.2 倍[加权底色交叉熵](../layers/color.py)。无颜色标注的样本只监督号码。MPS 上网络前向和参数更新在 GPU，CTC 损失在 CPU 计算，梯度回传到 GPU。
 
 按验证集整牌正确数选模，平分时比较底色正确数。`--color` 可在选模后冻结号码部分，使用独立五色数据补训颜色头。
 

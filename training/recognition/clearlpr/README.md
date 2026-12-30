@@ -50,7 +50,7 @@ $$
 
 ## 训练目标
 
-[训练器](train.py)从 `models/reference/SunlifeV/recog_clearlpr.pt` 加载[原版 ClearLPR 读号权重](../../pretrained/README.md#识别权重来源)，五色头随机初始化。默认先缓存训练与验证的字符向量、底色特征、初始字符分数。启用 `[deformation]` 或 `[jitter]` 时，每批先增强训练图，再提取特征并用初始分类头算参考分数，计算量会上升。验证仍用未增强的缓存特征。默认冻结主干与注意力图生成层，完整遍历训练数据时更新 **118,790** 个参数。
+[训练器](train.py)从 `models/reference/SunlifeV/recog_clearlpr.pt` 加载[原版 ClearLPR 读号权重](../../../models/reference/README.md#识别权重来源)，五色头随机初始化。[`balanced`](../../recipes/README.md) 按批读取训练图，在指定轮次拼接省份首字，同步更新号码，再提取特征和初始分类头的参考分数。`baseline` 可预先缓存训练特征，验证始终使用未增强的缓存特征。默认冻结主干与注意力图生成层，完整遍历训练数据时更新 **118,790** 个参数。
 
 | 更新模块 | 参数量 | AdamW 初始学习率 |
 | --- | ---: | ---: |
@@ -70,13 +70,13 @@ $K$ 只包括初始权重读对的字符位置。$p_i^0$ 和 $p_i$ 分别为初�
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer clearlpr --run clearlpr01 \
-  --recipe mixed --device mps --recognition-epochs 15 --recognition-batch 32
+  --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 32
 uv run --locked -m training evaluate --run clearlpr01
 uv run --locked -m training.benchmark all --models training/output/clearlpr01/models \
   --output training/output/clearlpr01/benchmarks
 ```
 
-如另有独立颜色库，单独补训时去掉 `--recipe mixed`，改用 `--color-only`。`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
+如另有独立颜色库，单独补训时去掉 `--recipe balanced`，改用 `--color-only`。`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
 
 在 `training/output/clearlpr01/` 下，`recognition/validation.json` 记录各轮选模指标，`recognition/recog_clearlpr.pt` 保存最佳权重。`models/recog_clearlpr.onnx` 输出 `characters [1,8,83]` 和 `colors [1,5]`。与 `interface.json` 一起使用。`test.json` 保存留出集结果，`benchmarks/` 保存按来源统计的整牌全对率。训练不会自动覆盖手机资源。
 

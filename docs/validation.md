@@ -1,10 +1,10 @@
 # 验证与排错
 
-先用[单张 Demo](../tests/README.md)复现问题，再固定输入，逐步替换定位、读号或应用规则。[评测方法](research.md)列出各步骤的分母。
+先用[单张 Demo](../tests/README.md)复现问题，再固定输入，逐步替换定位、读号或应用规则。[评测方法](evaluation.md)列出各步骤的分母。
 
 | 现象 | 优先检查 |
 | --- | --- |
-| 同一批标注裁图微调后读错更多 | 按[评测协议](research.md#评测协议)核对权重、配方、验证选模和首字混淆矩阵 |
+| 同一批标注裁图微调后读错更多 | 按[评测协议](evaluation.md#评测协议)核对权重、配方、验证选模和首字混淆矩阵 |
 | 裁图正确，整车错误 | 对照标注与预测四角，检查漏检、边缘裁切、格式校验及候选排序 |
 | 补读后正确数上升 | 在[识别设置](../apps/shared/inference/settings.md)中逐项开关，核对救回、误伤、新增误读及配对耗时 |
 | 号码或底色整体错位 | 核对 ONNX 摘要、字表、空白索引和颜色顺序，运行[模型包测试](../training/checks/test_bundle.py) |
@@ -37,16 +37,16 @@
 
 ## 双端重放
 
-[正式发布前](../training/configs/README.md#试用与人工复核)可传 `--candidate training/output/<run>` 直接试用候选权重。
+[正式发布前](../models/README.md#试用与人工复核)可传 `--candidate training/output/<run>` 直接试用候选权重。
 
 在 Mac 上把同一帧像素交给 Android JNI 接口与直接调用的共享 C++ 引擎，比较首选号码、底色、布局和候选数。重放使用完整手机模型包，包含[暗光与强光处理](architecture.md#暗光与强光)。选中模型的端到端结果可能包含 CNN + CTC 补读，单模型精度应使用独立评测。需要 JDK 17+、clang++ 和桌面 ONNX Runtime 原生库。
 
 ```bash
 python3 apps/ios/prepare.py
-uv run --no-group train -m training.checks.mobile_parity
-uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr --switch-to cnn_ctc
-uv run --no-group train -m training.checks.mobile_parity --recognizer clearlpr_ref --switch-to cnn_ctc_ref
-uv run --no-group train -m training.checks.mobile_parity /path/to/car.jpg
+uv run --locked --no-group train -m training.checks.mobile_parity
+uv run --locked --no-group train -m training.checks.mobile_parity --recognizer clearlpr --switch-to cnn_ctc
+uv run --locked --no-group train -m training.checks.mobile_parity --recognizer clearlpr_ref --switch-to cnn_ctc_ref
+uv run --locked --no-group train -m training.checks.mobile_parity /path/to/car.jpg
 ```
 
 无参数时检查空白帧、CCPD 绿牌实拍和合成蓝牌。加 `--switch-to` 后，两端在同一进程内切换识别器再切回，分别重放相同输入。桌面重放能隔离推理差异，相机与实际延迟需在手机上验证。

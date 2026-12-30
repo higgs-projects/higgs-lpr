@@ -63,15 +63,15 @@ uv run --locked -m training.pretrained.svtr
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \
-  --recipe mixed --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32
+  --recipe balanced --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32
 uv run --locked -m training evaluate --run svtr01
 uv run --locked -m training.benchmark all --models training/output/svtr01/models \
   --by-province --output training/output/svtr01/benchmarks
 ```
 
-[训练器](../train.py)按 [mixed](../../recipes/README.md) 的顺序取样，更新全部参数。AdamW 目标学习率 0.0005，权重衰减 0.05，余弦退火。以上命令启用邻字辅助监督。去掉 `--svtr-guidance` 后，损失为 CTC 加 0.2 倍加权底色交叉熵。缺少底色时只用号码监督。MPS 模式下 CTC 损失在 CPU 计算并回传梯度。按验证集整牌正确数选模，平分时比较底色正确数。
+[训练器](../train.py)按 [balanced](../../recipes/README.md) 的顺序取样，更新全部参数。AdamW 目标学习率 0.0005，权重衰减 0.05，余弦退火。以上命令启用邻字辅助监督。去掉 `--svtr-guidance` 后，损失为 CTC 加 0.2 倍加权底色交叉熵。缺少底色时只用号码监督。MPS 模式下 CTC 损失在 CPU 计算并回传梯度。按验证集整牌正确数选模，平分时比较底色正确数。
 
-`training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。导出后可[试用候选模型](../../configs/README.md#试用与人工复核)。
+`training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。导出后可[试用候选模型](../../../models/README.md#试用与人工复核)。
 
 ## 查看进度与续训
 
@@ -82,7 +82,7 @@ uv run --locked -m training.benchmark all --models training/output/svtr01/models
 确认原训练进程已退出后，保留原始参数并指定一个新的运行名。总轮数填原计划值。下面的命令从最近的完整断点继续，启动时会重新校验清单和每轮采样顺序。
 
 ```bash
-uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe mixed \
+uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe balanced \
   --svtr-guidance --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 \
   --resume-from svtr01 --run svtr01-restart
 ```

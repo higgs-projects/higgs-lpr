@@ -1,5 +1,5 @@
 recognizer = "cnn_ctc"
-recipe = "synthetic"
+recipe = "balanced"
 device = "mps"
 epochs = 15
 batch = 32

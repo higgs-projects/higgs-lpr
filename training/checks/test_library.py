@@ -15,7 +15,7 @@ from training.data.library.catalog import normalize_corners, road_labels
 from training.data.library.mixed import exclusion, reserve, role
 from training.data.manifest import records
 from training.data.paths import settings
-from training.recognition.samples import select_prefixes
+from training.sampling.samples import select_prefixes
 
 
 class LibraryTests(unittest.TestCase):

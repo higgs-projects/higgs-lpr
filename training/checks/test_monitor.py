@@ -130,7 +130,7 @@ class MonitorTests(unittest.TestCase):
     def test_graph_and_bounded_metrics(self):
         self.assertIsNone(network("../experiment", self.root))
         self.assertIsNone(network("missing", self.root))
-        self.meta["args"]["recipe"] = dict(path="/private/mixed.toml", sampling={"samples_per_epoch": 64})
+        self.meta["args"]["recipe"] = dict(path="/private/balanced.toml", sampling={"samples_per_epoch": 64})
         (self.folder / "run.json").write_text(json.dumps(self.meta))
         scores = self.folder / "benchmarks/v2"
         scores.mkdir(parents=True)
@@ -138,7 +138,7 @@ class MonitorTests(unittest.TestCase):
                     subsets={"single": dict(plates=3, exact=2, ignored="private")})
         (scores / "crpd.province.json").write_text(json.dumps(item))
         row = runs(self.root)[0]
-        self.assertEqual((row["recipe"], row["budget"]), ("mixed", 64))
+        self.assertEqual((row["recipe"], row["budget"]), ("balanced", 64))
         self.assertEqual(row["tests"][0]["subsets"], {"single": dict(plates=3, exact=2)})
         self.assertNotIn("private", str(row))
 

@@ -1,62 +1,63 @@
 ![Higgs LPR · 中国车牌离线识别](docs/demo.png)
 
-**Higgs LPR** 从一张整车照片里找到车牌，读出号码、底色和单双层。识别在设备上完成。
+# Higgs LPR
 
-[第一次使用](docs/README.md) · [训练模型](training/README.md) · [昼夜评测目标](docs/research.md) · [安装应用](docs/README.md#四端应用)
+从整车照片中定位中国车牌，读出号码、底色和单双层。可在手机、Mac 和树莓派离线运行，也可以用自己的训练配置复现检测、识别和评测流程。
+
+[运行 Demo](#实拍演示) · [准备数据](training/data/README.md) · [训练模型](training/README.md) · [评测](docs/evaluation.md) · [全部文档](docs/README.md)
 
 ## 实拍演示
 
 <table>
 <tr>
-<td width="220"><a href="tests/samples/ccpd-green.jpg"><img src="tests/samples/ccpd-green.jpg" width="210" alt="CCPD-Green 实拍原图，单层新能源车牌"></a></td>
-<td valign="middle">
-
-### 皖AD45889 · 绿牌 · 单层
-
-这张照片来自 CCPD-Green。ClearLPR 和 CNN + CTC 都读对了。
-
-[查看原图](tests/samples/ccpd-green.jpg) · [样本来源与许可](tests/README.md#实拍样本)
-
-</td>
+<td width="230"><a href="tests/samples/ccpd-green.jpg"><img src="tests/samples/ccpd-green.jpg" width="220" alt="CCPD-Green 整车实拍样本"></a></td>
+<td><strong>皖AD45889 · 绿牌 · 单层</strong><br>使用仓库自带的 YOLO26s Pose 和 ClearLPR，在 CPU 上即可复现。<br><a href="tests/README.md#实拍样本">样本来源与许可</a></td>
 </tr>
 </table>
 
-在项目根目录运行这条命令，就能识别上图。模型已随仓库提供。
+安装 Git 和 [uv](https://docs.astral.sh/uv/)，在终端运行以下命令。已有代码时在项目根目录执行最后一行。
 
 ```bash
+git clone https://github.com/higgs-projects/higgs-lpr.git
+cd higgs-lpr
 uv run --locked --no-group train -m tests.demo
 ```
 
-还没有代码？[从下载项目开始](docs/README.md#第一次运行)。想换自己的照片？[看单张和批量识别示例](tests/README.md#单张批量与裁图)。
+[换自己的照片、批量识别或切换模型](tests/README.md#单张批量与裁图)
+
+## 工作原理
+
+```mermaid
+flowchart LR
+    A[整车图] --> B[YOLO26s Pose]
+    B --> C[四角透视校正]
+    C --> D[识别号码与底色]
+    D --> E[应用显示与复核]
+    F[已有车牌裁图] --> D
+```
+
+| 模型 | 用途 | 仓库提供的起点 |
+| --- | --- | --- |
+| [YOLO26s Pose](training/detector/README.md) | 定位四角和单双层 | 上游车牌检测权重及直接导出的 ONNX |
+| [ClearLPR](training/recognition/clearlpr/README.md) | 默认识别器，逐位置读号 | 原版读号权重及已发布的五色版 |
+| [CNN + CTC](training/recognition/cnn_ctc/README.md) | 轻量序列识别 | 原版号码与颜色权重及已发布版本 |
+| [SVTR-T](training/recognition/svtr/README.md) | 局部与全局视觉特征建模 | 默认从头训练，可迁移中文 OCR 主干 |
+| [LPRNet](models/reference/README.md) | 单牌识别对照 | 可选下载，仅供研究 |
+
+[系统架构](docs/architecture.md) · [四端共享 C++ 引擎](apps/shared/inference/README.md) · [模型规格与参数量](training/recognition/README.md)
 
 ## 在哪里用
 
-- [Android](apps/android/README.md) 和 [iOS](apps/ios/README.md) 支持连续扫描。拍照和相册识别默认会保存采集样本，包括没读出来的照片。
-- [Mac](apps/macos/README.md) 可以批量识别文件夹、导出 CSV，也可以[复核采集照片](docs/collection.md)。
-- [树莓派](apps/raspberrypi/README.md) 负责车载采集。用手机浏览器就能查看和导出记录。
-
-<details>
-<summary>手机和 Mac 可以换哪些模型？</summary>
-
-[YOLO26s Pose](training/detector/README.md) 先定位四角，把斜拍的车牌校正为矩形。手机和 Mac 都能切换以下四款识别器。原版 ClearLPR 只读号码，其余三款还支持黑、蓝、绿、白、黄五种底色。
-
-| 手机与 Mac 共用的识别器 | 识别方式 | 识别权重 |
-| --- | --- | ---: |
-| [ClearLPR](training/recognition/clearlpr/README.md) · 默认 | 每个字符位置独立选字，保留相邻重复数字 | 4.66 MB |
-| [CNN + CTC](training/recognition/cnn_ctc/README.md) · 轻量 | 先合并相邻重复，再去掉空白 `#`，如 `8#88` → `88` | 0.73 MB |
-| [原版 CNN + CTC](models/reference/we0091234/) | 78 类字表，双层车牌先拆行再横向拼接 | 0.72 MB |
-| [原版 ClearLPR](models/reference/SunlifeV/) | 一次读出八个字符位置，双层牌直接读整牌 | 4.63 MB |
-
-```bash
-uv run --locked --no-group train -m tests.demo --recognizer cnn_ctc
-```
-
-点顶部模型名即可切换。[Mac 版](apps/macos/README.md#识别模型)按可用权重列出模型。四款内置识别器共用一个 39.16 MB 的检测器。
-
-</details>
+- [Android](apps/android/README.md) 和 [iOS](apps/ios/README.md) 支持相册、拍照和连续扫描。相册与拍照默认保存采集样本。
+- [macOS](apps/macos/README.md) 支持批量识别、导出 CSV 和[逐牌复核](docs/collection.md)。
+- [树莓派](apps/raspberrypi/README.md) 支持车载采集、循环录像和手机浏览器管理。
 
 ## 训练与评测
 
-第一次训练，用 [12 张合成图试跑](training/README.md#快速验证)。已有数据集，直接选 [Mac 本机训练](training/README.md#mac-本地训练) 或 [Linux GPU 训练](training/linux/README.md)。训练在服务器上跑时，Mac 只需[打开远端看板](training/linux/README.md#在-mac-查看远端看板)。
+CCPD2019、CCPD2020 和 CRPD 提供整车图。CBLPRD 提供合成车牌裁图，只补充识别任务。自采 `custom` 只用于测试。
 
-[全部文档](docs/README.md#文档索引) · [项目许可](LICENSE) · [第三方许可](models/licenses/NOTICE.txt)
+[下载与建库](training/data/README.md) → [标注格式](training/data/FORMAT.md) → [采样配方](training/recipes/README.md) → [初始权重](models/reference/README.md) → [训练配置](training/configs/README.md) → [评测](docs/evaluation.md) → [验收与发布](models/README.md#发布模型)
+
+研究目标是实拍车牌的**单模型整牌全对率白天 ≥99.5%、夜晚 ≥98.5%**。目标值和实测成绩分开报告，整车端到端评测还要计入漏检。
+
+[项目许可](LICENSE) · [上游模型与第三方许可](models/licenses/NOTICE.txt)

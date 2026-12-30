@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from training import ALPHABET, COLORS, MODELS, PRETRAINED, file_sha256
+from training import ALPHABET, COLORS, MODELS, file_sha256
 from training.cli import parse_args
 from training.data import cblprd
 from training.data.library import ccpd
@@ -76,7 +76,7 @@ class DatasetTests(unittest.TestCase):
             model.return_value.train.side_effect = verify
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 train(args, work)
-            model.assert_called_once_with(str(PRETRAINED / "detector.pt"), task="pose")
+            model.assert_called_once_with(str(MODELS / "reference/we0091234/pose26/pose26.pt"), task="pose")
         self.assertFalse(list(work.glob("data-*")))
         self.assertTrue((self.root / "train/photo.png").exists())
 

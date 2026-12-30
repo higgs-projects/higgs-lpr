@@ -12,11 +12,11 @@ import torch
 from training import COLORS
 from training.data.manifest import samples
 from training.evaluation.metrics import ProvinceMetrics
-from training.sampling.augmentation import Augmenter, enabled
 from training.sampling.sampler import epoch_order
-from training.sampling.samples import training_samples
+from training.sampling.samples import read_batch, training_samples
 
 from . import CHECKPOINT_FILES, INPUTS
+from .augmentation import Augmenter, enabled
 from .cnn_ctc.net import CNNCTC
 from .color import fine_tune
 from .labels import decode
@@ -34,13 +34,12 @@ def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
     if indices is None:
         indices = range(len(data))
     for group in batched(indices, batch):
-        items = [data[i] for i in group]
-        images = pool.map(lambda item: item.read(spec.size), items)
+        images, numbers, ids = read_batch(data, group, spec.size, pool)
         if augment is not None:
-            images = augment(np.stack(list(images)), group)
+            images = augment(images, ids)
         pixels = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous()
-        labels = torch.tensor([item.color for item in items])
-        yield pixels.to(device), [item.number for item in items], labels
+        labels = torch.tensor([data[i].color for i in ids])
+        yield pixels.to(device), numbers, labels
 
 
 @torch.inference_mode()

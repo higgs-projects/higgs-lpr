@@ -9,17 +9,17 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from training import MODELS, PROVINCES, file_sha256
+from training import PROVINCES, file_sha256
 from training.data import cblprd, custom
 from training.data.library import ARCHIVES
 from training.data.library.audit import corrected_holdout, held_out_rows
-from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, number_id, records, samples
+from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, number_id, records
 from training.data.paths import split_dir
 
-from .province import capped_draws, capped_groups, repeats
+from .balanced import plan_balanced, stratum
 
 
-def real_pool(data, sources, *, holdout=None, color_ids=(), origins=None):
+def real_pool(data, sources, *, holdout=None, color_ids=(), strata=None):
     """Reserve all main IDs. A conflict on one plate excludes its entire parent image."""
     ids, hashes, candidates, parents = {}, {}, [], set()
     blocked, seen = holdout or (set(), set())
@@ -43,15 +43,16 @@ def real_pool(data, sources, *, holdout=None, color_ids=(), origins=None):
                 if sources is None or source in sources:
                     if source == "cblprd":
                         raise ValueError("Use the synthetic section for generated samples")
-                    candidates.append((number, source, parent, digest))
+                    group = stratum(row, plate) if strata is not None else None
+                    candidates.append((number, source, parent, group))
     missing = set(sources or []) - {row[1] for row in candidates}
     numbers, counts, selection, excluded = [], Counter(), set(), set()
-    for i, (number, source, parent, digest) in enumerate(candidates):
+    for i, (number, source, parent, group) in enumerate(candidates):
         if parent in parents:
             excluded.add(number)
             continue
-        if origins is not None:
-            origins.append(source)
+        if strata is not None:
+            strata.append(group)
         selection.add(i)
         counts[source] += 1
         numbers.append(number)
@@ -75,73 +76,28 @@ def reserve_benchmarks(roots, reserved):
                 blocked.update(p["number"] for p in row["plates"] if p["number"])
 
 
-def mine(data, sources, recognizer, scenes, rectification, selection=None):
-    """A fixed reference recognizer scores train crops only, independent of the network being fitted."""
-    from training.inference import RecognitionModel
-
-    model = RecognitionModel(MODELS, recognizer=recognizer, threads=1)
-    flags = []
-    main = samples(
-        data, "train", sources=sources, scenes=scenes, rectification=rectification, selection=selection
-    )
-    for sample in main:
-        text, _, _ = model.read(sample.read(model.size))
-        flags.append(text != sample.number)
-    return np.asarray(flags), file_sha256(model.path)
-
-
-def plan_orders(numbers, real, support, hard, recipe, seed, epochs, folder, *, adjuster=None):
-    """Order the common pool once per epoch. Validation never enters this function."""
-    settings = recipe["sampling"]
-    extra = settings["samples_per_epoch"] - len(numbers)
-    balanced = settings["strategy"] == "province_balanced"
-    pools = None
-    if balanced:
-        # Divide by the number of views, so a number seen in many frames gets one vote.
-        ids = {}
-        number_ids = np.array([ids.setdefault(n, len(ids)) for n in numbers[:real]])
-        weights = np.array([support[n[0]] ** -0.75 if n[0] in PROVINCES else 0.0 for n in numbers[:real]])
-        weights /= np.bincount(number_ids)[number_ids]
-        if rule := recipe.get("hard_examples"):
-            weights[hard] *= rule["weight"]
-        if "max_province_share" in settings:
-            pools = capped_groups(numbers, real, settings, seed, number_ids, weights)
-
+def plan_baseline(numbers, total, seed, epochs, folder):
+    """Visit each real plate once, fill the budget uniformly, then shuffle."""
+    real = len(numbers)
+    extra = total - real
+    if extra < 0:
+        raise ValueError(f"Need samples_per_epoch >= {real} to include all selected training plates")
     folder.mkdir()
-    # Scene/special replacement protects first visits across epochs. A preview of epoch N
-    # must replay prior visits, but need not write the earlier arrays.
-    requested = set(epochs)
-    for epoch in range(1, max(requested) + 1) if adjuster is not None else sorted(requested):
+    for epoch in epochs:
         rng = np.random.default_rng([seed, epoch])
-        base = np.arange(real)
-        if pools:
-            budget = settings["samples_per_epoch"] - (len(numbers) - real)
-            base, drawn = capped_draws(rng, pools, budget, epoch, settings["max_extra_per_number"])
-        elif balanced:
-            drawn = repeats(rng, number_ids, weights, extra, settings["max_extra_per_number"])
-        else:
-            drawn = rng.integers(real, size=extra)
-        order = np.concatenate((base, np.arange(real, len(numbers)), drawn)).astype("<i8")
+        order = np.concatenate((np.arange(real), rng.integers(real, size=extra))).astype("<i8")
         rng.shuffle(order)
-        details = {}
-        if adjuster is not None:
-            eligible = order < real
-            selected = adjuster.apply(order[eligible], recipe, seed, epoch)
-            order[eligible] = selected
-            if epoch not in requested:
-                continue
-            details["resampled"] = adjuster.describe(selected)
         file = folder / f"{epoch}.npy"
         np.save(file, order, allow_pickle=False)
         yield dict(
             epoch=epoch,
-            draws=len(order),
+            draws=total,
             prefixes=Counter(numbers[i][0] for i in order),
-            hard_draws=int(hard[order[order < real]].sum()),
-            **details,
-            base=len(base),
-            extra=len(drawn),
-            rotated_out=real - len(base),
+            base=real,
+            extra=extra,
+            # SVTR resume compares the entire baseline sampling record.
+            hard_draws=0,
+            rotated_out=0,
             sha256=file_sha256(file),
         )
 
@@ -219,24 +175,17 @@ def prepare(args, data, run, epochs):
     sources = recipe["dataset"].get("sources")
     train_digest = training_digest(data)
     holdout, color_ids, isolation_info = isolation(args, data)
-    origins = [] if "scene" in recipe or "special" in recipe else None
+    strata = [] if recipe["sampling"]["strategy"] == "source_balanced" else None
     numbers, counts, reserved, selection, excluded = real_pool(
-        data, sources, holdout=holdout, color_ids=color_ids, origins=origins
+        data, sources, holdout=holdout, color_ids=color_ids, strata=strata
     )
     del holdout
     isolation_info["excluded_main_numbers"] = excluded
     if args.action == "train":
         args._main_selection = selection
-    quota = recipe.get("synthetic", {}).get("samples_per_epoch", 0)
     real = len(numbers)
-    if not real:
-        raise ValueError("No eligible OCR training images")
     support = Counter(n[0] for n in set(numbers))
-    settings = recipe["sampling"]
-    total = settings["samples_per_epoch"]
-    extra = total - real - quota
-    if extra < 0 and "max_province_share" not in settings:
-        raise ValueError(f"Need samples_per_epoch >= {real + quota} to include all selected training plates")
+    total = recipe["sampling"]["samples_per_epoch"]
     info = dict(
         real=real,
         isolation=isolation_info,
@@ -246,60 +195,34 @@ def prepare(args, data, run, epochs):
         train_manifest_sha256=train_digest,
         recipe_sha256=recipe["sha256"],
         rectification=args.rectification,
-        synthetic=quota,
+        synthetic=0,
         samples_per_epoch=total,
         seed=args.seed,
     )
-    if quota:
-        manifest = run / "cblprd.jsonl"
-        info["cblprd"] = cblprd.prepare(
-            args.cblprd, data, manifest, None, args.seed,
-            quota=quota, support=support, reserved=reserved, color_ids=color_ids,
-        )
-        with manifest.open(encoding="utf-8") as stream:
-            numbers.extend(row["plates"][0]["number"] for row in map(json.loads, stream))
-        info["synthetic_prefixes"] = Counter(n[0] for n in numbers[real:])
-    del reserved
+    folder = run / "sampling"
+    if strata is None:
+        info["epochs"] = list(plan_baseline(numbers, total, args.seed, epochs, folder))
+        info["extra"] = total - real
+        return info
 
-    hard = np.zeros(real, dtype=bool)
-    if rule := recipe.get("hard_examples"):
-        hard, digest = mine(
-            data, sources, rule["recognizer"], args.scenes, args.rectification, selection
-        )
-        info["reference_sha256"] = digest
-        info["hard_plates"] = int(hard.sum())
-    adjuster = None
-    if origins is not None:
-        from .scene import Sampler
-
-        origins = np.asarray(origins)
-        flags = np.zeros(real, dtype=np.int32)
-        if "scene" in recipe:
-            from .quality import encode_groups, measure
-
-            stream = samples(
-                data,
-                "train",
-                sources=sources,
-                scenes=args.scenes,
-                rectification=args.rectification,
-                selection=selection,
-            )
-            groups, info["quality_thresholds"] = measure(stream, numbers[:real], origins)
-            flags = encode_groups(groups)
-        adjuster = Sampler(
-            np.asarray(numbers[:real]),
-            origins,
-            flags,
-            recipe.get("special", {}).get("characters", ""),
-            settings["max_extra_per_number"],
-        )
+    manifest = run / "cblprd.jsonl"
+    info["cblprd"] = cblprd.prepare(
+        args.cblprd, data, manifest, None, args.seed, reserved=reserved, color_ids=color_ids
+    )
+    with manifest.open(encoding="utf-8") as stream:
+        for row in map(json.loads, stream):
+            plate = row["plates"][0]
+            numbers.append(plate["number"])
+            strata.append(stratum(row, plate))
+    info["synthetic_prefixes"] = Counter(n[0] for n in numbers[real:])
+    info["synthetic"] = len(numbers) - real
+    info["total_epochs"] = args.recognition_epochs
     info["epochs"] = list(
-        plan_orders(
-            numbers, real, support, hard, recipe, args.seed, epochs, run / "sampling", adjuster=adjuster
+        plan_balanced(
+            numbers, real, strata, recipe, args.seed, epochs, args.recognition_epochs,
+            folder, reserved[0], color_ids,
         )
     )
-    info["extra"] = info["epochs"][0]["extra"]
     return info
 
 

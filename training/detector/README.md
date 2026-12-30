@@ -1,6 +1,6 @@
 # YOLO26s Pose 车牌定位
 
-输入整车图，输出每块车牌的外接框、检测分、单双层类别和四个有顺序的角点。四角用于[透视校正](../inference.py#L104)。号码和底色由后续[识别器](../recognition/README.md)预测。结构对应项目锁定的 Ultralytics 8.4.14 与 [yolo26-plate 检测权重](../pretrained/README.md#检测权重来源)。
+输入整车图，输出每块车牌的外接框、检测分、单双层类别和四个有顺序的角点。四角用于[透视校正](../inference.py#L104)。号码和底色由后续[识别器](../recognition/README.md)预测。结构对应项目锁定的 Ultralytics 8.4.14 与 [yolo26-plate 检测权重](../../models/reference/README.md#检测权重来源)。
 
 ## 为什么同时预测框和角点
 
@@ -59,7 +59,9 @@ uv run --locked -m training evaluate --run det01
 
 `--target detector` 只训练定位器，使用 CCPD2019、CCPD2020 和 CRPD 的 detection 整车划分。`--run` 指定训练名，`--device mps` 使用 Mac GPU，Linux 单卡可用 `--device 0`。`--detector-epochs` 是训练轮数，`--detector-batch` 是每批整车图数，`--detector-size` 是模型输入边长，单位为像素。
 
-从 `training/pretrained/detector.pt` 初始化，`fraction=1.0` 使用完整训练组，`freeze=0` 不指定冻结层。关闭水平和垂直翻转、Mosaic 和混合精度。为避免训练工具改写原图，训练器会临时暂存训练和验证图，结束时清理，运行前应预留磁盘空间。Mac 上个别不支持的算子允许回退到 CPU。
+从上游初始权重 `models/reference/we0091234/pose26/pose26.pt` 初始化。随仓库提供的 `pose26.onnx` 由这份权重直接导出，未在本项目微调。来源与摘要见 [source.json](../../models/reference/we0091234/pose26/source.json)。
+
+训练时，`fraction=1.0` 使用完整训练组，`freeze=0` 不指定冻结层。关闭水平和垂直翻转、Mosaic 和混合精度。为避免训练工具改写原图，训练器会临时暂存训练和验证图，结束时清理，运行前应预留磁盘空间。Mac 上个别不支持的算子允许回退到 CPU。
 
 仅验证初始权重和导出流程可运行 `uv run --locked -m training export --target detector --run det_base`。两条路径都在 CPU 上做 ONNX 格式、形状和有限值检查。
 

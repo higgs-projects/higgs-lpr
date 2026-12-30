@@ -6,7 +6,6 @@ import json
 import os
 import tempfile
 import unittest
-from collections import Counter
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +24,7 @@ from training.data.paths import settings
 from training.data.tasks import check_tasks
 from training.evaluation.metrics import ProvinceMetrics
 from training.recognition import INPUTS
-from training.sampling.sampler import plan_orders, prepare, preview
+from training.sampling.sampler import prepare, preview
 
 
 class CustomTests(unittest.TestCase):
@@ -44,8 +43,7 @@ class CustomTests(unittest.TestCase):
         self.recipe = self.root / "recipe.toml"
         self.recipe.write_text(
             '[dataset]\ntask="recognition"\nsources=["crpd"]\n'
-            '[sampling]\nstrategy="province_balanced"\nsamples_per_epoch=8\n'
-            "max_extra_per_number=8\nmax_province_share=1\n"
+            '[sampling]\nstrategy="natural"\nsamples_per_epoch=8\n'
         )
         self.options = ["--recipe", str(self.recipe)]
 
@@ -87,36 +85,6 @@ class CustomTests(unittest.TestCase):
         values += ["--tuning", str(tuning)] if tuning else ["--no-tuning"]
         with patch.object(sys, "argv", values), redirect_stdout(io.StringIO()):
             register()
-
-    def test_rotation_capacity_and_synthetic_quota(self):
-        numbers = ["皖" + str(i) for i in range(6)] + ["京1", "云1", "皖9"]
-        recipe = dict(
-            sampling=dict(
-                strategy="province_balanced",
-                samples_per_epoch=8,
-                max_extra_per_number=2,
-                max_province_share=0.5,
-            )
-        )
-        args = (numbers, 8, Counter(皖=6, 京=1, 云=1), np.zeros(8, dtype=bool), recipe, 41)
-        folder = self.root / "plans"
-        stats = list(plan_orders(*args, [1, 2], folder))
-        seen = set()
-        for row in stats:
-            order = np.load(folder / f"{row['epoch']}.npy")
-            self.assertEqual(len(order), 8)
-            self.assertEqual(row["prefixes"]["皖"], 4)
-            self.assertEqual(Counter(order)[8], 1)
-            self.assertLessEqual(max(Counter(order).values()), 3)
-            seen.update(order)
-        self.assertEqual(seen, set(range(9)))
-        self.assertEqual(stats[1], next(plan_orders(*args, [2], self.root / "again")))
-        recipe["sampling"]["samples_per_epoch"] = 5
-        small = next(plan_orders(*args, [1], self.root / "small"))
-        self.assertEqual(small["draws"], 5)
-        recipe["sampling"]["max_province_share"] = 0.2
-        with self.assertRaisesRegex(ValueError, "Infeasible"):
-            next(plan_orders(*args, [1], self.root / "impossible"))
 
     def test_all_trainers_consume_exact_preview(self):
         data = check_tasks({"recognition": self.data}, published=False)

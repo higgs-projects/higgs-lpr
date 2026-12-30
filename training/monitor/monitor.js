@@ -75,7 +75,7 @@ function card(r) {
   stat(speed!=null?"速度 · 块/秒":"最近验证整牌",speed!=null?speed.toFixed(1):last?pct(last.exact/last.plates):"—");
   if(speed!=null) stat("最近验证整牌",last?pct(last.exact/last.plates):"—");
   const config=[r.recipe && "配方 "+r.recipe,
-    r.sampling==="province_balanced"?"省份均衡":r.sampling,
+    ({natural:"自然采样",source_balanced:"实拍与合成各半"})[r.sampling] || r.sampling,
     r.budget && "每轮 "+fmt(r.budget)+" 块",r.seed!=null && "种子 "+r.seed,
     r.guidance && "邻字辅助监督"].filter(Boolean);
   box.replaceChildren(title);

@@ -28,7 +28,7 @@ Windows 使用 `gradlew.bat`。调试包位于 `app/build/outputs/apk/debug/app-
 
 ## 模型资产
 
-用 `assembleDebug -PLPR_CANDIDATE=/绝对路径/运行目录` [试用候选模型](../../training/configs/README.md#试用与人工复核)。Release 构建请移除该参数。
+用 `assembleDebug -PLPR_CANDIDATE=/绝对路径/运行目录` [试用候选模型](../../models/README.md#试用与人工复核)。Release 构建请移除该参数。
 
 Gradle 从[公共模型目录](../../models/README.md)读取[默认配置](../../models/selection.json)。第二条命令将首次使用的模型改为 CNN + CTC，四款模型均随包提供。打包使用 Python 标准库，解释器默认 `python3`，可传 `-PPYTHON=python`。生成文件位于 `app/build/generated/plateAssets/`。
 
@@ -38,7 +38,7 @@ Gradle 从[公共模型目录](../../models/README.md)读取[默认配置](../..
 
 [CameraFeed](app/src/main/java/dev/higgs/lpr/CameraFeed.java) 获取 CameraX 帧，[Java 接口](app/src/main/java/dev/higgs/lpr/engine/PlateEngine.java) 通过 [JNI](app/src/main/cpp/bridge.cpp) 调用[四端共用的推理引擎](../shared/inference/Runtime.hpp)，执行定位、读号、补读和连续确认。首用时将 APK 内的模型复制到应用私有缓存。应用切换识别器时复用检测会话。Gradle 从同一版 ONNX Runtime AAR 提取 C++ 头文件和各 ABI 的运行库。
 
-在项目根目录运行 `uv run --no-group train -m training.checks.mobile_parity`，可在 Mac JVM 下对照 JNI 和 C++ 直接调用的结果。安装到设备后，用相册检查四角、底色、切换模型和原版对比，用相机连续扫描检查确认和去重。
+在项目根目录运行 `uv run --locked --no-group train -m training.checks.mobile_parity`，可在 Mac JVM 下对照 JNI 和 C++ 直接调用的结果。安装到设备后，用相册检查四角、底色、切换模型和原版对比，用相机连续扫描检查确认和去重。
 
 [单元测试](app/src/test/java/dev/higgs/lpr/engine/) · [组件许可](../../models/licenses/NOTICE.txt)
 
@@ -49,7 +49,7 @@ Gradle 从[公共模型目录](../../models/README.md)读取[默认配置](../..
 ```bash
 python3 apps/ios/prepare.py
 mkdir -p apps/android/tools/cache/classes
-uv run --no-group train python -c 'from training.checks.mobile_parity import compile_tools; from pathlib import Path; compile_tools(Path("apps/android/tools/cache/classes"))'
+uv run --locked --no-group train python -c 'from training.checks.mobile_parity import compile_tools; from pathlib import Path; compile_tools(Path("apps/android/tools/cache/classes"))'
 python3 -m training.bundle --output apps/android/tools/cache/staged-models --recognizer cnn_ctc
 java -Djava.library.path=apps/android/tools/cache/classes -cp apps/android/tools/cache/classes ScanFolder apps/android/tools/cache/staged-models /path/to/photos
 ```

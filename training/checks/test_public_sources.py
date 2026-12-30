@@ -39,8 +39,7 @@ class PublicSourceTests(unittest.TestCase):
     def options(self, sources):
         content = (
             '[dataset]\ntask="recognition"\nsources=' + json.dumps(sources) + "\n"
-            '[sampling]\nstrategy="province_balanced"\nsamples_per_epoch=8\n'
-            "max_extra_per_number=4\nmax_province_share=0.5\n"
+            '[sampling]\nstrategy="natural"\nsamples_per_epoch=8\n'
         )
         self.recipe.write_text(content)
         return ["--recipe", str(self.recipe)]
@@ -52,19 +51,11 @@ class PublicSourceTests(unittest.TestCase):
 
     def test_only_cblprd_can_supplement_recognition(self):
         flags = self.options(["crpd"])
+        self.recipe.write_text(self.recipe.read_text().replace("natural", "source_balanced"))
         with self.recipe.open("a") as stream:
             stream.write('[synthetic]\nsource="unknown"\nsamples_per_epoch=2\n')
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parse_args(["sample", *flags])
-
-    def single_province_options(self, sources):
-        options = self.options(sources)
-        self.recipe.write_text(
-            self.recipe.read_text()
-            .replace("max_province_share=0.5", "max_province_share=1")
-            .replace("samples_per_epoch=8", "samples_per_epoch=3")
-        )
-        return options
 
     def test_parent_and_colour_holdout_protect_all_siblings(self):
         from training.data import color
@@ -81,7 +72,7 @@ class PublicSourceTests(unittest.TestCase):
         protected.mkdir()
         row = record("photo.jpg", "f" * 64, 100, 50, [dict(number="京C11110")], split="test", source="local")
         (protected / "labels.jsonl").write_text(json.dumps(row))
-        args = parse_args(["train", "--run", "unit", *self.single_province_options(["crpd"]), "--color"])
+        args = parse_args(["train", "--run", "unit", *self.options(["crpd"]), "--color"])
         target = self.root / "run"
         target.mkdir()
         prepare(args, self.data, target, [1])

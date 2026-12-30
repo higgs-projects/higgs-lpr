@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import COLORS, MODELS, file_sha256
+from .detector import REFERENCE_DIR as DETECTOR_REFERENCE
 from .recognition import INPUTS, ONNX_FILES, ONNX_RECOGNIZERS, REFERENCE_DIRS, TITLES
 
 POSE = "pose26.onnx"
@@ -31,7 +32,9 @@ def published(folder, files):
 
 def detector_path(models):
     if (models / "selection.json").exists():
-        models = models / "detector"
+        # A broken release must fail verification rather than silently switching weights.
+        release = models / "detector"
+        models = release if release.exists() else models / DETECTOR_REFERENCE
         published(models, [POSE])
     return models / POSE
 

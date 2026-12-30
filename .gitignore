@@ -52,7 +52,8 @@ cache/
 *.pth
 *.ckpt
 *.onnx
-!training/pretrained/detector.pt
+!models/reference/we0091234/pose26/pose26.pt
+!models/reference/we0091234/pose26/pose26.onnx
 !models/reference/SunlifeV/recog_clearlpr.pt
 !models/reference/we0091234/recog_cnn_ctc.pt
 !models/detector/pose26.onnx

@@ -8,14 +8,15 @@ from concurrent.futures import ProcessPoolExecutor
 from copy import copy
 from importlib.metadata import version
 
-from . import OUTPUT, PRETRAINED, ROOT, file_sha256
+from . import OUTPUT, ROOT, file_sha256
 from .data.manifest import rectification_metadata
+from .detector import INITIAL_WEIGHTS as DETECTOR_WEIGHTS
 from .recognition import CHECKPOINT_FILES, INPUTS
 
 
 def initial(target, args):
     if target == "detector":
-        return PRETRAINED / "detector.pt"
+        return DETECTOR_WEIGHTS
     return args.recognition_weights
 
 

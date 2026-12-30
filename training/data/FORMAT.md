@@ -1,6 +1,6 @@
 # 车牌数据格式 plate/v1
 
-本地图片集合可以独立搬迁。读取时只需要该目录里的 `labels.jsonl` 和 `images/`。文件名按图片原始字节的 SHA-256 生成，前两位用于分目录，扩展名按实际编码确定。原图不重新压缩。清单和溯源文件含车牌信息，请仅在授权范围内使用。
+独立图片集可以连同 `labels.jsonl` 和 `images/` 一起搬迁。共享库的识别清单还需要对应的整车清单和原图。文件名按图片原始字节的 SHA-256 生成，前两位用于分目录，扩展名按实际编码确定。原图不重新压缩。清单和溯源文件含车牌信息，请仅在授权范围内使用。
 
 ## 实拍整车图和识别引用
 
@@ -8,23 +8,28 @@
 
 识别清单为 `plate/ref-v1`。每块牌保存父图 `scene_sha256`、从零起算的 `plate_index` 和基准裁图 `sha256`。按整车清单中的图片顺序和 `plates[]` 顺序一一对应。号码、颜色、四角、来源和子集从整车记录读取。错序、多行或缺行均报错。独立裁图沿用 `plate/v1`。
 
-## 读取本地样本
+## 两份清单如何对应
 
-`labels.jsonl` 使用 UTF-8，每行对应一张图。用 Python 读取训练集第一张图并校验文件内容的示例如下。运行位置为数据版本目录，示例使用默认布局。
+`labels.jsonl` 使用 UTF-8，每行一个 JSON 对象。下面用虚构的文件名、号码和摘要演示同一张图。定位清单一图一行，`plates` 可以有多块牌。
 
-```python
-from pathlib import Path
-import hashlib
-import json
-
-folder = Path("train").resolve()
-with (folder / "labels.jsonl").open(encoding="utf-8") as stream:
-    sample = json.loads(next(stream))
-path = (folder / sample["image"]).resolve()
-assert path.is_relative_to(folder)
-assert hashlib.sha256(path.read_bytes()).hexdigest() == sample["sha256"]
-print(sample["kind"], sample["width"], sample["height"], len(sample["plates"]))
+```json
+{"schema":"plate/v1","kind":"scene","split":"train","source":"ccpd2020","origin_split":"train","subset":"green","storage":"originals","image":"CCPD2020/ccpd_green/train/example.jpg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","width":720,"height":1160,"plates":[{"number":"皖AD12345","corners":[[326,515],[498,515],[493,569],[332,569]],"double_row":false}]}
 ```
+
+识别清单一牌一行。`scene_sha256` 指向上图，`plate_index=0` 取第一块牌。若同图还有第二块牌，再写一行，序号为 1，使用第二块牌的裁图摘要。
+
+```json
+{"schema":"plate/ref-v1","scene_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","plate_index":0,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+```
+
+[建库后](README.md#从原包建库)可以查看实际记录。清单包含车牌信息，请勿公开粘贴。
+
+```bash
+head -n 1 "$PLATE_ROOT/manifests/detection/train/labels.jsonl"
+head -n 1 "$PLATE_ROOT/manifests/recognition/train/labels.jsonl"
+```
+
+## plate/v1 字段
 
 | 字段 | 含义 |
 | --- | --- |

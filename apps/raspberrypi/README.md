@@ -140,7 +140,7 @@ sudo systemctl restart higgs-manager.service
 ## 录像复跑与导入
 
 ```bash
-apps/raspberrypi/build/higgs-capture models/detector/pose26.onnx \
+apps/raspberrypi/build/higgs-capture models/reference/we0091234/pose26/pose26.onnx \
   models/recognition/clearlpr/recog_clearlpr.onnx \
   /mnt/ssd/replay /mnt/ssd/drives/片段.mjpeg 30 --keep-misses
 apps/raspberrypi/build/higgs-export /mnt/ssd/replay /mnt/ssd/exports

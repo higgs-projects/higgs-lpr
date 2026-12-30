@@ -1,96 +1,50 @@
 # 识别训练配方
 
-[任务清单](../data/README.md)固定训练、验证和测试划分。内置的 7 份 TOML 都能单独交给 `training sample` 或 `training train --recipe`，决定训练来源、采样方式和每轮样本量。
+CNN+CTC、ClearLPR 和 SVTR-T 共用这两份配方。[正式训练配置](../configs/README.md)默认用 `balanced`。没有 CBLPRD 或要做实拍对照时用 `baseline`。
 
-## 怎么选
+| 配方 | 每轮实拍 | 每轮合成 | 抽样方式 |
+| --- | ---: | ---: | --- |
+| [baseline](baseline.toml) | 262,144 | 0 | 先遍历实拍训练牌，再等概率有放回补足 |
+| [balanced](balanced.toml) | 131,072 | 131,072 | 从两池分别加权、有放回抽取，合并打乱 |
 
-| 目标 | 配方 | 每轮总数 | 其中合成 |
-| --- | --- | ---: | ---: |
-| 只用实拍，等概率补抽 | [baseline](baseline.toml) | 262,144 | 0 |
-| 按省份和同号帧数补抽 | [balanced](balanced.toml) | 262,144 | 0 |
-| 限制单省最多 30%，跨轮轮换 | [mixed](mixed.toml) | 262,144 | 0 |
-| 限制单省并补合成牌 | [mixed_cblprd](mixed_cblprd.toml) | 262,144 | 14,336 |
-| 三个正式配置默认，分省补抽并加合成牌 | [synthetic](synthetic.toml) | 262,144 | 43,008 |
-| 用已发布 ClearLPR 标出训练集错例，补抽权重乘 5 | [hard_examples](hard_examples.toml) | 262,144 | 43,008 |
-| 只用 CCPD2019、CCPD2020 和合成牌 | [ccpd_cblprd](ccpd_cblprd.toml) | 196,608 | 43,008 |
+实拍池合并 CCPD2019、CCPD2020 和 CRPD 的训练牌。合成池只取 CBLPRD 的训练牌。表中统计主样本抽取次数，拼接辅助图不额外计数。`balanced` 每轮可能重复或漏抽个别图片，不给省份设硬配额。两份配方共用[数据隔离规则](../data/README.md)，`custom` 只做测试。验证、测试和 YOLO 定位训练不使用这些抽样与拼接策略。
 
-前六份的实拍来源是 CCPD2019、CCPD2020、CRPD。合成牌只取 CBLPRD 的 train。所有配方都排除 `custom`，不改变验证集和测试集。每次只读取一份完整 TOML，按种子和轮次生成索引。
+## 预览采样
 
-## 配方关系图
-
-```mermaid
-flowchart LR
-    real["CCPD2019 + CCPD2020 + CRPD"] --> base["baseline · 等概率"]
-    real --> b["balanced · 分省补抽"]
-    b --> m["mixed · 单省上限 30%"]
-    m --> mc["mixed_cblprd · 加 14,336 张合成牌"]
-    b --> s["synthetic · 加 43,008 张合成牌"]
-    s --> h["hard_examples · 错题加权"]
-    c["CCPD2019 + CCPD2020"] --> short["ccpd_cblprd · 加 43,008 张合成牌"]
-```
-
-箭头表示配方之间的差异。
-
-## 基础配方
-
-[准备数据](../README.md#准备数据)后，在项目根目录预览首轮采样。命令使用临时目录，不更新模型。
+在项目根目录运行。预览只在临时目录生成索引，不训练。命令行的 `--seed` 可覆盖配方种子 3912。若 CBLPRD 在其他位置，用 `--cblprd PATH` 指向裁图数据根目录。
 
 ```bash
-uv run --locked --no-sync -m training sample --recipe mixed --epoch 1
-uv run --locked --no-sync -m training sample --recipe synthetic --epoch 1
+uv run --locked -m training sample --recipe baseline --epoch 11 --recognition-epochs 15
+uv run --locked -m training sample --recipe balanced --epoch 1
+uv run --locked -m training sample --recipe balanced --epoch 11 --recognition-epochs 15
 ```
 
-## 分省均衡
+`real` 和 `synthetic` 是隔离后可用的池大小。每轮看 `epochs[]` 中的 `draws` 和 `prefixes`。`balanced` 另列实拍与合成次数、来源分组 `groups`、实际拼接次数 `cutmix`。训练时将同一个 `--recipe` 传给 [training train](../README.md)，总轮数与预览保持一致。
 
-省份均衡时，同省有 N 个不同号码、同号有 V 张图，每张图的初始补抽权重为 `N^(-0.75) / V`。特殊首字不参与补抽。单号最多额外补抽 8 次，已有同号多帧另计。限制单省 30% 时，每轮 262,144 次里每省最多 78,643 次。
+本机 lpr/v2 预览示例，种子 3912，取 15 轮中的第 11 轮。两份配方都抽 262,144 次，`baseline` 的皖牌有 212,782 次（81.17%），`balanced` 有 86,058 次（32.83%），后者实际拼接 78,400 次。更换清单或种子后应重新预览。
 
-预览输出中，`real` 为实拍池大小，`distinct_per_province` 为独立号码数，`epochs[].prefixes` 为实际分省次数。每轮 `draws = base + extra + synthetic`。
+## balanced 如何降低皖牌占比
 
-### 合成车牌如何改善省份分布
+参考 ClearLPR 的[联合训练配置](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/configs/ccpd_cblprd.yaml)和[采样实现](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/data/dataset.py)。本项目把 CRPD 并入实拍池，固定每池一半预算，模型结构、损失与优化器由各训练器负责。
 
-[ClearLPR 联合配方](https://github.com/SunlifeV/ClearLPR/blob/main/configs/ccpd_cblprd.yaml) 让 CCPD2019 和 CBLPRD 两个来源的期望抽样权重各占一半。[采样器](https://github.com/SunlifeV/ClearLPR/blob/main/data/dataset.py#L433-L478)按来源归一化，实拍按场景、合成按牌型调权，双层牌加权 1.8。前约 70% 轮次只做组别与来源平衡，后期增加稀有字符权重，并在相同牌型和长度下拼接首字与后缀。首字拼接增加组合多样性，不保证省份等频。
+[采样器](../sampling/balanced.py)按实拍来源及场景子集、合成牌类型分组。每块牌的权重为 `组内样本数 ^ (−组指数) × 牌内最低字符频次 ^ (−字符指数) × 双行系数`。字符频次从两个训练池一起统计，双行系数为 1.8，其他为 1。每池分别归一化。CRPD 的 double 子集表示一图多牌，双行加权看单块牌的标注。
 
-CBLPRD 仅使用 train，优先补数量少的牌型，同牌型省份权重为 `1 / sqrt(max(200, N))`。候选排除已知留出号码和图片摘要。来源与隔离限制见[数据说明](../data/README.md)。
+| 默认 15 轮 | 组指数 | 字符指数 | 省份拼接 |
+| --- | ---: | ---: | --- |
+| 1–10 | 0.25 | 0 | 关闭 |
+| 11–12 | 0.30 | 0.20 | 以 35% 概率尝试 |
+| 13–15 | 0.30 | 0.20 | 关闭 |
 
-## 自定义与复现
+第一阶段轮数取 Python 的 `round(总轮数 × 0.70)`。第二阶段提高含低频字符的车牌权重。最后三轮停用拼接，保留第二阶段权重。总轮数很短时可能没有拼接轮次。
 
-复制一份基础 TOML，用 `--recipe /path/to/recipe.toml` 指定。三个识别器支持配方，检测器仍使用原始整车图。`--recipe` 与 `--recognition-prefix-cap`、`--cblprd-per-type`、`--color-only` 互斥。
+[省份拼接](../sampling/samples.py)保留主图首字，后续字符取同类型、同长度的单行训练牌，接缝混合两列像素，目标同步改成 `A[0] + B[1:]`。双行、类型不明、无合适搭档或新号码命中保留名单时跳过。三种模型按自己的输入尺寸执行拼接，使用同一组图片索引和号码。
 
-| 配置 | 说明 |
-| --- | --- |
-| `dataset.sources` | 从 CCPD2019、CCPD2020、CRPD 中选择实拍训练来源。禁止选择 `custom` |
-| `dataset.seed` | 默认 3912，命令行 `--seed` 优先 |
-| `sampling.samples_per_epoch` | 每轮总曝光次数。未开启轮换时须覆盖所有选中图片和合成配额 |
-| `sampling.max_province_share` | 单省占每轮预算的上限，取值大于 0 且不超过 1。只用于省份均衡策略，启用跨轮轮换 |
-| `sampling.max_extra_per_number` | 均衡策略的每号码补抽上限，容量不足会报错 |
-| `synthetic.source` | `cblprd` 可用 `--cblprd PATH` 指定裁图目录 |
-| `synthetic.samples_per_epoch` | 合成配额，删除整个 `[synthetic]` 段可关闭 |
-| `hard_examples.weight` | 错例补抽权重倍数，删除整个 `[hard_examples]` 段可关闭 |
+## 采样和图像增强
 
-## 可选的采样与增强
+[配方解析](../sampling/recipe.py)校验配置，[采样器](../sampling/sampler.py)先隔离留出数据，再按 `natural` 或 `source_balanced` 生成索引。自定义配方可选用[训练图像增强](../recognition/README.md#训练图像增强)。这些增强只在训练读取图片时执行，不改变预览统计。
 
-完整配方可以直接交给 `training sample`、`training train` 或[正式训练配置](../configs/README.md)。以下各段按需加入，删除整段即可关闭。前两项要求 `province_balanced`。
+## 复现
 
-| 配置段 | 生效时机和参数 |
-| --- | --- |
-| `[scene]` | 同省按来源与成像标记分层，`fraction` 是可替换位置的重抽概率 |
-| `[special]` | 同省用含 `characters` 中任一字符的号码补抽，每号每轮至多替换一个位置 |
-| `[deformation]` | 按样本和轮次轮换原图、水平形变、水平加垂直形变。`segments` 为分段数，`horizontal`、`vertical` 分别按段宽和图高计 |
-| `[blur]` | 按 `probability` 模拟运动模糊、失焦、降采样或 JPEG 压缩 |
-| `[lighting]` | 按 `probability` 模拟低照度噪声、过曝或局部高光，和模糊独立抽取 |
-| `[jitter]` | 按 `probability` 扰动训练裁图，`shift_pixels` 控制整体平移，`corner_pixels` 控制各角点偏移，单位为输入像素 |
-
-[省份配额](../sampling/province.py)先确定每轮顺序。[场景](../sampling/scene.py)和[特殊牌](../sampling/special.py)只替换同省的实拍重复位置，保护首次入选的图片，保持每轮总数和合成配额。预览第 N 轮时会在内存中重放前面各轮的访问记录。`epochs[].resampled` 统计替换后的实拍分布。
-
-启用 `[scene]` 时，预览或新训练会先读一遍实拍训练图。[质量分组](../sampling/quality.py)用 160 × 64 裁图测亮度、细节、垂直边缘强度和原图牌宽，按来源取各项第 20 百分位。仅使用隔离后的实拍训练池估计阈值。阈值见 `quality_thresholds`。图像增强在取训练批次时执行，不改原图、验证集或测试集。
-
-## 训练产物
-
-在 `training/output/<run>/` 核对以下文件。
-
-- `recipe.toml` 是输入 TOML 的原样副本。`run.json` 的 `sampling` 记录生效种子、来源、计数和摘要。
-- `sampling.isolation` 记录留出组摘要、来源版本及排除的主库号码数。复用训练数据前核对隔离摘要和任务清单。
-- `sampling/<轮次>.npy` 保存从 0 开始的有序索引。样本池依次为主库和可选的 CBLPRD。跨模型对照需核对各轮顺序摘要。
-- `recognition/validation.json` 记录各轮选模指标。`province_accuracy` 是首字准确率，`province_macro_accuracy` 是各省**整牌全对率**的等权平均，`non_wan_accuracy` 是非皖整牌全对率。详见[统计代码](../evaluation/metrics.py)。
-
-[解析配方](../sampling/recipe.py) → [生成每轮索引](../sampling/sampler.py) → [读取训练图](../sampling/samples.py) · [图像增强](../sampling/augmentation.py)
+- `training/output/<run>/recipe.toml` 保存配方原文。`run.json` 的 `sampling` 保存种子、清单和隔离摘要、各轮统计及索引摘要。
+- `sampling/<轮次>.npy` 的索引从 0 开始，先实拍后合成。拼接轮有两列，第二列是辅助图索引，−1 表示原图。对照模型时核对清单、种子、总轮数及每轮 `sha256`。
+- `recognition/validation.json` 保存每轮验证指标。首字准确率看 `province_accuracy`，各省整牌准确率等权平均看 `province_macro_accuracy`。详见[统计代码](../evaluation/metrics.py)。

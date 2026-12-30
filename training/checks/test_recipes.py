@@ -5,7 +5,6 @@ import json
 import os
 import tempfile
 import unittest
-from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -19,10 +18,12 @@ from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
 from training.evaluation.metrics import ProvinceMetrics
+from training.pipeline import prepare_recognition_data
 from training.recognition import INPUTS
-from training.sampling.province import repeats
-from training.sampling.recipe import load_recipe
+from training.recognition.augmentation import Augmenter, enabled
+from training.sampling.recipe import load_recipe, preset_names
 from training.sampling.sampler import epoch_order, prepare, preview
+from training.sampling.samples import training_samples
 
 
 class RecipeTests(unittest.TestCase):
@@ -40,15 +41,20 @@ class RecipeTests(unittest.TestCase):
         self.file = self.root / "custom.toml"
         self.file.write_text(
             '[dataset]\ntask="recognition"\nseed=23\n[sampling]\n'
-            'strategy="province_balanced"\nsamples_per_epoch=6\nmax_extra_per_number=2\n'
+            'strategy="natural"\nsamples_per_epoch=6\n'
         )
 
     def options(self, *args):
         return ["--recipe", str(self.file), "--data", str(self.data), *args]
 
-    def supplement(self):
-        with self.file.open("a") as f:
-            f.write('[synthetic]\nsource="cblprd"\nsamples_per_epoch=2\n')
+    def supplement(self, budget=6):
+        path = Path(load_recipe("balanced")["path"])
+        self.file.write_text(
+            path.read_text()
+            .replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '')
+            .replace("262144", str(budget))
+            .replace("131072", str(budget // 2))
+        )
         (self.extra / "val.txt").write_text("v.png 桂A00000 普通蓝牌\n")
         (self.extra / "train.txt").write_text(
             "a.png 京A11222 普通蓝牌\nb.png 桂A00000 普通蓝牌\n"
@@ -63,11 +69,19 @@ class RecipeTests(unittest.TestCase):
         cmd = ["train", "--run", "unit"]
         before = parse_args(cmd)
         self.assertEqual((before.recipe, before.seed, before.cblprd_per_type), (None, 3912, 200))
-        for name in ("baseline", "balanced", "synthetic", "hard_examples"):
+        self.assertEqual(preset_names(), ["balanced", "baseline"])
+        with self.assertRaisesRegex(ValueError, "balanced, baseline"):
+            load_recipe("unknown")
+        for name in preset_names():
             parsed = parse_args([*cmd, "--recipe", name])
             self.assertEqual(parsed.recipe["sampling"]["samples_per_epoch"], 262144)
             self.assertEqual(parsed.target, "recognition")
-            self.assertEqual(bool(parsed.cblprd), name in ("synthetic", "hard_examples"))
+            self.assertEqual(bool(parsed.cblprd), name == "balanced")
+        balanced = load_recipe("balanced")
+        self.assertEqual(load_recipe("baseline")["dataset"], balanced["dataset"])
+        self.assertEqual(balanced["synthetic"]["samples_per_epoch"], 131072)
+        with self.assertRaises(ValueError):
+            load_recipe("synthetic")
         both = parse_args([*cmd, "--recipe", "baseline", "--target", "both", "--parallel"])
         self.assertEqual(set(both.tasks), {"detector", "recognition"})
         for options in (
@@ -78,7 +92,7 @@ class RecipeTests(unittest.TestCase):
             ["--cblprd"],
         ):
             with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                parse_args([*cmd, "--recipe", "balanced", *options])
+                parse_args([*cmd, "--recipe", "baseline", *options])
         with self.file.open("a") as f:
             f.write("sample_per_epoch=2\n")
         with self.assertRaisesRegex(ValueError, "Unknown"):
@@ -99,31 +113,72 @@ class RecipeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "include all"):
             preview(parse_args(["sample", *self.options()]))
 
-    def test_number_cap_shared_by_many_views(self):
-        ids = np.array([0, 0, 0, 1, 2])
-        weights = np.array([100.0, 100.0, 100.0, 2.0, 1.0])
-        rng = np.random.default_rng(842)
-        draw = repeats(rng, ids, weights, 6, 2)
-        self.assertEqual(Counter(ids[draw]), {0: 2, 1: 2, 2: 2})
-        with self.assertRaisesRegex(ValueError, "capacity"):
-            repeats(rng, ids, weights, 7, 2)
+    def test_removed_options_do_not_silently_change_the_run(self):
+        natural = self.file.read_text()
+        for old in (
+            natural.split("[sampling]")[0],
+            natural.replace("natural", "province_balanced"),
+            natural + "max_province_share=0.3",
+            natural + "max_extra_per_number=8",
+            natural + '[hard_examples]\nrecognizer="cnn_ctc"\nweight=5',
+            natural + '[special]\ncharacters="警"',
+            natural + "[scene]\nfraction=0.5",
+            natural + '[synthetic]\nsource="cblprd"\nsamples_per_epoch=2',
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                self.file.write_text(old)
+                load_recipe(str(self.file))
 
-    def test_baseline_and_balanced_use_equal_budgets_and_all_images(self):
-        for key in ("baseline", "balanced"):
-            args = parse_args(["sample", "--recipe", key, "--data", str(self.data)])
-            path = Path(args.recipe["path"])
-            self.file.write_text(
-                path.read_text()
-                .replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '')
-                .replace("262144", "9")
-            )
-            work = self.root / key
-            work.mkdir()
-            args = parse_args(["sample", *self.options()])
-            info = prepare(args, args.data, work, [1])
-            order = np.load(work / "sampling/1.npy")
-            self.assertEqual((len(order), set(order)), (9, {0, 1, 2}))
-            self.assertEqual(info["extra"], 6)
+    def test_baseline_covers_all_real_plates_before_repeats(self):
+        path = Path(load_recipe("baseline")["path"])
+        self.file.write_text(
+            path.read_text().replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '').replace("262144", "9")
+        )
+        work = self.root / "plan"
+        work.mkdir()
+        args = parse_args(["sample", *self.options()])
+        info = prepare(args, args.data, work, [1])
+        order = np.load(work / "sampling/1.npy")
+        self.assertEqual((len(order), set(order)), (9, {0, 1, 2}))
+        self.assertEqual(info["extra"], 6)
+
+    def test_balanced_pool_and_quota_are_independent(self):
+        self.supplement(budget=32)
+        work = self.root / "plan"
+        work.mkdir()
+        opts = ["sample", *self.options("--cblprd", str(self.extra))]
+        args = parse_args(opts)
+        info = prepare(args, args.data, work, range(1, 16))
+        self.assertEqual(info["synthetic_prefixes"], {"宁": 1, "云": 1})
+        self.assertEqual((info["real"], info["synthetic"]), (3, 2))
+        (work / "run.json").write_text(json.dumps(dict(sampling=info)))
+        for epoch, stage, dims in [(1, 1, 1), (10, 1, 1), (11, 2, 2), (12, 2, 2), (13, 2, 1), (15, 2, 1)]:
+            order = epoch_order(work, epoch, 5)
+            self.assertEqual((info["epochs"][epoch - 1]["stage"], order.ndim), (stage, dims))
+            self.assertEqual(sum(order.reshape(32, -1)[:, 0] >= 3), 16)
+        self.assertEqual(preview(parse_args([*opts, "--epoch", "11"]))["epochs"][0], info["epochs"][10])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parse_args([*opts, "--epoch", "16"])
+        self.file.write_text(self.file.read_text().replace("samples_per_epoch = 16", "samples_per_epoch = 12"))
+        with self.assertRaisesRegex(ValueError, "50%"):
+            load_recipe(str(self.file))
+
+    def test_three_model_preflights_reproduce_preview(self):
+        self.supplement(budget=32)
+        options = self.options("--cblprd", str(self.extra))
+        expected = preview(parse_args(["sample", *options, "--epoch", "11"]))
+        for model in INPUTS:
+            with self.subTest(model=model):
+                args = parse_args(["train", "--recognizer", model, "--run", model, *options])
+                work = self.root / model
+                work.mkdir()
+                report = prepare_recognition_data(args, work)
+                self.assertEqual(report["sampling"]["epochs"][10], expected["epochs"][0])
+                self.assertEqual(report["sampling"]["isolation"], expected["isolation"])
+                (work / "run.json").write_text(json.dumps(report))
+                rows = list(training_samples(args, work))
+                self.assertEqual(len(rows), 5)
+                self.assertEqual(epoch_order(work, 11, len(rows)).shape, (32, 2))
 
     def test_mixed_holdout_conflicts_fail_before_sampling(self):
         path = self.data / "val/labels.jsonl"
@@ -144,36 +199,14 @@ class RecipeTests(unittest.TestCase):
         (work / "run.json").write_text(json.dumps(dict(sampling=info)))
         for epoch in (1, 2):
             order = epoch_order(work, epoch, 5)
-            self.assertEqual(set(order), set(range(5)))
-            self.assertEqual(sum(order >= 3), 2)
+            self.assertTrue(set(order) <= set(range(5)))
+            self.assertEqual(sum(order >= 3), 3)
         (work / "sampling/1.npy").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed"):
             epoch_order(work, 1, 5)
         (self.extra / "train.txt").write_text("c.png 桂A00002 普通蓝牌\n")
-        with self.assertRaisesRegex(ValueError, "Not enough disjoint"):
+        with self.assertRaisesRegex(ValueError, "No disjoint"):
             preview(args)
-
-    def test_difficulty_uses_training_only(self):
-        with self.file.open("a") as f:
-            f.write('[hard_examples]\nrecognizer="clearlpr"\nweight=5\n')
-        with patch("training.inference.RecognitionModel.read", return_value=("", None, 0)) as read:
-            info = preview(parse_args(["sample", *self.options()]))
-        self.assertEqual(read.call_count, 3)
-        self.assertEqual(info["hard_plates"], 3)
-        self.assertEqual(info["epochs"][0]["hard_draws"], 6)
-
-    def test_hard_examples_use_the_reference_resolution(self):
-        with self.file.open("a") as f:
-            f.write('[hard_examples]\nrecognizer="cnn_ctc"\nweight=5\n')
-        images = []
-        for mode in ("scene", "crop"):
-            args = parse_args(["sample", *self.options("--rectification", mode)])
-            with patch("training.inference.RecognitionModel.read", return_value=("", None, 0)) as read:
-                result = preview(args)
-                images.append(read.call_args_list[0].args[0])
-            self.assertEqual(result["rectification"], mode)
-            self.assertEqual(images[-1].shape, (48, 168, 3))
-        self.assertFalse(np.array_equal(*images))
 
     def test_metrics_separate_prefix_plate_and_unknown_color(self):
         meter = ProvinceMetrics()
@@ -191,7 +224,7 @@ class RecipeTests(unittest.TestCase):
     def augmented_recipe(self):
         with self.file.open("a") as f:
             f.write(
-                'max_province_share=1\n[scene]\nfraction=0.5\n[special]\ncharacters="A警"\n'
+                "[blur]\nprobability=1\n[lighting]\nprobability=1\n"
                 "[deformation]\nsegments=8\nhorizontal=0.2\nvertical=0.045\n"
                 "[jitter]\nprobability=1\nshift_pixels=2\ncorner_pixels=1\n"
             )
@@ -205,13 +238,29 @@ class RecipeTests(unittest.TestCase):
         second = preview(parse_args(["sample", *opts, "--epoch", "2"]))
         plan = prepare(parse_args(["sample", *opts]), self.data, self.root, [1, 2])
         self.assertEqual(second["epochs"], plan["epochs"][1:])
-        self.assertEqual(second["epochs"][0]["resampled"]["draws"], 6)
-        self.assertIn("crpd", second["quality_thresholds"]["dark"])
-        self.assertEqual(set(second["quality_thresholds"]["dark"]), set(second["sources"]))
+        self.assertEqual(second["epochs"][0]["draws"], 6)
+
+    def test_augmentation_replays_from_checkpoint_without_changing_order(self):
+        before = preview(parse_args(["sample", *self.options()]))
+        args = parse_args(["sample", *self.augmented_recipe()])
+        self.assertEqual(preview(args)["epochs"], before["epochs"])
+        self.assertTrue(enabled(args.recipe))
+        for name in ("baseline", "balanced"):
+            self.assertFalse(enabled(load_recipe(name)))
+        rng = np.random.default_rng(42)
+        images = rng.integers(0, 256, (6, 48, 168, 3), dtype=np.uint8)
+        ids = np.arange(len(images))
+        augment = Augmenter(args.recipe, args.seed, 1)
+        augment(images[:3].copy(), ids[:3])
+        state = augment.state()
+        remaining = augment(images[3:].copy(), ids[3:])
+        resumed = Augmenter(args.recipe, args.seed, 1, state)
+        np.testing.assert_array_equal(remaining, resumed(images[3:].copy(), ids[3:]))
+        self.assertFalse(np.array_equal(remaining, images[3:]))
 
     def check_trainers(self, opts):
         with redirect_stdout(io.StringIO()) as log:
-            main(["sample", *opts])
+            main(["sample", "--recognition-epochs", "1", *opts])
         expected = json.loads(log.getvalue())
         for model in INPUTS:
             with self.subTest(model=model), redirect_stdout(io.StringIO()):

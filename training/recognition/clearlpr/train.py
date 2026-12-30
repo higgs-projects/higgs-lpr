@@ -6,23 +6,21 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from itertools import batched
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
 from training import ALPHABET
 from training.data.manifest import crops
 from training.evaluation.metrics import ProvinceMetrics
-from training.sampling.augmentation import Augmenter, enabled
 from training.sampling.sampler import epoch_order
-from training.sampling.samples import training_samples
+from training.sampling.samples import read_batch, training_samples
 
 from .. import CLEARLPR_WEIGHTS, INPUTS, cpu_state
+from ..augmentation import Augmenter, enabled
 from ..color import fine_tune
 from ..images import inputs
 from ..labels import targets, truth
 from ..layers.color import class_weights, color_loss
-from ..samples import training_crops
 from ..sequence_metrics import sequence_counts
 from .net import ClearLPR, widen_context
 
@@ -58,15 +56,21 @@ def extract_features(model, samples, split):
     return [torch.cat(part) for part in zip(*batches)]
 
 
+def online_inputs(recipe):
+    return enabled(recipe) or bool(recipe and "province_cutmix" in recipe)
+
+
 def train(args, folder):
     device = args.recognition_device
     checkpoint = folder / CLEARLPR_WEIGHTS.name
     model = ClearLPR.restore(args.recognition_weights, device)
     if not args.color_only:
-        if enabled(args.recipe):
-            training = list(training_samples(args, folder.parent))
+        rows = training_samples(args, folder.parent)
+        if online_inputs(args.recipe):
+            training = list(rows)
         else:
-            training = extract_features(model, training_crops(args, folder.parent), "train")
+            size = INPUTS[args.recognizer].size
+            training = extract_features(model, ((p.read(size), p.number, p.color) for p in rows), "train")
         validation = extract_features(
             model,
             crops(
@@ -128,11 +132,10 @@ def validate(model, data, batch, *, by_province=False, by_sequence=False):
 
 
 def fit_heads(model, args, folder, train_data, val_data):
-    online = enabled(args.recipe)
+    online = online_inputs(args.recipe)
     if online:
         # Preserve the original head for the alignment term, even if the student is widened.
         reference_head = deepcopy(model.spatial).eval().requires_grad_(False)
-        labels = targets([row.number for row in train_data])
         colors = torch.tensor([row.color for row in train_data])
     else:
         slots, moments, reference, labels, colors = train_data
@@ -156,32 +159,34 @@ def fit_heads(model, args, folder, train_data, val_data):
     def features(order, epoch):
         if not online:
             for ids in order.split(args.recognition_batch):
-                yield ids, slots[ids].to(device), moments[ids].to(device), reference[ids].to(device)
+                yield ids, labels[ids], slots[ids].to(device), moments[ids].to(device), reference[ids].to(device)
             return
-        augment = Augmenter(args.recipe, args.seed, epoch)
+        augment = Augmenter(args.recipe, args.seed, epoch) if enabled(args.recipe) else None
         size = INPUTS[args.recognizer].size
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for ids in order.split(args.recognition_batch):
-                images = pool.map(lambda i: train_data[i].read(size), ids.tolist())
-                rgb = augment(np.stack(list(images))[:, :, :, ::-1].copy(), ids)
+            for rows in order.split(args.recognition_batch):
+                images, numbers, ids = read_batch(train_data, rows.numpy(), size, pool)
+                rgb = images[:, :, :, ::-1].copy()
+                if augment is not None:
+                    rgb = augment(rgb, ids)
                 # Only the context, classifier and colour head receive gradients.
                 with torch.no_grad():
                     visual, moments_batch = model.extract(inputs(rgb).to(device))
                     original = reference_head(visual)
-                yield ids, visual, moments_batch, original
+                yield ids, targets(numbers), visual, moments_batch, original
 
     for epoch in range(1, args.recognition_epochs + 1):
         model.color.train()
         order = (
-            torch.from_numpy(epoch_order(folder.parent, epoch, len(labels)))
+            torch.from_numpy(epoch_order(folder.parent, epoch, len(colors)))
             if args.recipe
-            else torch.randperm(len(labels))
+            else torch.randperm(len(colors))
         )
-        for indices, visual, moments_batch, original in features(order, epoch):
+        for indices, expected, visual, moments_batch, original in features(order, epoch):
             logits, color_logits = model.classify(visual, moments_batch)
             loss = joint_loss(
                 logits.reshape(-1, len(ALPHABET)),
-                labels[indices].flatten().to(device),
+                expected.flatten().to(device),
                 original.reshape(-1, len(ALPHABET)),
                 color_logits,
                 colors[indices],

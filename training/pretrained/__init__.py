@@ -5,7 +5,8 @@ from tempfile import NamedTemporaryFile
 from typing import NamedTuple
 from urllib.request import urlopen
 
-from training import MODELS, PRETRAINED, file_sha256
+from training import MODELS, file_sha256
+from training.detector import INITIAL_WEIGHTS as DETECTOR_WEIGHTS
 from training.recognition import CLEARLPR_WEIGHTS, CNN_CTC_WEIGHTS
 
 
@@ -20,7 +21,7 @@ GITHUB = "https://raw.githubusercontent.com/"
 WEIGHTS = {
     "detector": Weight(
         "YOLO26s-Pose",
-        PRETRAINED / "detector.pt",
+        DETECTOR_WEIGHTS,
         GITHUB
         + "we0091234/yolo26-plate/72fdaaf8b6b16115fa697f4c7f1bb101a34ae0c5/weights/yolo26s-plate-detect.pt",
         "edb14a054b36d3edc6dfc06f4a9f7fe78912b28504bfb5dd261576886c3aeb0f",

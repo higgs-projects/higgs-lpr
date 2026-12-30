@@ -22,7 +22,9 @@ soname=$(ldd "$pi/build/higgs-capture" | awk '/libonnxruntime.so/ && $2=="=>" {p
 install -m644 "$ort" "$target/lib/$soname"
 install -m755 "$pi"/build/{higgs-capture,higgs-export,higgs-manager} "$target/build/"
 install -m755 "$pi/camera.sh" "$target/"
-install -m644 "$repo/models/detector/pose26.onnx" "$target/models/detector/"
+detector_dir="$repo/models/detector"
+if [[ ! -e "$detector_dir" ]]; then detector_dir="$repo/models/reference/we0091234/pose26"; fi
+install -m644 "$detector_dir/pose26.onnx" "$target/models/detector/"
 install -m644 "$repo/models/recognition/clearlpr/recog_clearlpr.onnx" "$target/models/recognition/clearlpr/"
 install -d -o higgs-lpr -g higgs-lpr /mnt/ssd/{higgs,higgs/pending,higgs-exports}
 install -d -m750 -g higgs-lpr /etc/higgs-lpr

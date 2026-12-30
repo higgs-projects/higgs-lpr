@@ -28,6 +28,21 @@ class BundleTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_detector_reference_and_release_use_separate_paths(self):
+        (self.root / "selection.json").write_text("{}")
+        ref = self.root / "reference/we0091234/pose26"
+        release = self.root / "detector"
+        for folder in (ref, release):
+            folder.mkdir(parents=True)
+            model = folder / POSE
+            model.write_bytes(folder.name.encode())
+            (folder / "source.json").write_text(json.dumps({"artifacts": {POSE: file_sha256(model)}}))
+            self.assertEqual(detector_path(self.root), model)
+        (release / POSE).write_bytes(b"corrupt")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            detector_path(self.root)
+        self.assertEqual((ref / POSE).read_bytes(), b"pose26")
+
     def test_mobile_contract(self):
         cpp = (ROOT.parent / "apps/shared/inference/Core.hpp").read_text()
         for alphabet in (ALPHABET, SYMBOLS):

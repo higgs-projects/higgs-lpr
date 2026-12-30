@@ -36,15 +36,27 @@ class WeightChecks(unittest.TestCase):
 
     def test_reference_locations(self):
         for key, item in WEIGHTS.items():
-            if key != "detector":
-                self.assertEqual(item.path.parent.parent, MODELS / "reference")
-                meta = json.loads((item.path.parent / "source.json").read_bytes())
-                self.assertEqual(meta["checkpoint_sha256"], item.sha256)
-                if key in ("svtr", "lprnet"):
-                    self.assertEqual(meta["local_file"], item.path.name)
-                    self.assertEqual(meta["url"], item.url)
+            self.assertTrue(item.path.is_relative_to(MODELS / "reference"))
+            meta = json.loads((item.path.parent / "source.json").read_bytes())
+            self.assertEqual(meta["checkpoint_sha256"], item.sha256)
+            if key in ("svtr", "lprnet", "detector"):
+                self.assertEqual(meta["local_file"], item.path.name)
+            if key in ("svtr", "lprnet"):
+                self.assertEqual(meta["url"], item.url)
             if item.path.exists():
                 self.assertEqual(ensure(key), item.path)
+
+    def test_pose26_uses_upstream_checkpoint_for_training_and_export(self):
+        from training.detector import INITIAL_WEIGHTS
+        from training.pipeline import initial
+
+        path = ensure("detector")
+        self.assertEqual(path, MODELS / "reference/we0091234/pose26/pose26.pt")
+        self.assertEqual(INITIAL_WEIGHTS, path)
+        self.assertEqual(initial("detector", None), path)
+        source = json.loads((path.parent / "source.json").read_bytes())
+        self.assertEqual(source["action"], "reference")
+        self.assertEqual(source["export"]["action"], "export")
 
     def test_reject_bad_download_and_preserve_local_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch("training.pretrained.urlopen") as fetch:

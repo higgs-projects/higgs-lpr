@@ -20,7 +20,7 @@ from training.recognition.svtr import checkpoint
 
 class ResumeTests(unittest.TestCase):
     def test_cli_guards(self):
-        args = ["train", "--run", "new", "--recipe", "mixed", "--recognizer", "svtr"]
+        args = ["train", "--run", "new", "--recipe", "balanced", "--recognizer", "svtr"]
         for opts in (
             ["--resume-best"],
             ["--resume-from", "../old"],
@@ -43,7 +43,7 @@ class ResumeTests(unittest.TestCase):
         recipe = root / "recipe.toml"
         recipe.write_text(
             '[dataset]\ntask="recognition"\nseed=23\n[sampling]\n'
-            'strategy="province_balanced"\nsamples_per_epoch=6\nmax_extra_per_number=2\n'
+            'strategy="natural"\nsamples_per_epoch=6\n'
             "[deformation]\nsegments=8\nhorizontal=0.2\nvertical=0.045\n"
             "[jitter]\nprobability=0.5\nshift_pixels=2\ncorner_pixels=1\n"
         )

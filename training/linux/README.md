@@ -19,13 +19,13 @@ nvidia-smi
 
 ## 单模型训练
 
-首次训练只需[公开主库](../../training/data/README.md#从原包建库)。若数据放在其他目录，每次加载 `env.sh` 后重新导出 `PLATE_ROOT`，用 `training paths` 核对。准备好 CBLPRD 裁图后，可将 `--recipe baseline` 换成 `--recipe synthetic`。
+先准备[公开数据集](../../training/data/README.md#从原包建库)。若数据放在其他目录，每次加载 `env.sh` 后重新导出 `PLATE_ROOT`，用 `uv run --locked -m training paths` 核对。只使用实拍训练牌时，把下方配方换成 `baseline`。
 
 以 ClearLPR 为例。先看 `systemctl --user list-units 'higgs-lpr-*'` 和 `nvidia-smi`，确认卡 0 空闲，选择新的运行名。加 `start` 后由 systemd 在后台运行，去掉 `start` 就在前台执行。后台运行需确认 `loginctl show-user "$USER" -p Linger` 显示 `Linger=yes`，以便退出登录后继续训练。
 
 ```bash
 training/linux/run start 0 train clearlpr01 --recognizer clearlpr \
-  --recipe baseline --recognition-epochs 15 --recognition-batch 32
+  --recipe balanced --recognition-epochs 15 --recognition-batch 32
 tail -F training/output/clearlpr01.log
 ```
 

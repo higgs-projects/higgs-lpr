@@ -4,6 +4,8 @@ import json
 import random
 from collections import defaultdict
 
+import numpy as np
+
 from training.data.manifest import records, samples
 from training.sampling.sampler import check_pool
 
@@ -44,3 +46,33 @@ def training_samples(args, run):
         from training.data import cblprd
 
         yield from cblprd.samples(args.cblprd, run / "cblprd.jsonl")
+
+
+def splice_province(first, second, length):
+    """Keep the first glyph of A and the remaining glyphs of B, with a two-pixel seam."""
+    width = first.shape[1]
+    split = max(14, min(width - 24, round(width / length * 1.15)))
+    result = second.copy()
+    result[:, :split] = first[:, :split]
+    for x, weight in ((split - 1, 0.65), (split, 0.35)):
+        result[:, x] = first[:, x] * weight + second[:, x] * (1 - weight)
+    return result
+
+
+def read_batch(data, indices, size, pool):
+    """Read a slice of the saved order. A paired row changes both the pixels and target."""
+    rows = np.asarray(indices)
+    ids = rows if rows.ndim == 1 else rows[:, 0]
+
+    def read(row):
+        index, partner = (row, -1) if rows.ndim == 1 else row
+        item = data[index]
+        image, number = item.read(size), item.number
+        if partner >= 0:
+            other = data[partner]
+            image = splice_province(image, other.read(size), len(number))
+            number = number[0] + other.number[1:]
+        return image, number
+
+    images, numbers = zip(*pool.map(read, rows))
+    return np.stack(images), list(numbers), ids

@@ -7,6 +7,7 @@ from pathlib import Path
 from .data.paths import add_options, configure
 from .recognition import INITIAL_WEIGHTS, INPUTS
 from .sampling.recipe import configure as configure_recipe
+from .sampling.recipe import preset_names
 
 
 def positive_int(text):
@@ -18,7 +19,7 @@ def positive_int(text):
 
 def add_recipe_options(parser, *, preview=False):
     parser.add_argument(
-        "--recipe", required=preview, help="OCR sampling preset in training/recipes or .toml file"
+        "--recipe", required=preview, help=f"OCR sampling preset ({', '.join(preset_names())}) or .toml file"
     )
     parser.add_argument("--seed", type=int, help="override recipe seed (otherwise 3912)")
     parser.add_argument(
@@ -194,6 +195,8 @@ def parse_args(argv=None, *, output=None):
         if command == "sample":
             add_recipe_options(sub, preview=True)
             sub.add_argument("--epoch", type=positive_int, default=1)
+            sub.add_argument("--recognition-epochs", type=positive_int, default=15,
+                             help="total OCR epochs for the sampling schedule (default: 15)")
 
     args = parser.parse_args(argv)
     if hasattr(args, "run") and not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.run):

@@ -20,6 +20,21 @@
 
 [LPRNet](../pretrained/lprnet.py) 仅做单牌对照。SVTR-T 需先训练车牌分类头才能发布。详见[上游权重与校验](../../models/reference/README.md)。
 
+## 训练图像增强
+
+[采样器](../sampling/sampler.py)确定每轮图片顺序和省份拼接对象。[样本读取](../sampling/samples.py)按模型尺寸取图，拼接时同步修改号码。之后，三个模型共用[图像增强](augmentation.py)，在输入归一化前处理训练批次。
+
+两份内置配方默认关闭下列通用增强。需要时，在自己的配方 TOML 中添加相应段落。验证和测试始终读取未增强的图片。
+
+| 配置段 | 参数 | 效果 |
+| --- | --- | --- |
+| `[jitter]` | `probability`、`shift_pixels`、`corner_pixels` | 整体平移与四角扰动，单位为输入像素 |
+| `[deformation]` | `segments`、`horizontal`、`vertical` | 按样本索引和轮次轮换原图、水平形变、双向形变 |
+| `[blur]` | `probability` | 随机模拟运动模糊、失焦、降采样或 JPEG 压缩 |
+| `[lighting]` | `probability` | 随机模拟低照度噪声、过曝或局部高光 |
+
+增强不会改变抽样顺序。SVTR-T 的完整断点记录增强随机数状态，恢复后从中断的批次位置继续。
+
 ## 输入与解码
 
 - **取图**　各模型从[识别清单](../data/README.md)关联整车图，按标注四角校正到目标尺寸。
@@ -33,4 +48,4 @@
 | 常规训练 | [全网训练](train.py) · [ClearLPR 冻结特征](clearlpr/train.py) |
 | 导出与发布 | [导出 ONNX](export.py)核对 PyTorch 和 ONNX 的号码与底色，保留配套 `interface.json`，再[发布模型](../../models/README.md) |
 
-[训练指南](../README.md) · [评测口径](../../docs/research.md) · [整车 Demo](../../tests/README.md)
+[训练指南](../README.md) · [评测口径](../../docs/evaluation.md) · [整车 Demo](../../tests/README.md)
