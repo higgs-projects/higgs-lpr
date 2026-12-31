@@ -175,7 +175,7 @@ def paired_scores(folder):
 
 
 def snapshot(folder, now):
-    from .reports import evaluation
+    from .reports import evaluation, scene_scores
 
     meta = read(folder / "run.json")
     args = run_args(meta)
@@ -225,7 +225,12 @@ def snapshot(folder, now):
     if not tested and (folder / "scores").is_dir():
         tested = paired_scores(folder / "scores")
     status = evaluation(folder, meta, tested)
-    finished = status is not None and status["stage"] == "done"
+    independent = False
+    if status is None and not tested and completed >= goal and meta.get("artifacts"):
+        tested, reported = scene_scores(folder, meta, validation.get("selected"))
+        independent = bool(tested)
+        last = max(last, reported)
+    finished = independent or (status is not None and status["stage"] == "done")
     if text.endswith("finished") or finished or (folder / "evaluated").is_file():
         phase = "已完成"
     elif "Traceback (most recent call last)" in text or text.endswith("stopped on error"):
@@ -273,6 +278,7 @@ def snapshot(folder, now):
         current=current,
         batches=batches,
         tests=tested,
+        independent=independent,
         evaluation=status,
     )
 

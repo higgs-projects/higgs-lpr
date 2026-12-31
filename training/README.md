@@ -104,6 +104,8 @@ uv run --locked -m training evaluate --run both01
 
 运行 `uv run --locked -m training.monitor`，打开[本机看板](http://127.0.0.1:8765/)查看每轮进度、网络和评测。远端任务见[服务器看板](linux/README.md#在-macos-查看远端看板)。评测后可用 `uv run --locked -m training.monitor.diagnostic --limit 1` 在 CPU 上为一个模型生成诊断图。每个公开来源的每个子集最多抽 32 块，仅用于观察错例。
 
+在「历史训练 → 分库评测」查看独立评测结果。看板按最佳权重摘要和选中轮次关联同级 `scene-ocr-*/` 下的报告。目录中有 `plate.done` 且 7 个分区报告齐全时，已导出的单次训练显示「已完成」。Base 和 custom 仅供诊断。正式训练仍按验收流程判断完成状态。
+
 ## 快速验证
 
 此示例会在 CPU 上训练一轮。程序生成 12 张合成牌，训练、验证和测试各 4 张。Linux 先将 `PLATE_CJK_FONT` 和 `PLATE_LATIN_FONT` 设为中文及拉丁字体文件路径。

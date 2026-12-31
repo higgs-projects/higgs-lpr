@@ -103,6 +103,49 @@ class MonitorTests(unittest.TestCase):
         self.assertNotIn("private path", str(row))
         self.assertEqual(snapshot(self.folder, time.time() + 310)["phase"], "等待更新")
 
+    def test_independent_scene_reports(self):
+        digest = "a" * 64
+        self.meta.update(checkpoints={"recognition": digest}, artifacts={"recog_svtr.onnx": "b" * 64})
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        self.report["epochs"].append(dict(epoch=2, exact=90, plates=100))
+        (self.rec / "validation.json").write_text(json.dumps(self.report))
+        folder = self.root / "scene-ocr-22"
+        folder.mkdir()
+        for key in ("ccpd2019", "ccpd2020", "crpd", "cblprd", "weather", "custom", "base"):
+            item = dict(
+                source="ccpd2019" if key in ("weather", "base") else key,
+                partition=key, recognizer="svtr_plate", selected_epoch=1, checkpoint_sha256=digest,
+                evaluation=dict(version="ocr/v2", layout="annotated"),
+                total=dict(plates=100, exact=90, evaluated=97),
+            )
+            if key == "ccpd2019":
+                item["subsets"] = dict(blur=dict(plates=40, exact=32), tilt=dict(plates=60, exact=58))
+            path = folder / f"{key}.svtr_plate.json"
+            path.write_text(json.dumps(item))
+        future = time.time() + 3600
+        self.assertEqual(snapshot(self.folder, future)["phase"], "等待更新")
+        (folder / "plate.done").touch()
+        row = snapshot(self.folder, future)
+        self.assertEqual(row["phase"], "已完成")
+        self.assertTrue(row["independent"])
+        self.assertIsNone(row["evaluation"])
+        by_source = {r["source"]: r for r in row["tests"]}
+        self.assertEqual(len(by_source), 7)
+        self.assertEqual(by_source["ccpd2019"]["subsets"]["blur"], dict(plates=40, exact=32))
+        self.assertEqual(by_source["weather"]["plates"], 100)
+        self.assertEqual({k for k, r in by_source.items() if r["diagnostic"]}, {"base", "custom"})
+        self.assertNotIn(digest, str(row))
+        for invalid in (dict(checkpoint_sha256="c" * 64), dict(selected_epoch=2), dict(total={}), dict(limited=True)):
+            path.write_text(json.dumps({**item, **invalid}))
+            row = snapshot(self.folder, future)
+            self.assertEqual((row["tests"], row["phase"]), ([], "等待更新"))
+        path.write_text(json.dumps(item))
+        self.meta["args"]["formal"] = {"profile": "sample"}
+        (self.folder / "run.json").write_text(json.dumps(self.meta))
+        row = snapshot(self.folder, future)
+        self.assertFalse(row["independent"])
+        self.assertEqual(row["evaluation"]["stage"], "internal")
+
     def test_spatial_features_from_old_log_and_epoch_transition(self):
         self.meta.update(sampling={"real": 100, "synthetic": 20},
                          data={"recognition": {"train": {"plates": 80}, "val": {"plates": 90}}})

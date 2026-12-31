@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let names = {};
-const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", cblprd:"CBLPRD · 合成", internal:"内部测试", custom:"自采测试", weather:"CCPD2019 · Weather"};
+const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", cblprd:"CBLPRD · 合成验证", internal:"内部测试", custom:"自采测试", weather:"CCPD2019 · Weather", base:"CCPD2019 · Base（近似匹配）"};
 const fmt = n => n == null ? "—" : n.toLocaleString("en-US");
 const pct = n => n == null ? "—" : (n * 100).toFixed(2) + "%";
 const time = epoch => new Date(epoch * 1000).toLocaleTimeString("zh-CN", {hour12:false});
@@ -71,7 +71,7 @@ function card(r) {
     metrics.append(cell);
   }
   stat(cur?"训练轮次":"已验证轮次",(cur?.epoch??done)+" / "+r.goal);
-  stat(best?"最佳整牌 · 第 "+best.epoch+" 轮":"最佳整牌",best?pct(best.exact/best.plates):"—");
+  stat(best?"最佳验证整牌 · 第 "+best.epoch+" 轮":"最佳验证整牌",best?pct(best.exact/best.plates):"—");
   stat(speed!=null?"速度 · 块/秒":"最近验证整牌",speed!=null?speed.toFixed(1):last?pct(last.exact/last.plates):"—");
   if(speed!=null) stat("最近验证整牌",last?pct(last.exact/last.plates):"—");
   const config=[r.recipe && "配方 "+r.recipe,
@@ -100,6 +100,8 @@ function card(r) {
     line.append(element("span","",evaluationLabel(r)),element("span","","已出报告 "+r.tests.length+" / "+e.order.length));
     box.append(line);
     if(e.seen!=null) track("本库进度",e.seen,e.budget);
+  } else if (r.independent) {
+    box.append(element("p","muted","独立评测已完成 · "+r.tests.length+" 个分区 · 标注裁图整牌识别率"));
   } else if (r.phase==="评测中" || r.tests.length) {
     box.append(element("p","muted","已出报告 "+r.tests.length+" 项"));
   } else {
@@ -264,8 +266,8 @@ function details(){
       const current=live && e?.stage===key;
       const state=data?"已完成":current?e.seen!=null?"进行中 · "+pct(e.seen/e.budget):"评测中":"待评测";
       const t=data || (current && e.seen?{exact:e.exact,plates:e.seen}:null);
-      const overall=[sources[key]||"内部基线复测",state,t?(data?"":"暂时 ")+pct(t.exact/t.plates):"—",
-        t?fmt(t.exact)+" / "+fmt(t.plates):"—",data?fmt(needed(data))+" 块":"—"];
+      const overall=[sources[key]||"内部基线复测",data?.diagnostic?"仅诊断":state,t?(data?"":"暂时 ")+pct(t.exact/t.plates):"—",
+        t?fmt(t.exact)+" / "+fmt(t.plates):"—",data && !data.diagnostic?fmt(needed(data))+" 块":"—"];
       const parts=Object.entries(data?.subsets||{}).map(([label,a])=>[
         (sources[key]||key)+" / "+label,"子集",pct(a.plates?a.exact/a.plates:null),
         fmt(a.exact)+" / "+fmt(a.plates), "—"
@@ -316,7 +318,7 @@ function render(changed=false){
   if(!$("analysis").hidden) showAnalysis(active);
   if(active.published) return;
   if(!$("network").hidden) showNetwork(active);
-  if(changed || (previous?.phase!==active.phase && active.phase==="评测中")) {
+  if(changed || (previous?.phase!==active.phase && (active.phase==="评测中" || active.independent))) {
     tab=["已完成","评测中"].includes(active.phase)?"tests":"epochs";
     $("period").value=active.current?"live":"epochs";
   }
