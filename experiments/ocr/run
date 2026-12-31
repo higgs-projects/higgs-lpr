@@ -15,6 +15,12 @@ exec 9>"$locks/$uuid.lock"
 flock -n 9 || exit 2
 exec 8>"$out/queue.lock"
 flock -n 8 || exit 2
+# Only this queue owns these files. Never share across restarts or different snapshots.
+unset HIGGS_QUEUE_CACHE
+if [[ ${HIGGS_CROP_CACHE_MIB:-0} =~ ^[1-9][0-9]*$ ]] && cache_dir=$(mktemp -d /dev/shm/higgs-ocr.XXXXXXXX); then
+    export HIGGS_QUEUE_CACHE="$cache_dir"
+    trap 'rm -f -- "$cache_dir"/*.bgr; rmdir -- "$cache_dir"' EXIT
+fi
 export CUDA_VISIBLE_DEVICES="$uuid" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD"
 python="${STUDY_PYTHON:-$PWD/.venv/bin/python}"

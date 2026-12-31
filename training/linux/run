@@ -13,7 +13,11 @@ case "${1:-}" in
     start)
         shift
         [[ ${1:-} =~ ^(0|[1-9][0-9]*)$ ]] || { echo 'start requires a GPU index' >&2; exit 2; }
-        exec systemd-run --user --collect --unit="higgs-lpr-gpu-$1" \
+        options=(--user --collect --unit="higgs-lpr-gpu-$1")
+        for key in HIGGS_CROP_CACHE_MIB HIGGS_PREFETCH HIGGS_CROP_WARMUP; do
+            if [[ -n ${!key:-} ]]; then options+=("--setenv=$key=${!key}"); fi
+        done
+        exec systemd-run "${options[@]}" \
             --setenv="PLATE_ROOT=$PLATE_ROOT" "$PWD/training/linux/run" "$@"
         ;;
 esac

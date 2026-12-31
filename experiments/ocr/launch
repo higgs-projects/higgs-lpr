@@ -12,7 +12,11 @@ cd "$out/../../.."
 [[ -x "$PWD/.venv/bin/python" ]] || exit 2
 busy=$(nvidia-smi -i "$gpu" --query-compute-apps=pid --format=csv,noheader)
 [[ -z "$busy" ]] || { echo "GPU $gpu busy"; exit 1; }
-exec systemd-run --user --collect --unit="higgs-$(basename "$out")" --property=CPUQuota=400% \
+options=(--user --collect --unit="higgs-$(basename "$out")")
+for key in HIGGS_CROP_CACHE_MIB HIGGS_PREFETCH HIGGS_CROP_WARMUP; do
+    if [[ -n ${!key:-} ]]; then options+=("--setenv=$key=${!key}"); fi
+done
+exec systemd-run "${options[@]}" --property=CPUQuota=400% \
  --property=IOSchedulingClass=idle --setenv="PLATE_ROOT=$root" --setenv="STUDY_OUTPUT=$out" \
  --setenv="HIGGS_LOCKS=$PWD/training/output/.locks" --setenv="STUDY_PYTHON=$PWD/.venv/bin/python" \
  /usr/bin/nice -n 12 /bin/bash "$out/source/experiments/ocr/run" "$gpu"

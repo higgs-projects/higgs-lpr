@@ -49,6 +49,18 @@ CUDA_VISIBLE_DEVICES=0 uv run --locked -m training train --target recognition --
 
 这里使用第 0 张卡。需要后台运行或两张卡各跑一个模型时，用 [Linux 启动脚本](linux/README.md#单模型训练)，为不同任务指定不同运行名。
 
+#### 裁图缓存和预取
+
+CUDA 识别训练默认在 CPU 上预取下一批。Linux 能读取可用内存时，每个进程将可用量扣除 4 GiB 后的 20% 用作裁图缓存，最多 8 GiB。训练和验证共用这份预算。CPU 和 MPS 默认关闭加速。
+
+| 启动命令前可加的选项 | 作用 |
+| --- | --- |
+| `HIGGS_CROP_CACHE_MIB=4096` | 手动指定 4 GiB 主机内存上限，设为 0 关闭缓存 |
+| `HIGGS_PREFETCH=1` | 异步准备下一批，设为 0 关闭 |
+| `HIGGS_CROP_WARMUP=1` | 首轮前填充缓存，增加启动时间。默认随读取逐步填充 |
+
+单次训练退出时释放缓存。[Linux 实验队列](../experiments/ocr/README.md#跨组复用裁图)还可在多组之间复用。缓存只保存模型输入尺寸的未增强裁图，省份拼接和随机增强仍逐批执行。ClearLPR 冻结主干且无需在线增强时继续使用特征缓存。
+
 ### 单模型评测
 
 ```bash

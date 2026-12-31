@@ -2,7 +2,6 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from itertools import batched
 from math import ceil
 from time import monotonic
 
@@ -12,7 +11,7 @@ from training import COLORS
 from training.data.manifest import samples
 from training.evaluation.metrics import ProvinceMetrics
 from training.sampling.sampler import epoch_order
-from training.sampling.samples import read_batch, training_samples
+from training.sampling.samples import training_samples
 
 from . import CHECKPOINT_FILES, INPUTS, checkpoint
 from .augmentation import Augmenter, enabled
@@ -22,15 +21,16 @@ from .labels import decode, targets
 from .layers import ctc
 from .layers.color import class_weights, color_loss
 from .layers.ctc import sequence_loss
+from .loading import CropReader, training_readers
 from .networks import RECOGNITION_MODELS
 from .svtr.guidance import SemanticGuidance
 
 
-def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
+def batches(data, batch, device, pool, spec, *, indices=None, augment=None, reader=None, prefetch=False):
     if indices is None:
         indices = range(len(data))
-    for group in batched(indices, batch):
-        images, numbers, ids = read_batch(data, group, spec.size, pool)
+    source = reader if reader is not None else CropReader(data, spec.size)
+    for images, numbers, ids in source.batches(indices, batch, pool, prefetch=prefetch):
         labels = torch.tensor([data[i].color for i in ids])
         if augment is not None:
             images = augment(images, ids, labels)
@@ -143,6 +143,7 @@ def fit(model, args, folder):
 
     best = max(map(selection, report["epochs"]), default=(-1, -1))
     restart = report.get("restart", {})
+    train_reader, val_reader, prefetch = training_readers(device, spec.size, training, validation)
     with ThreadPoolExecutor(max_workers=4) as pool:
         for epoch in range(len(report["epochs"]) + 1, args.recognition_epochs + 1):
             model.train()
@@ -160,7 +161,15 @@ def fit(model, args, folder):
                 augment = Augmenter(args.recipe, args.seed, epoch, rng_state)
                 rng_state = None
             for images, numbers, colors in batches(
-                training, batch, device, pool, spec, indices=order[seen:], augment=augment
+                training,
+                batch,
+                device,
+                pool,
+                spec,
+                indices=order[seen:],
+                augment=augment,
+                reader=train_reader,
+                prefetch=prefetch,
             ):
                 # Leave colour BatchNorm statistics and optimizer state untouched without labels.
                 model.color.train(bool((colors >= 0).any()))
@@ -218,7 +227,10 @@ def fit(model, args, folder):
                     )
             scheduler.step()
             metrics = validate(
-                model, batches(validation, batch, device, pool, spec), spec, by_province=bool(args.recipe)
+                model,
+                batches(validation, batch, device, pool, spec, reader=val_reader, prefetch=prefetch),
+                spec,
+                by_province=bool(args.recipe),
             )
             row = dict(
                 epoch=epoch,

@@ -13,7 +13,7 @@ from training import ALPHABET
 from training.data.manifest import crops
 from training.evaluation.metrics import ProvinceMetrics
 from training.sampling.sampler import epoch_order
-from training.sampling.samples import read_batch, training_samples
+from training.sampling.samples import training_samples
 
 from .. import CLEARLPR_WEIGHTS, INPUTS
 from ..augmentation import Augmenter, enabled
@@ -21,6 +21,7 @@ from ..color import fine_tune
 from ..images import inputs
 from ..labels import targets, truth
 from ..layers.color import class_weights, color_loss
+from ..loading import training_readers
 from ..sequence_metrics import sequence_counts
 from .net import ClearLPR, widen_context
 
@@ -137,6 +138,9 @@ def fit_heads(model, args, folder, train_data, val_data):
         # Preserve the original head for the alignment term, even if the student is widened.
         reference_head = deepcopy(model.spatial).eval().requires_grad_(False)
         colors = torch.tensor([row.color for row in train_data])
+        reader, _, prefetch = training_readers(
+            args.recognition_device, INPUTS[args.recognizer].size, train_data
+        )
     else:
         slots, moments, reference, labels, colors = train_data
     device = args.recognition_device
@@ -168,10 +172,10 @@ def fit_heads(model, args, folder, train_data, val_data):
                 )
             return
         augment = Augmenter(args.recipe, args.seed, epoch) if enabled(args.recipe) else None
-        size = INPUTS[args.recognizer].size
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for rows in order.split(args.recognition_batch):
-                images, numbers, ids = read_batch(train_data, rows.numpy(), size, pool)
+            for images, numbers, ids in reader.batches(
+                order.numpy(), args.recognition_batch, pool, prefetch=prefetch
+            ):
                 batch_colors = colors[ids]
                 if augment is not None:
                     images = augment(images, ids, batch_colors)
