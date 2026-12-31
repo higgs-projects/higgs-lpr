@@ -24,6 +24,9 @@ OPTIONS = {
     "weights": ("recognition-weights", str),
     "width": ("recognition-width", int),
     "svtr_guidance": ("svtr-guidance", bool),
+    "full_network": ("full-network", bool),
+    "learning_rate": ("learning-rate", float),
+    "prefer_earlier": ("prefer-earlier", bool),
     "ctc_scratch": ("ctc-scratch", bool),
 }
 
@@ -37,9 +40,22 @@ def dataset_options(opts):
 
 
 def resolve(opts, output):
-    path = Path(opts.profile).expanduser()
+    args, raw = load_profile(
+        opts.profile, opts.run, output, device=opts.device, dataset=dataset_options(opts)
+    )
+    args.formal = dict(
+        profile=Path(opts.profile).with_suffix(".toml").name,
+        sha256=hashlib.sha256(raw).hexdigest(),
+        score_set=opts.score_set,
+    )
+    return args, raw
+
+
+def load_profile(profile, run, output, *, device=None, dataset=()):
+    """Resolve a training profile without triggering evaluation, acceptance or publication."""
+    path = Path(profile).expanduser()
     if path.suffix != ".toml":
-        if path.name != opts.profile or not path.name:
+        if path.name != str(profile) or not path.name:
             raise ValueError("Specify a profile name or a TOML file")
         path = ROOT / "configs" / (path.name + ".toml")
     raw = path.read_bytes()
@@ -48,13 +64,13 @@ def resolve(opts, output):
     unknown = config.keys() - OPTIONS.keys()
     if missing or unknown:
         raise ValueError(f"Invalid training profile: missing {sorted(missing)}, unknown {sorted(unknown)}")
-    argv = ["train", "--target", "recognition", "--run", opts.run, *dataset_options(opts)]
+    argv = ["train", "--target", "recognition", "--run", run, *dataset]
     for key, value in config.items():
         option, kind = OPTIONS[key]
         if type(value) is not kind or (kind is str and not value.strip()):
             raise ValueError(f"Invalid {key} in {path}")
-        if key == "device" and opts.device:
-            value = opts.device
+        if key == "device" and device:
+            value = device
         if key == "weights" or (key == "recipe" and value.endswith(".toml")):
             value = (path.parent / Path(value).expanduser()).resolve()
         if kind is bool:
@@ -65,7 +81,6 @@ def resolve(opts, output):
     if "color_epochs" in config:
         argv.append("--color")
     args = parse_args(argv, output=output)
-    args.formal = dict(profile=path.name, sha256=hashlib.sha256(raw).hexdigest(), score_set=opts.score_set)
     return args, raw
 
 
@@ -94,7 +109,11 @@ def measure(folder, opts, root, roles):
         if not path.is_file():
             print("Evaluating", key, flush=True)
             result = benchmark(
-                root, key, folder / "models", recognizer=net, by_province=True,
+                root,
+                key,
+                folder / "models",
+                recognizer=net,
+                by_province=True,
                 on_progress=EvaluationProgress(folder, key),
             )
             write_json(path, result)
@@ -162,7 +181,7 @@ def run(opts, output):
                 )
         args.formal["audit"] = limits
 
-        run_pipeline(args, check_data(args))
+        run_pipeline(args, check_data(args), output=output)
         (folder / "formal.toml").write_bytes(raw)
     roles = targets(read(folder / "run.json"), getattr(opts, "target", None))
     root = settings(opts.config, root=opts.root).root

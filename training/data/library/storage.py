@@ -43,7 +43,7 @@ class ArchiveImage:
         if self.source == "cblprd":
             if self.split not in ("train", "val"):
                 raise ValueError("Expected a synthetic train or val image")
-            folder = folder / "crops" / self.split
+            folder = folder / self.split
         return folder / "images" / self.digest[:2] / (self.digest + ".jpg")
 
     def read_bytes(self):
@@ -101,11 +101,11 @@ def _crop_members(index, mtime_ns):
 
 
 def crop_input(root, path, split, digest):
-    if not digest or path.exists() or root.parts[-3:] != ("datasets", "cblprd", "crops"):
+    if not digest or path.exists() or root.parts[-2:] != ("datasets", "cblprd"):
         return path
-    index = root.parent / "index.jsonl"
+    index = root / "index.jsonl"
     member = _crop_members(index, index.stat().st_mtime_ns)[split, digest]
-    ref = ArchiveImage(root.parents[2] / "originals", "cblprd", member, digest, split)
+    ref = ArchiveImage(root.parents[1] / "originals", "cblprd", member, digest, split)
     if ref.local_path() != path:
         raise ValueError("Unexpected CBLPRD crop path")
     return ref

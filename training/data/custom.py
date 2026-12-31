@@ -102,8 +102,8 @@ def manifests(root):
             yield path
 
 
-def reserve(root, reserved, color_roots, *, crpd_crops=None):
-    """Read all holdouts before taking any training samples."""
+def reserve(root, reserved, color_roots):
+    """Protect personal test records and colour validation labels."""
     if root is not None and not root.is_dir():
         raise ValueError(f"Missing custom directory: {root}")
     blocked, seen = reserved
@@ -119,10 +119,6 @@ def reserve(root, reserved, color_roots, *, crpd_crops=None):
             if plate.get("number_sha256"):
                 color_ids.add(plate["number_sha256"])
 
-    if crpd_crops and crpd_crops.is_dir():
-        for split in ("val", "test"):
-            for _, row in records(crpd_crops, split):
-                protect(row)
     for folder in set(color_roots) - {None}:
         if (folder / "val/labels.jsonl").is_file():
             for _, row in records(folder, "val"):

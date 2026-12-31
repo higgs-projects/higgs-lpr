@@ -1,4 +1,4 @@
-"""Full training of CNN-CTC and SVTR-T using the same sample protocol."""
+"""Full-network training of CNN+CTC, ClearLPR and SVTR-T."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -6,7 +6,6 @@ from itertools import batched
 from math import ceil
 from time import monotonic
 
-import numpy as np
 import torch
 
 from training import COLORS
@@ -15,19 +14,16 @@ from training.evaluation.metrics import ProvinceMetrics
 from training.sampling.sampler import epoch_order
 from training.sampling.samples import read_batch, training_samples
 
-from . import CHECKPOINT_FILES, INPUTS
+from . import CHECKPOINT_FILES, INPUTS, checkpoint
 from .augmentation import Augmenter, enabled
-from .cnn_ctc.net import CNNCTC
 from .color import fine_tune
-from .labels import decode
+from .images import model_inputs
+from .labels import decode, targets
 from .layers import ctc
 from .layers.color import class_weights, color_loss
 from .layers.ctc import sequence_loss
-from .svtr import checkpoint
+from .networks import RECOGNITION_MODELS
 from .svtr.guidance import SemanticGuidance
-from .svtr.net import SVTR
-
-MODELS = {"cnn_ctc": CNNCTC, "svtr": SVTR}
 
 
 def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
@@ -35,11 +31,10 @@ def batches(data, batch, device, pool, spec, *, indices=None, augment=None):
         indices = range(len(data))
     for group in batched(indices, batch):
         images, numbers, ids = read_batch(data, group, spec.size, pool)
-        if augment is not None:
-            images = augment(images, ids)
-        pixels = torch.from_numpy(np.stack([ctc.normalize(im) for im in images])).contiguous()
         labels = torch.tensor([data[i].color for i in ids])
-        yield pixels.to(device), numbers, labels
+        if augment is not None:
+            images = augment(images, ids, labels)
+        yield model_inputs(images, spec, device), numbers, labels
 
 
 @torch.inference_mode()
@@ -87,15 +82,23 @@ def fit(model, args, folder):
     if guidance is not None:
         params.extend(guidance.parameters())
         warmup = min(1000, ceil(budget / batch))
-    lr = 0.0005 if key == "svtr" else (0.001 if args.ctc_scratch else 0.0001)
+    rates = {"svtr": 0.0005, "cnn_ctc": 0.001 if args.ctc_scratch else 0.0001, "clearlpr": 0.00003}
+    lr = args.learning_rate or rates[key]
     optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=0.05 if key == "svtr" else 0.005)
     recovery = {}
-    if getattr(args, "resume_from", None):
+    if getattr(args, "_restart", False) and (folder / "last.pt").exists():
+        recovery = dict(parent=folder.parent.name, mode="full", files={})
+    elif getattr(args, "resume_from", None):
         recovery = json.loads((folder.parent / "run.json").read_bytes())["recovery"]
         for group in optimizer.param_groups:
             group["initial_lr"] = lr
+    constant = getattr(args, "svtr_constant_lr", False)
+    # Equal endpoints keep the rate fixed and preserve the checkpoint's epoch cursor.
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, args.recognition_epochs, eta_min=lr / 10, last_epoch=recovery.get("after_epoch", 0) - 1
+        optimizer,
+        args.recognition_epochs,
+        eta_min=lr if constant else lr / 10,
+        last_epoch=recovery.get("after_epoch", 0) - 1,
     )
     report = dict(
         network=type(model).__name__,
@@ -109,6 +112,10 @@ def fit(model, args, folder):
         color_counts={name: int((labels == i).sum()) for i, name in enumerate(COLORS)},
         epochs=[],
     )
+    if key != "svtr":
+        report.update(recognizer=key, prefer_earlier=args.prefer_earlier)
+    if constant:
+        report.update(lr_schedule="constant", warmup_steps=0)
     if guidance is not None:
         report["guidance"] = dict(
             train_only=sum(p.numel() for p in guidance.parameters()),
@@ -118,7 +125,7 @@ def fit(model, args, folder):
             guidance_weight=1.0,
         )
     print(key, "training", report, flush=True)
-    resumable = key == "svtr" and bool(args.recipe)
+    resumable = bool(args.recipe)
     seen, total_loss, elapsed = 0, 0.0, 0.0
     rng_state = None
     if recovery:
@@ -130,12 +137,17 @@ def fit(model, args, folder):
         checkpoint.save(
             folder, model, guidance, optimizer, scheduler, report, seen, total_loss, elapsed, rng_state
         )
-    best = max(((r["exact"], r["correct_color"]) for r in report["epochs"]), default=(-1, -1))
+
+    def selection(row):
+        return row["exact"], 0 if args.prefer_earlier else row["correct_color"]
+
+    best = max(map(selection, report["epochs"]), default=(-1, -1))
     restart = report.get("restart", {})
     with ThreadPoolExecutor(max_workers=4) as pool:
         for epoch in range(len(report["epochs"]) + 1, args.recognition_epochs + 1):
             model.train()
             start = monotonic() - elapsed
+            rate = optimizer.param_groups[0]["lr"]
             order = (
                 epoch_order(folder.parent, epoch, len(training))
                 if args.recipe
@@ -167,7 +179,12 @@ def fit(model, args, folder):
                     ocr = 0.1 * sequence_loss(logits, numbers).to(device) + guidance.loss(sequence, numbers)
                 else:
                     logits, scores = model(images)
-                    ocr = sequence_loss(logits, numbers).to(device)
+                    if spec.ctc:
+                        ocr = sequence_loss(logits, numbers).to(device)
+                    else:
+                        ocr = torch.nn.functional.cross_entropy(
+                            logits.flatten(0, 1), targets(numbers).flatten().to(device)
+                        )
                 loss = ocr + 0.2 * color_loss(scores, colors, weights)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(params, 2.0, error_if_nonfinite=True)
@@ -187,7 +204,7 @@ def fit(model, args, folder):
                         monotonic() - start,
                         augment.state() if augment else None,
                     )
-                if seen == batch * 10 or seen % (batch * 100) == 0:
+                if seen in (batch, batch * 10, budget) or seen % (batch * 100) == 0:
                     speed = seen / (monotonic() - start)
                     print(
                         key,
@@ -206,13 +223,14 @@ def fit(model, args, folder):
             row = dict(
                 epoch=epoch,
                 trained=seen,
+                lr=rate,
                 loss=total_loss / seen,
                 seconds=round(monotonic() - start, 2),
                 **metrics,
             )
             report["epochs"].append(row)
             print(key, {k: v for k, v in row.items() if k != "provinces"}, flush=True)
-            score = metrics["exact"], metrics["correct_color"]
+            score = selection(metrics)
             if score > best:
                 best = score
                 report["selected"] = epoch
@@ -227,7 +245,7 @@ def fit(model, args, folder):
 
 def train(args, folder):
     name = args.recognizer
-    cls = MODELS[name]
+    cls = RECOGNITION_MODELS[name]
     spec = INPUTS[name]
     path = folder / CHECKPOINT_FILES[name]
     initial = args.recognition_weights

@@ -60,6 +60,35 @@ class MonitorTests(unittest.TestCase):
         (self.folder / "acceptance.json").write_text('{"status":"awaiting_review"}')
         self.assertEqual(runs(self.root)[0]["phase"], "已完成")
 
+    def test_nested_profiles_and_existing_queue(self):
+        from training.monitor import run_folder
+
+        group = self.root / "queue"
+        group.mkdir()
+        nested = group / "cnn_ctc-A"
+        nested.mkdir()
+        legacy = dict(study=dict(epochs=15, batch=128, models=["cnn_ctc"], seed=3912),
+                      recognizer="cnn_ctc", arm="A", sampling={"samples_per_epoch": 262144})
+        (nested / "run.json").write_text(json.dumps(legacy))
+        (group / "cnn_ctc-A.log").write_text("cnn_ctc A 7 256000 / 262144 loss=0.00485 303.7 plates/s\n")
+        active = next(row for row in runs(self.root) if row["run"] == "queue~cnn_ctc-A")
+        self.assertEqual((active["goal"], active["batch"], active["phase"]), (15, 128, "训练中"))
+        self.assertEqual(active["current"]["seen"], 256000)
+        self.assertEqual(active["current"]["epoch"], 7)
+        self.assertEqual(run_folder(self.root, active["run"]), nested)
+        self.assertIsNone(run_folder(self.root, "../queue~cnn_ctc-A"))
+        (self.root / "link").symlink_to(group, target_is_directory=True)
+        self.assertIsNone(run_folder(self.root, "link~cnn_ctc-A"))
+        (nested / "run.json").write_text(json.dumps(self.meta))
+        (nested / "trained").touch()
+        (nested / "scores").mkdir()
+        (nested / "scores/crpd.json").write_text(json.dumps(dict(metrics=[["汇总", "全部", 3, 0, 0, 0, 66.66667]])))
+        self.assertEqual(snapshot(nested, time.time())["phase"], "评测中")
+        (nested / "evaluated").touch()
+        result = snapshot(nested, time.time())
+        self.assertEqual(result["phase"], "已完成")
+        self.assertEqual(result["tests"], [dict(source="crpd", plates=3, exact=2)])
+
     def test_live_progress_and_expiry(self):
         self.log.write_text(
             "private path\nsvtr 1 32 / 64 loss=0.21234 33.1 plates/s\n"

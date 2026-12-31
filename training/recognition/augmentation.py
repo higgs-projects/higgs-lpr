@@ -79,12 +79,38 @@ def view(image, kind, rng, *, segments, horizontal, vertical):
     )
 
 
+def noise_sharpen(image, rng):
+    if rng.random() < 0.5:
+        noise = rng.normal(0, rng.uniform(2, 9), image.shape)
+        return np.clip(image + noise, 0, 255).astype(np.uint8)
+    k = rng.uniform(0.3, 0.9)
+    return cv2.addWeighted(image, 1 + k, cv2.GaussianBlur(image, (3, 3), 0.8), -k, 0)
+
+
+def photometric(image, rng):
+    kind = rng.integers(3)
+    if kind == 0:
+        return 255 - image
+    if kind == 1:
+        return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)[..., None]
+    gains = rng.uniform(0.75, 1.25, (1, 1, 3))
+    return np.clip(image * gains + rng.uniform(-12, 12), 0, 255).astype(np.uint8)
+
+
+EFFECTS = {
+    "blur": (blur, 581),
+    "lighting": (lighting, 582),
+    "noise_sharpen": (noise_sharpen, 594),
+    "photometric": (photometric, 593),
+}
+
+
 def enabled(recipe):
-    return bool(recipe and any(k in recipe for k in ("deformation", "jitter", "blur", "lighting")))
+    return bool(recipe and recipe.keys() & (EFFECTS.keys() | {"deformation", "jitter"}))
 
 
 class Augmenter:
-    """Independent RNG streams per epoch. SVTR checkpoints preserve their positions."""
+    """Independent RNG streams per epoch. Full-network checkpoints preserve their positions."""
 
     def __init__(self, recipe, seed, epoch, state=None):
         self.deformation = recipe.get("deformation")
@@ -94,7 +120,7 @@ class Augmenter:
         self.crop_rng = np.random.default_rng([seed, epoch])
         self.effects = [
             (op, recipe[key]["probability"], np.random.default_rng([seed, epoch, stream]))
-            for key, op, stream in (("blur", blur, 581), ("lighting", lighting, 582))
+            for key, (op, stream) in EFFECTS.items()
             if key in recipe
         ]
         self.streams = [self.shape_rng, self.crop_rng, *(item[2] for item in self.effects)]
@@ -105,7 +131,7 @@ class Augmenter:
     def state(self):
         return tuple(rng.bit_generator.state for rng in self.streams)
 
-    def __call__(self, frames, ids):
+    def __call__(self, frames, ids, colors=None):
         # Callers supply a fresh batch, never a writable slice of the pixel cache.
         if self.jitter:
             frames = jitter_crops(frames, self.crop_rng, **self.jitter)
@@ -116,4 +142,9 @@ class Augmenter:
         for transform, probability, rng in self.effects:
             for i in np.flatnonzero(rng.random(len(frames)) < probability):
                 frames[i] = transform(frames[i], rng)
+                # Only the number remains a reliable target after a colour change.
+                if transform is photometric:
+                    if colors is None:
+                        raise ValueError("Photometric augmentation requires batch colour labels")
+                    colors[i] = -1
         return frames

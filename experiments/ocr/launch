@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Launch only from the staged copy. The snapshot location identifies its own checkout.
+set -euo pipefail
+umask 077
+gpu=${1:?specify a GPU index}
+[[ $gpu =~ ^(0|[1-9][0-9]*)$ ]] || exit 2
+: "${PLATE_ROOT:?set PLATE_ROOT to the dataset root}"
+root=$(realpath -e "$PLATE_ROOT")
+out=$(realpath "$(dirname "$(realpath "$0")")/../../..")
+[[ -f "$out/source/experiments/ocr/study.py" && -d "$root" ]] || exit 2
+cd "$out/../../.."
+[[ -x "$PWD/.venv/bin/python" ]] || exit 2
+busy=$(nvidia-smi -i "$gpu" --query-compute-apps=pid --format=csv,noheader)
+[[ -z "$busy" ]] || { echo "GPU $gpu busy"; exit 1; }
+exec systemd-run --user --collect --unit="higgs-$(basename "$out")" --property=CPUQuota=400% \
+ --property=IOSchedulingClass=idle --setenv="PLATE_ROOT=$root" --setenv="STUDY_OUTPUT=$out" \
+ --setenv="HIGGS_LOCKS=$PWD/training/output/.locks" --setenv="STUDY_PYTHON=$PWD/.venv/bin/python" \
+ /usr/bin/nice -n 12 /bin/bash "$out/source/experiments/ocr/run" "$gpu"

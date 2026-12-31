@@ -1,0 +1,50 @@
+seed = 3912
+epochs = 15
+batch = 128
+device = "cuda"
+prefer_earlier = true
+partitions = ["custom", "ccpd2020", "crpd", "cblprd", "weather", "ccpd2019"]
+
+[models.cnn_ctc]
+learning_rate = 0.0001
+
+[models.clearlpr]
+full_network = true
+learning_rate = 0.00003
+
+# Each arm selects a template and optional recipe sections. No implicit inheritance.
+[templates.real]
+preset = "baseline"
+
+[templates.mixed]
+preset = "balanced"
+remove = ["province_cutmix"]
+
+[arms]
+A = { template = "real", add = [] }
+B = { template = "mixed", add = [], control = "A" }
+C = { template = "mixed", add = ["province_color"], control = "B" }
+D = { template = "mixed", add = ["photometric"], control = "B" }
+E = { template = "mixed", add = ["jitter"], control = "B" }
+F = { template = "mixed", add = ["blur", "lighting", "noise_sharpen"], control = "B" }
+G = { template = "mixed", add = ["province_color", "photometric", "jitter", "blur", "lighting", "noise_sharpen"], control = "B" }
+
+[options.province_color]
+alpha = 0.35
+
+[options.photometric]
+probability = 0.45
+
+[options.jitter]
+probability = 0.50
+shift_pixels = 1.5
+corner_pixels = 1.0
+
+[options.blur]
+probability = 0.20
+
+[options.lighting]
+probability = 0.15
+
+[options.noise_sharpen]
+probability = 0.15

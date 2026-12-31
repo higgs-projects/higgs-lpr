@@ -110,8 +110,7 @@ def build(root, lists):
         for key in ARCHIVES:
             catalog(cache, root / "originals", dest, key, lists)
         # Generate the synthetic split lists even on ZIP-only hosts.
-        synthetic = dest / "datasets/cblprd"
-        crop_manifests(root, synthetic / "index.jsonl", synthetic / "crops")
+        crop_manifests(root, dest / "datasets/cblprd/index.jsonl")
         mixed(dest, root / "originals")
         describe(dest)
         for name in directories:

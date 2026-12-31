@@ -21,15 +21,17 @@ uv run --locked -m training sample --recipe balanced --epoch 1 --recognition-epo
 | 模型与完整训练命令 | 训练方式 | 主要产物 |
 | --- | --- | --- |
 | [YOLO26s Pose](detector/README.md#全量训练与导出) | 整车图，全网训练定位四角和单双层 | `pose26.onnx` |
-| [ClearLPR](recognition/clearlpr/README.md#运行和产出) | 从 ClearLPR 微调上下文、分类器和颜色头 | `recog_clearlpr.onnx` |
+| [ClearLPR](recognition/clearlpr/README.md#运行和产出) | 默认微调上下文、分类器和颜色头，可选全网微调 | `recog_clearlpr.onnx` |
 | [CNN + CTC](recognition/cnn_ctc/README.md#训练与选模) | 原版微调或 `--ctc-scratch` 从零训练 | `recog_cnn_ctc.onnx` |
 | [SVTR-T](recognition/svtr/README.md) | 全网训练，可加邻字辅助监督 | `recog_svtr.onnx` |
 
 ## 训练与评测
 
+[增强消融实验](../experiments/ocr/README.md)通过配置组合复用本目录的训练和评测。单次训练只需本目录和模型、数据资源。
+
 探索阶段用 `train` 直接指定参数，选定方案后可用[正式训练配置](configs/README.md)复现并自动评测。已有合格候选可直接[进入验收](../models/README.md#发布模型)。同一次训练只需选择下面一个平台。
 
-### Mac 本地训练
+### macOS（MPS）
 
 ```bash
 uv run --locked -m training train --target recognition --run clearlpr01 \
@@ -38,7 +40,7 @@ uv run --locked -m training train --target recognition --run clearlpr01 \
 
 `--target recognition` 只练读号。`--run` 是新的运行目录名。`--recognizer` 选网络，`--recipe` 选数据。训练 15 轮，每批 32 块，按验证集选出最佳检查点并导出 ONNX。显存不足时先减小批量。
 
-### Linux GPU 训练
+### Linux + NVIDIA GPU（CUDA）
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 uv run --locked -m training train --target recognition --run clearlpr01 \
@@ -54,6 +56,17 @@ uv run --locked -m training evaluate --run clearlpr01
 ```
 
 查看 `training/output/clearlpr01/test.json` 的 `metrics.whole_plate_accuracy`。这是内部测试集标注裁图上的整牌全对率。错一个字就算整牌错误。[分来源评测](../docs/evaluation.md#分来源评测)另列 CCPD2019 六个子集、各省首字和昼夜结果。
+
+### 与原版逐牌对照
+
+CNN+CTC 和 ClearLPR 可用同一批标注裁图对照原版与本次的 PyTorch 权重。默认用 CPU，`--device` 也可选 `mps` 或 `cuda`。下面选择两个来源，省略 `--partitions` 时会跑全部六个分区，需备齐自采测试集。
+
+```bash
+uv run --locked -m training.evaluation.paired --run training/output/clearlpr01 \
+  --partitions ccpd2019 crpd --device cpu
+```
+
+`--run` 这里传入完整任务目录。`scores/<分区>.json` 记录整牌、首字、底色、纠正、误伤与首字混淆。该对照不计定位，正式验收仍使用 ONNX 评测。
 
 ### 同时训练定位和识别
 
@@ -77,7 +90,7 @@ uv run --locked -m training evaluate --run both01
 | `models/` | 检测或识别 ONNX，识别器配套 `interface.json` |
 | `test.json`、`benchmarks/` | 内部与分来源结果，组合训练另有 [`cascade_accuracy`](../docs/evaluation.md#指标与分母) |
 
-运行 `uv run --locked -m training.monitor`，打开[本机看板](http://127.0.0.1:8765/)查看每轮进度、网络和评测。远端任务见[服务器看板](linux/README.md#在-mac-查看远端看板)。评测后可用 `uv run --locked -m training.monitor.diagnostic --limit 1` 在 CPU 上为一个模型生成诊断图。每个公开来源的每个子集最多抽 32 块，仅用于观察错例。
+运行 `uv run --locked -m training.monitor`，打开[本机看板](http://127.0.0.1:8765/)查看每轮进度、网络和评测。远端任务见[服务器看板](linux/README.md#在-macos-查看远端看板)。评测后可用 `uv run --locked -m training.monitor.diagnostic --limit 1` 在 CPU 上为一个模型生成诊断图。每个公开来源的每个子集最多抽 32 块，仅用于观察错例。
 
 ## 快速验证
 

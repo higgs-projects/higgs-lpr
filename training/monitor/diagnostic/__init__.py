@@ -7,7 +7,7 @@ from pathlib import Path
 from training import MODELS, OUTPUT
 from training.recognition import ONNX_FILES
 
-from .. import modified, read
+from .. import modified, read, run_folder
 
 SUPPORTED = ("cnn_ctc", "clearlpr", "svtr")
 CACHE = Path(os.environ.get("HIGGS_DIAGNOSTICS_ROOT", OUTPUT / "diagnostics"))
@@ -30,8 +30,6 @@ def published():
 
 
 def binding(name, root=OUTPUT):
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
-        return None
     if name.startswith("published-"):
         model = name.removeprefix("published-")
         if model not in SUPPORTED:
@@ -39,8 +37,8 @@ def binding(name, root=OUTPUT):
         folder = MODELS / "recognition" / model
         meta = read(folder / "source.json")
     else:
-        folder = root / name
-        if folder.is_symlink() or (folder / "run.json").is_symlink():
+        folder = run_folder(root, name)
+        if folder is None:
             return None
         meta = read(folder / "run.json")
         model = meta.get("args", {}).get("recognizer")

@@ -5,6 +5,7 @@ import torch.nn as nn
 
 from training import ALPHABET
 
+from .. import cpu_state
 from ..layers.color import ColorHead
 from .backbone import ClearBackbone
 from .blocks import SlotContextBlock
@@ -62,10 +63,15 @@ class ClearLPR(ClearLPRReference):
         model = cls(hidden=state["spatial.slot_context.conv1.conv.weight"].shape[0])
         if not any(key.startswith("color.") for key in state):
             if require_color:
-                raise ValueError("Original ClearLPR has no colour head. Train the five-colour head before export.")
+                raise ValueError(
+                    "Original ClearLPR has no colour head. Train the five-colour head before export."
+                )
             state.update({f"color.{k}": v for k, v in model.color.state_dict().items()})
         model.load_state_dict(state)
         return model.to(device).eval()
+
+    def save(self, path):
+        torch.save(cpu_state(self), path)
 
     def extract(self, x):
         f = self.trunk(x)

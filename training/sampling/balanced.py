@@ -13,6 +13,7 @@ class Stratum(NamedTuple):
     group: str
     double: bool
     pair_key: tuple | None
+    color: str | None = None
 
 
 def stratum(row, plate):
@@ -35,7 +36,7 @@ def stratum(row, plate):
                     kind = "新能源大型车"
         if kind:
             key = (kind, len(number))
-    return Stratum(subset_key(row), double, key)
+    return Stratum(subset_key(row), double, key, color)
 
 
 def weights(numbers, strata, group_alpha, rare_alpha, boost):
@@ -81,12 +82,19 @@ def plan_balanced(numbers, real, strata, recipe, seed, epochs, total_epochs, fol
                 partners[item.pair_key].append(i)
     folder.mkdir()
     previous = None
+    joint = None
+    if "province_color" in recipe:
+        from .joint import joint_weights
+
+        joint = joint_weights(numbers, strata, real, recipe["province_color"]["alpha"])
     for epoch in epochs:
         stage = 1 if epoch <= cutoff else 2
         if stage != previous:
             group = stages["first_group_alpha" if stage == 1 else "second_group_alpha"]
             rare = 0 if stage == 1 else stages["rare_alpha"]
             w = weights(numbers, strata, group, rare, stages["double_row_boost"])
+            if joint is not None:
+                w *= joint
             w[:real] /= w[:real].sum()
             w[real:] /= w[real:].sum()
             previous = stage

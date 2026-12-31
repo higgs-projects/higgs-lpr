@@ -21,7 +21,7 @@
 
 - **本机识别**　[单张、批量和裁图](../tests/README.md) · [推理流程](architecture.md) · [验证与排错](validation.md)
 - **模型研究**　[定位](../training/detector/README.md) · [识别器对比](../training/recognition/README.md) · [无公开数据时的最小示例](../training/README.md#快速验证)
-- **训练运维**　[Mac 与 Linux](../training/README.md) · [双 GPU 与远端看板](../training/linux/README.md) · [模型发布](../models/README.md)
+- **训练运维**　[macOS 与 Linux + NVIDIA GPU](../training/README.md) · [增强消融实验](../experiments/ocr/README.md) · [多 GPU 与远端看板](../training/linux/README.md) · [模型发布](../models/README.md)
 - **采集数据**　[手机和树莓派采集、Mac 复核](collection.md) · [自采数据测试规则](../training/data/README.md#custom)
 
 ## 四端应用

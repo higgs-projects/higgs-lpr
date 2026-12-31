@@ -11,16 +11,9 @@ from training import COLORS, file_sha256
 
 from . import INPUTS, ONNX_FILES
 from .clearlpr.net import ClearLPR
-from .cnn_ctc.net import CNNCTC
 from .images import inputs
 from .layers import ctc
-from .svtr.net import SVTR
-
-RECOGNITION_MODELS = {
-    "clearlpr": ClearLPR,
-    "cnn_ctc": CNNCTC,
-    "svtr": SVTR,
-}
+from .networks import RECOGNITION_MODELS
 
 
 def convert(model, sample, path):

@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -12,13 +11,15 @@ from pathlib import Path
 from training import OUTPUT, file_sha256
 from training.recognition import INPUTS, ONNX_FILES
 
+from . import run_args, run_folder
+
 _lock = threading.Lock()
 
 
 def network(run, root=OUTPUT):
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", run):
+    folder = run_folder(root, run)
+    if folder is None:
         return None
-    folder = root / run
     meta = folder / "run.json"
     if folder.is_symlink() or meta.is_symlink() or not meta.is_file():
         return None
@@ -135,7 +136,7 @@ def exported(path, digest):
 
 def describe(folder):
     meta = json.loads((folder / "run.json").read_bytes())
-    args = meta["args"]
+    args = run_args(meta)
     name = args["recognizer"]
     if name not in INPUTS:
         return None

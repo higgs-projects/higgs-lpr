@@ -8,6 +8,10 @@
 
 识别清单为 `plate/ref-v1`。每块牌保存父图 `scene_sha256`、从零起算的 `plate_index` 和基准裁图 `sha256`。按整车清单中的图片顺序和 `plates[]` 顺序一一对应。号码、颜色、四角、来源和子集从整车记录读取。错序、多行或缺行均报错。独立裁图沿用 `plate/v1`。
 
+## CBLPRD 合成车牌
+
+`datasets/cblprd/{train,val}/labels.jsonl` 按原包划分和顺序保存单牌记录，格式为 `plate/v1`，`kind=crop`。相对路径 `images/<前两位>/<sha256>.jpg` 从各自划分目录解析。缺图时通过 `datasets/cblprd/index.jsonl` 中的划分与摘要查找 ZIP 成员。合成牌直接缩放，不需要整车清单。
+
 ## 两份清单如何对应
 
 `labels.jsonl` 使用 UTF-8，每行一个 JSON 对象。下面用虚构的文件名、号码和摘要演示同一张图。定位清单一图一行，`plates` 可以有多块牌。

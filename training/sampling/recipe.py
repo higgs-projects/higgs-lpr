@@ -8,10 +8,13 @@ from training import ROOT
 from training.data.library import REAL_SOURCES
 
 OPTIONAL_SECTIONS = {
+    "province_color": {"alpha"},
     "stages": {"first_ratio", "first_group_alpha", "second_group_alpha", "rare_alpha", "double_row_boost"},
     "province_cutmix": {"probability", "close_last_epochs"},
     "blur": {"probability"},
     "lighting": {"probability"},
+    "photometric": {"probability"},
+    "noise_sharpen": {"probability"},
     "deformation": {"segments", "horizontal", "vertical"},
     "jitter": {"probability", "shift_pixels", "corner_pixels"},
 }
@@ -102,8 +105,10 @@ def validate_recipe(config):
     strategy = sampling.get("strategy")
     total = positive("sampling", "samples_per_epoch")
     if strategy == "natural":
-        if {"synthetic", "stages", "province_cutmix"} & config.keys():
-            raise ValueError("Synthetic data, stages and province CutMix require source_balanced")
+        if {"synthetic", "stages", "province_cutmix", "province_color"} & config.keys():
+            raise ValueError(
+                "Synthetic data, stages, joint balancing and province CutMix require source_balanced"
+            )
     elif strategy == "source_balanced":
         if config.get("synthetic", {}).get("source") != "cblprd":
             raise ValueError("synthetic.source must be cblprd")

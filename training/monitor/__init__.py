@@ -5,12 +5,13 @@ import json
 import math
 import re
 import time
+from itertools import chain
 from pathlib import Path
 
 from training import OUTPUT
 
 SOURCE_NAMES = ("ccpd2019", "ccpd2020", "crpd", "cblprd")
-PROGRESS = re.compile(r"^(\w+) (\d+) (\d+) / (\d+) loss=(\d+\.\d+) (\d+\.\d+) plates/s$", re.MULTILINE)
+PROGRESS = re.compile(r"^(\w+) (?:[A-Z] )?(\d+) (\d+) / (\d+) loss=(\d+\.\d+) (\d+\.\d+) plates/s$", re.MULTILINE)
 FEATURES = re.compile(r"^clearlpr (train|val) features (\d+) \S+$", re.MULTILINE)
 GPU = re.compile(r"^\S+ (?:[\w.-]+ )?GPU (\d+) GPU-[\da-fA-F-]+", re.MULTILINE)
 FIELDS = ("epoch", "trained", "loss", "seconds", "plates", "exact", "province_accuracy",
@@ -30,6 +31,34 @@ def modified(path):
         return int(path.stat().st_mtime)
     except OSError:
         return 0
+
+
+def run_folder(root, name):
+    """Resolve a run or a single group~run identifier without following directory links."""
+    parts = name.split("~")
+    if len(parts) > 2:
+        return None
+    folder = root
+    for part in parts:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", part):
+            return None
+        folder = folder / part
+        if folder.is_symlink():
+            return None
+    return None if (folder / "run.json").is_symlink() else folder
+
+
+def run_args(meta):
+    if "args" in meta:
+        return meta["args"]
+    # Read-only adapter for existing queue snapshots that predate shared profiles.
+    study = meta.get("study")
+    if not study or not meta.get("arm") or meta.get("recognizer") not in study.get("models", ()):
+        return {}
+    return dict(action="train", target="recognition", recognizer=meta["recognizer"],
+                recognition_epochs=study["epochs"], recognition_batch=study["batch"],
+                recognition_device=study.get("device", "cuda"), seed=study.get("seed"),
+                recipe=dict(name=meta["arm"], sampling=meta.get("sampling", {})))
 
 
 def progress(log, name):
@@ -130,11 +159,27 @@ def scores(folder):
     return result
 
 
+def paired_scores(folder):
+    """Read only the exact count and sample size for each scored partition."""
+    results = []
+    for key in (*SOURCE_NAMES, "weather", "custom"):
+        data = read(folder / f"{key}.json")
+        for row in data.get("metrics", []):
+            if row[:2] == ["汇总", "全部"] and len(row) >= 7:
+                total, rate = row[2], row[6]
+                # Percentages have five decimals, unique to one count below ten million.
+                if type(total) is int and 0 < total < 10_000_000 and isinstance(rate, (int, float)) and 0 <= rate <= 100:
+                    results.append(dict(source=key, plates=total, exact=round(rate * total / 100)))
+                break
+    return results
+
+
 def snapshot(folder, now):
     from .reports import evaluation
 
     meta = read(folder / "run.json")
-    args = meta.get("args", {})
+    args = run_args(meta)
+    meta["args"] = args
     if args.get("action") != "train" or args.get("target") not in ("recognition", "both"):
         return None
     model = args["recognizer"]
@@ -160,6 +205,9 @@ def snapshot(folder, now):
             rec / "progress.json",
             rec / "last.pt",
             folder / "test.json",
+            folder / "evaluated",
+            folder / "trained",
+            folder / "scores",
             folder / "evaluation-progress.json",
             folder / "benchmarks/v2/reference.json",
             folder / "acceptance.json",
@@ -174,13 +222,15 @@ def snapshot(folder, now):
     features = feature_progress(meta, text, live, completed or current) if model == "clearlpr" else {}
     extracting = next((s for s, f in features.items() if not f["done"]), None)
     tested = scores(folder)
+    if not tested and (folder / "scores").is_dir():
+        tested = paired_scores(folder / "scores")
     status = evaluation(folder, meta, tested)
-    finished = status["stage"] == "done" if status else len(tested) == 6 and completed == goal
-    if text.endswith("finished") or finished:
+    finished = status is not None and status["stage"] == "done"
+    if text.endswith("finished") or finished or (folder / "evaluated").is_file():
         phase = "已完成"
     elif "Traceback (most recent call last)" in text or text.endswith("stopped on error"):
         phase = "运行异常"
-    elif tested or (folder / "models").is_dir():
+    elif tested or (folder / "models").is_dir() or (folder / "trained").is_file():
         phase = "评测中"
     elif completed >= goal:
         phase = "颜色训练与导出" if args.get("color") else "导出中"
@@ -241,12 +291,16 @@ def held(path):
 
 def dashboard(root=OUTPUT):
     data = []
-    for path in root.glob("*/run.json"):
+    for path in chain(root.glob("*/run.json"), root.glob("*/*/run.json")):
+        name = "~".join(path.parent.relative_to(root).parts)
+        if run_folder(root, name) != path.parent:
+            continue
         try:
             row = snapshot(path.parent, time.time())
         except (KeyError, ValueError, TypeError, IndexError, AttributeError):
             continue
         if row:
+            row["run"] = name
             data.append(row)
     parents = {r["parent"] for r in data}
     for row in data:

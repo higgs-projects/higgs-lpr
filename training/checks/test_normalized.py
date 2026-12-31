@@ -14,7 +14,9 @@ from training.data.library import ARCHIVES, official_index, periods
 from training.data.library.catalog import crop_manifests
 from training.data.library.storage import ArchiveImage, crop_input
 from training.data.manifest import manifest_rows, plate_ref, subset_key
+from training.data.paths import settings
 from training.evaluate import grouped_scores
+from training.sampling.sampler import reserve_benchmarks
 
 
 class NormalizedLibraryTest(TestCase):
@@ -42,11 +44,11 @@ class NormalizedLibraryTest(TestCase):
 
     def test_missing_synthetic_crop(self):
         digest = hashlib.sha256(b"crop").hexdigest()
-        root = self.root / "datasets/cblprd/crops"
+        root = self.root / "datasets/cblprd"
         root.mkdir(parents=True)
         path = root / "train/images" / digest[:2] / (digest + ".jpg")
         row = dict(sha256=digest, origin_split="train", member="nested/id.jpg")
-        (root.parent / "index.jsonl").write_text(json.dumps(row))
+        (root / "index.jsonl").write_text(json.dumps(row))
         with ZipFile(self.originals / ARCHIVES["cblprd"], "w") as z:
             z.writestr(row["member"], b"crop")
         self.assertEqual(crop_input(root, path, "train", digest).read_bytes(), b"crop")
@@ -54,6 +56,7 @@ class NormalizedLibraryTest(TestCase):
     def test_synthetic_lists_need_no_extracted_images(self):
         folder = self.root / "datasets/cblprd"
         folder.mkdir(parents=True)
+        self.assertEqual(settings(root=self.root).tasks["cblprd"], folder)
         index = folder / "index.jsonl"
         with ZipFile(self.originals / ARCHIVES["cblprd"], "w") as z, index.open("w") as stream:
             for split, number in (("train", "桂A12345"), ("val", "皖B12345")):
@@ -70,24 +73,58 @@ class NormalizedLibraryTest(TestCase):
                     plates=[cblprd.annotation(number, "普通蓝牌")],
                 )
                 stream.write(json.dumps(row) + "\n")
-        crop_manifests(self.root, index, folder / "crops")
+        crop_manifests(self.root, index)
         for split in ("train", "val"):
-            dest = folder / "crops" / split
+            dest = folder / split
             self.assertFalse((dest / "images").exists())
             row = json.loads((dest / "labels.jsonl").read_bytes())
-            ref = crop_input(folder / "crops", dest / row["image"], split, row["sha256"])
+            ref = crop_input(folder, dest / row["image"], split, row["sha256"])
             self.assertEqual(ref.read_bytes(), split.encode())
 
         manifest = self.root / "pool.jsonl"
-        root = folder / "crops"
-        cblprd.prepare(root, None, manifest, None, 3912, reserved=(set(), set()))
-        sample, = cblprd.samples(root, manifest)
+        cblprd.prepare(folder, None, manifest, None, 3912, reserved=(set(), set()))
+        sample, = cblprd.samples(folder, manifest)
         self.assertEqual((sample.number, sample.path.read_bytes()), ("桂A12345", b"train"))
         local = sample.path.local_path()
+        train = json.loads((folder / "train/labels.jsonl").read_bytes())
+        self.assertEqual(local, folder / "train" / train["image"])
         local.parent.mkdir(parents=True)
         local.write_bytes(b"wrong image")
         with self.assertRaisesRegex(ValueError, "changed"):
-            list(cblprd.samples(root, manifest))
+            list(cblprd.samples(folder, manifest))
+
+    def test_holdouts_include_unpublished_scenes_and_both_label_versions(self):
+        def save(name, data):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data))
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        protocols = {}
+        for key in ARCHIVES:
+            row = dict(origin_split="train", subset="base", sha256="a" * 64, plates=[])
+            if key == "crpd":
+                row.update(origin_split="test", subset="multi", plates=[dict(number="川A11111")])
+                original = save("datasets/crpd/official.jsonl", row)
+                corrected = dict(row, plates=[dict(number="皖A11111"), dict(number="桂B22222")])
+                digest = save("datasets/crpd/index.jsonl", corrected)
+                save("datasets/crpd/dataset.json", dict(index_sha256=digest))
+            else:
+                original = save(f"datasets/{key}/index.jsonl", row)
+            protocol = dict(index_sha256=original)
+            save(f"benchmarks/{key}.json", protocol)
+            protocols[key] = protocol
+        save("metadata/release.json", dict(benchmarks=protocols))
+        for split, char, crop, number in (("val", "b", "d", "粤C33333"), ("test", "c", "e", "苏D44444")):
+            scene = dict(
+                kind="scene", source="crpd", split=split, sha256=char * 64, plates=[dict(number=number)]
+            )
+            save(f"manifests/detection/{split}/labels.jsonl", scene)
+            save(f"manifests/recognition/{split}/labels.jsonl", plate_ref(scene, 0, crop * 64))
+        blocked, seen = set(), set()
+        reserve_benchmarks({self.root}, (blocked, seen))
+        self.assertEqual(blocked, {"川A11111", "皖A11111", "桂B22222", "粤C33333", "苏D44444"})
+        self.assertEqual(seen, {ch * 64 for ch in "abcde"})
 
     def test_split_and_plate_order(self):
         scene = dict(

@@ -8,7 +8,7 @@ from training import file_sha256
 
 from ..manifest import manifest_rows
 from ..paths import SPLITS, settings
-from . import ARCHIVES, official_index
+from . import ARCHIVES, is_public_holdout, official_index
 
 
 def historical_training(folder):
@@ -28,12 +28,8 @@ def held_out_rows(root, key, expected):
         raise ValueError(f"Different benchmark index: {key}")
     with path.open(encoding="utf-8") as stream:
         for row in map(json.loads, stream):
-            if row["origin_split"] not in ("val", "test", "holdout") and row["subset"] not in (
-                "weather",
-                "np",
-            ):
-                continue
-            yield row
+            if is_public_holdout(row):
+                yield row
 
 
 def corrected_holdout(root, key):
@@ -46,7 +42,7 @@ def corrected_holdout(root, key):
         raise ValueError(f"Refresh corrected manifests before sampling: {key}")
     with path.open(encoding="utf-8") as stream:
         for row in map(json.loads, stream):
-            if row["origin_split"] in ("val", "test", "holdout") or row["subset"] in ("weather", "np"):
+            if is_public_holdout(row):
                 yield row
 
 

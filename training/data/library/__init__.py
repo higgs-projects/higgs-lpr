@@ -13,6 +13,11 @@ ARCHIVES = {
 REAL_SOURCES = tuple(k for k in ARCHIVES if k != "cblprd")
 
 
+def is_public_holdout(row):
+    """Keep every upstream validation/test identity, even outside the mixed task manifests."""
+    return row["origin_split"] in ("val", "test", "holdout") or row["subset"] in ("weather", "np")
+
+
 def official_index(root, key):
     """Use the pinned upstream labels for public scores, even after local corrections."""
     if key not in ARCHIVES:

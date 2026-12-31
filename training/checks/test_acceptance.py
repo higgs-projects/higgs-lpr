@@ -430,14 +430,31 @@ class FormalTrainingTests(unittest.TestCase):
                 index_sha256=file_sha256(index),
             )
             write_json(root / f"benchmarks/{key}.json", protocols[key])
+        # The baseline also reserves the synthetic validation identities.
+        from training.data.manifest import record, write_line
+
+        val = cfg.tasks["cblprd"] / "val"
+        val.mkdir()
+        with (val / "labels.jsonl").open("w") as stream:
+            write_line(
+                stream,
+                record(
+                    "val.png",
+                    "a" * 64,
+                    160,
+                    48,
+                    [dict(number="京A12345", plate_type="普通蓝牌", corners=None, color="蓝")],
+                    split="val",
+                    kind="crop",
+                    source="cblprd",
+                ),
+            )
         write_json(root / "metadata/release.json", dict(benchmarks=protocols))
         (root / "tiny.toml").write_text(
             '[dataset]\ntask="recognition"\n[sampling]\nstrategy="natural"\nsamples_per_epoch=3\n'
         )
         profile = root / "cpu.toml"
-        profile.write_text(
-            'recognizer="clearlpr"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=2\n'
-        )
+        profile.write_text('recognizer="clearlpr"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=2\n')
         with (
             patch("training.benchmark.load_image", return_value=np.zeros((48, 160, 3), np.uint8)),
             patch("training.publish.publish") as publish_model,

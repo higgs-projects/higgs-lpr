@@ -21,8 +21,9 @@ SPLIT_HASHES = {
 }
 
 
-def crop_manifests(root, index, destination):
+def crop_manifests(root, index):
     """Preserve train.txt and val.txt order so an unpacked library gives the same seeded draws."""
+    destination = index.parent
     missing = [split for split in ("train", "val") if not (destination / split / "labels.jsonl").exists()]
     if not missing:
         return

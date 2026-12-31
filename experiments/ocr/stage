@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Run from a checkout on the GPU host. Never overlay an active snapshot.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(realpath "$0")")/../.."
+out=training/output/augment-02
+mkdir -p training/output
+mkdir "$out"
+mkdir "$out/source"
+tar --exclude='training/output' --exclude='training/pretrained/transfer' --exclude='__pycache__' \
+    -cf - training experiments/ocr pyproject.toml uv.lock models/selection.json \
+    models/reference/{SunlifeV,we0091234}/{interface,source}.json \
+    models/reference/{SunlifeV,we0091234}/recog_*.{pt,onnx} | tar -xf - -C "$out/source"

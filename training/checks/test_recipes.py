@@ -40,8 +40,7 @@ class RecipeTests(unittest.TestCase):
         self.extra.mkdir()
         self.file = self.root / "custom.toml"
         self.file.write_text(
-            '[dataset]\ntask="recognition"\nseed=23\n[sampling]\n'
-            'strategy="natural"\nsamples_per_epoch=6\n'
+            '[dataset]\ntask="recognition"\nseed=23\n[sampling]\nstrategy="natural"\nsamples_per_epoch=6\n'
         )
 
     def options(self, *args):
@@ -51,7 +50,7 @@ class RecipeTests(unittest.TestCase):
         path = Path(load_recipe("balanced")["path"])
         self.file.write_text(
             path.read_text()
-            .replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '')
+            .replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', "")
             .replace("262144", str(budget))
             .replace("131072", str(budget // 2))
         )
@@ -132,7 +131,7 @@ class RecipeTests(unittest.TestCase):
     def test_baseline_covers_all_real_plates_before_repeats(self):
         path = Path(load_recipe("baseline")["path"])
         self.file.write_text(
-            path.read_text().replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', '').replace("262144", "9")
+            path.read_text().replace('sources = ["ccpd2019", "ccpd2020", "crpd"]', "").replace("262144", "9")
         )
         work = self.root / "plan"
         work.mkdir()
@@ -159,7 +158,9 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(preview(parse_args([*opts, "--epoch", "11"]))["epochs"][0], info["epochs"][10])
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parse_args([*opts, "--epoch", "16"])
-        self.file.write_text(self.file.read_text().replace("samples_per_epoch = 16", "samples_per_epoch = 12"))
+        self.file.write_text(
+            self.file.read_text().replace("samples_per_epoch = 16", "samples_per_epoch = 12")
+        )
         with self.assertRaisesRegex(ValueError, "50%"):
             load_recipe(str(self.file))
 
@@ -231,7 +232,100 @@ class RecipeTests(unittest.TestCase):
         return self.options()
 
     def test_trainers_with_online_augmentation(self):
-        self.check_trainers(self.augmented_recipe())
+        opts = self.augmented_recipe()
+        with self.file.open("a") as f:
+            f.write("[photometric]\nprobability=1\n[noise_sharpen]\nprobability=1\n")
+        self.check_trainers(opts)
+
+    def test_joint_sampling_pools(self):
+        from types import SimpleNamespace
+
+        from training.sampling.joint import joint_weights
+
+        blue, green = SimpleNamespace(color="蓝"), SimpleNamespace(color="绿")
+        w = joint_weights(["粤A", "粤B", "鄂A", "粤C", "粤D"], [blue, blue, blue, green, blue], 4, 0.35)
+        self.assertTrue(w[2] == w[3] == w[4] > w[0])
+
+    def test_colour_mask_replays_without_mutating_training_labels(self):
+        config = dict(photometric=dict(probability=0.45), noise_sharpen=dict(probability=0.15))
+        frames = np.full((24, 48, 168, 3), 42, dtype=np.uint8)
+        ids = np.arange(len(frames))
+        aug = Augmenter(config, 3912, 1)
+        aug(frames.copy(), ids, np.ones(len(ids)))
+        resumed = Augmenter(config, 3912, 1, aug.state())
+        ca = np.ones(len(ids))
+        cb = ca.copy()
+        np.testing.assert_array_equal(aug(frames.copy(), ids, ca), resumed(frames.copy(), ids, cb))
+        np.testing.assert_array_equal(ca, cb)
+        self.assertEqual(set(ca), {-1, 1})
+
+    def test_full_network_interrupt_and_resume(self):
+        import torch
+
+        from training.data.commands import check_data
+        from training.pipeline import run_pipeline
+        from training.recognition import checkpoint
+        from training.recognition.networks import RECOGNITION_MODELS
+
+        self.augmented_recipe()
+        with self.file.open("a") as stream:
+            stream.write("[photometric]\nprobability=0.45\n[noise_sharpen]\nprobability=0.15\n")
+        for key in ("cnn_ctc", "clearlpr"):
+            with self.subTest(key=key), redirect_stdout(io.StringIO()):
+
+                def run(name, restart=False, *extra):
+                    args = parse_args(
+                        [
+                            "train",
+                            "--run",
+                            name,
+                            "--recognizer",
+                            key,
+                            "--device",
+                            "cpu",
+                            "--recognition-epochs",
+                            "1",
+                            "--recognition-batch",
+                            "3",
+                            "--prefer-earlier",
+                            *self.options(),
+                            *(["--full-network"] if key == "clearlpr" else []),
+                            *extra,
+                        ]
+                    )
+                    run_pipeline(args, check_data(args), output=self.root / key, restart=restart)
+
+                save = checkpoint.save
+
+                def interrupt(*args):
+                    save(*args)
+                    raise InterruptedError
+
+                with patch.object(checkpoint, "INTERVAL", 1), patch.object(checkpoint, "save", interrupt):
+                    with self.assertRaises(InterruptedError):
+                        run("trial")
+                with self.assertRaisesRegex(ValueError, "Cannot restart"):
+                    run("trial", True, "--seed", "34")
+                run("trial", True)
+                run("control")
+
+                def load(name):
+                    path = self.root / key / name / "recognition/last.pt"
+                    return torch.load(path, map_location="cpu", weights_only=True)["model"]
+
+                state = load("trial")
+                torch.testing.assert_close(state, load("control"), rtol=0, atol=0)
+                from training.recognition import INITIAL_WEIGHTS
+
+                initial = RECOGNITION_MODELS[key].restore(INITIAL_WEIGHTS[key]).state_dict()
+                self.assertTrue(
+                    any(
+                        not torch.equal(state[k], v)
+                        for k, v in initial.items()
+                        if k.startswith("trunk.") and k.endswith(".weight")
+                    )
+                )
+                self.assertTrue((self.root / key / "trial/models" / f"recog_{key}.onnx").exists())
 
     def test_shared_recipe_with_online_augmentation(self):
         opts = self.augmented_recipe()

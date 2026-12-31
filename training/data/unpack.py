@@ -68,7 +68,7 @@ def unpack_index(root, key, reserve_gib):
     if count != info["images"]:
         raise ValueError("Unexpected index size")
     if key == "cblprd":
-        crop_manifests(root, index, index.parent / "crops")
+        crop_manifests(root, index)
     print(key, dict(records=count, unique=len(seen), new=written, bad_headers=unreadable), flush=True)
 
 

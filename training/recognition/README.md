@@ -32,8 +32,10 @@
 | `[deformation]` | `segments`、`horizontal`、`vertical` | 按样本索引和轮次轮换原图、水平形变、双向形变 |
 | `[blur]` | `probability` | 随机模拟运动模糊、失焦、降采样或 JPEG 压缩 |
 | `[lighting]` | `probability` | 随机模拟低照度噪声、过曝或局部高光 |
+| `[noise_sharpen]` | `probability` | 添加传感器噪声或锐化 |
+| `[photometric]` | `probability` | 反相、灰度或颜色增益。变换后仅监督号码，跳过该样本的底色损失 |
 
-增强不会改变抽样顺序。SVTR-T 的完整断点记录增强随机数状态，恢复后从中断的批次位置继续。
+增强不会改变抽样顺序。带配方的全网训练在完整断点中记录增强随机数状态，恢复后从中断的批次位置继续。
 
 ## 输入与解码
 

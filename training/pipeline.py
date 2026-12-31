@@ -7,8 +7,11 @@ import platform
 from concurrent.futures import ProcessPoolExecutor
 from copy import copy
 from importlib.metadata import version
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import OUTPUT, ROOT, file_sha256
+from .artifacts import read, write_json
 from .data.manifest import rectification_metadata
 from .detector import INITIAL_WEIGHTS as DETECTOR_WEIGHTS
 from .recognition import CHECKPOINT_FILES, INPUTS
@@ -22,7 +25,7 @@ def initial(target, args):
 
 def run_target(target, args, run):
     work = run / target
-    work.mkdir()
+    work.mkdir(exist_ok=getattr(args, "_restart", False))
     os.environ.update(
         XDG_CACHE_HOME=str(work / ".cache"),
         MPLCONFIGDIR=str(work / ".mpl"),
@@ -48,7 +51,7 @@ def run_target(target, args, run):
     if args.action == "train":
         if target == "detector":
             from .detector.train import train
-        elif args.recognizer in ("cnn_ctc", "svtr"):
+        elif args.recognizer in ("cnn_ctc", "svtr") or args.full_network:
             from .recognition.train import train
         elif args.recognizer == "clearlpr":
             from .recognition.clearlpr.train import train
@@ -151,7 +154,40 @@ def run_metadata(args, targets, data):
     }
 
 
-def run_pipeline(args, data):
+def prepare_run(args, targets, data, run, restart):
+    """Regenerate the pool in isolation before allowing a locked worker to resume."""
+    meta = run_metadata(args, targets, data)
+    run.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=run.parent) as tmp:
+        plan = Path(tmp) / "plan"
+        plan.mkdir()
+        if args.action == "train":
+            protect_custom_tests(args, meta)
+        if args.action == "train" and "recognition" in targets:
+            meta.update(prepare_recognition_data(args, plan))
+            if getattr(args, "resume_from", None):
+                from .recognition.checkpoint import verify_parent
+
+                meta["recovery"] = verify_parent(run.parent / args.resume_from, meta, args.resume_best)
+        if restart:
+            previous = read(run / "run.json")
+            # The export manifest may already have been written just before a crash.
+            for key in ("checkpoints", "artifacts"):
+                previous.pop(key, None)
+            if previous != json.loads(json.dumps(meta, default=str)):
+                raise ValueError("Cannot restart: training data, profile, weights or code changed")
+            for path in plan.rglob("*"):
+                if path.is_file() and file_sha256(path) != file_sha256(run / path.relative_to(plan)):
+                    raise ValueError(f"Cannot restart: training plan changed at {path.name}")
+            args._restart = True
+        else:
+            (plan / "staging").mkdir()
+            write_json(plan / "run.json", meta)
+            plan.rename(run)
+    return meta
+
+
+def run_pipeline(args, data, *, output=None, restart=False):
     targets = ("detector", "recognition") if args.target == "both" else (args.target,)
     if data and not args.tasks and "detector" in targets:
         if any(data[s].get("scenes", data[s]["images"]) == 0 for s in ("train", "val")):
@@ -159,23 +195,22 @@ def run_pipeline(args, data):
                 "Detector training requires scenes in train and val. Use --target recognition for crops."
             )
 
-    run = OUTPUT / args.run
-    if run.exists():
+    run = (output or OUTPUT) / args.run
+    if run.exists() and not restart:
         raise FileExistsError("Run already exists. Choose a new --run name.")
-    meta = run_metadata(args, targets, data)
-    run.mkdir(parents=True)
+    if restart and not (
+        args.action == "train"
+        and args.target == "recognition"
+        and args.recipe
+        and (args.recognizer == "cnn_ctc" or args.full_network)
+        and not args.color
+        and (run / "staging").is_dir()
+        and not (run / "models").exists()
+    ):
+        raise ValueError("Expected an unfinished full-network OCR run")
+    meta = prepare_run(args, targets, data, run, restart)
     staging = run / "staging"
-    staging.mkdir()
-    if args.action == "train":
-        protect_custom_tests(args, meta)
-    if args.action == "train" and "recognition" in targets:
-        meta.update(prepare_recognition_data(args, run))
-        if getattr(args, "resume_from", None):
-            from .recognition.svtr.checkpoint import verify_parent
-
-            meta["recovery"] = verify_parent(run.parent / args.resume_from, meta, args.resume_best)
     manifest = run / "run.json"
-    manifest.write_text(json.dumps(meta, indent=2, default=str))
 
     if args.action == "train" and args.parallel:
         with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
@@ -191,6 +226,6 @@ def run_pipeline(args, data):
 
     meta["checkpoints"] = checkpoints
     meta["artifacts"] = {path.name: file_sha256(path) for path in sorted(staging.iterdir())}
-    manifest.write_text(json.dumps(meta, indent=2, default=str))
+    write_json(manifest, meta)
     staging.rename(run / "models")
     print("Exported", run / "models")

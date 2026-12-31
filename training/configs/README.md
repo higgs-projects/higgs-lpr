@@ -1,6 +1,6 @@
 # 正式训练配置
 
-[配方](../recipes/README.md)决定每轮抽哪些牌。这里的 TOML 决定用哪个模型、从什么权重开始、采用哪份配方、在哪个设备上训练多久。`formal` 只用于识别器。YOLO 见[定位训练](../detector/README.md#全量训练与导出)。
+[配方](../recipes/README.md)决定每轮抽哪些牌、如何增强。这里的 TOML 决定用哪个模型、从什么权重开始、采用哪份配方、在哪个设备上训练多久。`formal` 只用于识别器。YOLO 见[定位训练](../detector/README.md#全量训练与导出)。
 
 | 配置 | 训练起点与策略 |
 | --- | --- |
@@ -15,7 +15,7 @@
 ```toml
 recognizer = "clearlpr"  # 识别网络
 recipe = "balanced"      # 纯实拍对照改为 baseline
-device = "mps"           # Linux GPU 可在命令行覆盖为 cuda
+device = "mps"           # Linux + NVIDIA GPU 可在命令行覆盖为 cuda
 epochs = 15              # 总轮数同时决定采样阶段的分界
 batch = 32               # 每次更新的车牌数
 ```
@@ -26,8 +26,15 @@ batch = 32               # 每次更新的车牌数
 | `weights` | 从指定识别权重初始化，优化器重新开始。路径和自定义配方路径均相对本 TOML 解析 |
 | `color_epochs` | 选模后用[独立颜色库](../data/README.md#颜色辅助训练)补训颜色头的轮数 |
 | `width` | ClearLPR 的上下文通道数，可选 128（默认）、512、1024、4096 |
+| `full_network` | ClearLPR 设为 `true` 时解冻全部参数，使用原始宽度。默认冻结主干 |
+| `learning_rate` | 全网微调的 AdamW 初始学习率。CNN+CTC 默认 0.0001，ClearLPR 默认 0.00003 |
+| `prefer_earlier` | 两种全网微调按验证集整牌正确数选模。相同时，`true` 保留较早轮次，默认再比较底色正确数 |
 | `ctc_scratch` | CNN + CTC 从随机权重训练，与 `weights` 互斥 |
 | `svtr_guidance` | SVTR-T 训练期邻字辅助监督 |
+
+## 复用已有配方
+
+已有 `profile.toml` 和 `recipe.toml` 时，将两个文件放在同一目录，直接用 `--profile 路径/profile.toml`。只想沿用采样和增强时，在自己的模型配置中设置 `recipe = "recipe.toml"`，其余训练参数沿用自己的配置。详见[导出一组配置](../../experiments/ocr/README.md#导出一组配置)。
 
 ## 预览训练计划
 

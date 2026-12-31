@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let names = {};
-const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", cblprd:"CBLPRD · 合成", internal:"内部测试"};
+const sources = {ccpd2019:"CCPD2019", ccpd2020:"CCPD2020", crpd:"CRPD", cblprd:"CBLPRD · 合成", internal:"内部测试", custom:"自采测试", weather:"CCPD2019 · Weather"};
 const fmt = n => n == null ? "—" : n.toLocaleString("en-US");
 const pct = n => n == null ? "—" : (n * 100).toFixed(2) + "%";
 const time = epoch => new Date(epoch * 1000).toLocaleTimeString("zh-CN", {hour12:false});
@@ -41,7 +41,7 @@ function selectRun(previous, requested){
       group.label=key+" · "+items.length;
       for(const row of items){
         const date=new Date(row.updated*1000).toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"});
-        const title=(row.published?row.label:row.run)+" · "+row.phase+
+        const title=(row.published?row.label:row.run.replace("~", " / "))+" · "+row.phase+
           (key==="历史训练"?" · "+date:"")+(row.analysis?.state==="ready"?" · 可诊断":"");
         group.append(new Option(title,row.run));
       }

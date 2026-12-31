@@ -56,7 +56,7 @@ flowchart LR
 
 CCPD2019、CCPD2020 和 CRPD 提供整车图。CBLPRD 提供合成车牌裁图，只补充识别任务。自采 `custom` 只用于测试。
 
-[下载与建库](training/data/README.md) → [标注格式](training/data/FORMAT.md) → [采样配方](training/recipes/README.md) → [初始权重](models/reference/README.md) → [训练配置](training/configs/README.md) → [评测](docs/evaluation.md) → [验收与发布](models/README.md#发布模型)
+[下载与建库](training/data/README.md) → [标注格式](training/data/FORMAT.md) → [采样配方](training/recipes/README.md) → [初始权重](models/reference/README.md) → [训练配置](training/configs/README.md) → [增强实验](experiments/ocr/README.md) → [评测](docs/evaluation.md) → [验收与发布](models/README.md#发布模型)
 
 研究目标是实拍车牌的**单模型整牌全对率白天 ≥99.5%、夜晚 ≥98.5%**。目标值和实测成绩分开报告，整车端到端评测还要计入漏检。
 

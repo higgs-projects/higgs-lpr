@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from training import file_sha256
-from training.data.library import ARCHIVES, REAL_SOURCES, official_index, periods
+from training.data.library import ARCHIVES, REAL_SOURCES, is_public_holdout, official_index, periods
 from training.data.library.__main__ import fingerprint, save
 from training.data.library.mixed import convert
 from training.data.manifest import REF_SCHEMA, check_plate, manifest_rows, plate_ref, write_line
@@ -46,7 +46,7 @@ def review_inputs(root, output, release):
                 for field in ("member", "sha256", "source", "origin_split", "subset", "width", "height"):
                     if old[field] != row[field] or row["source"] != key:
                         raise ValueError(f"Different source identity: {key}")
-                if old["origin_split"] in ("test", "val", "holdout") or old["subset"] in ("weather", "np"):
+                if is_public_holdout(old):
                     for rec in (old, row):
                         reserved.update(p["number"] for p in rec["plates"] if p["number"])
                 if old["origin_split"] == "test" and row["sha256"] in tags:

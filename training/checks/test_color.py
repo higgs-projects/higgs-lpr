@@ -3,6 +3,7 @@
 import unittest
 from contextlib import redirect_stderr
 from io import StringIO
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import torch
@@ -18,8 +19,9 @@ from training.recognition.color import fit, score
 class ColorHeadTests(unittest.TestCase):
     @patch.dict("os.environ", clear=True)
     def test_options(self):
-        base = ["train", "--run", "smoke"]
-        folder = settings().tasks["color"]
+        root = self.enterContext(TemporaryDirectory())
+        base = ["train", "--run", "smoke", "--root", root]
+        folder = settings(root=root).tasks["color"]
         self.assertIsNone(parse_args(base).color)
         self.assertEqual(parse_args(base + ["--color"]).color, folder)
         self.assertEqual(parse_args(base + ["--target", "recognition", "--color-only"]).color, folder)

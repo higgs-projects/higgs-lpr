@@ -15,7 +15,7 @@ from training.evaluation.metrics import ProvinceMetrics
 from training.sampling.sampler import epoch_order
 from training.sampling.samples import read_batch, training_samples
 
-from .. import CLEARLPR_WEIGHTS, INPUTS, cpu_state
+from .. import CLEARLPR_WEIGHTS, INPUTS
 from ..augmentation import Augmenter, enabled
 from ..color import fine_tune
 from ..images import inputs
@@ -95,7 +95,7 @@ def train(args, folder):
             args.recognition_batch,
             excluded=getattr(args, "_color_excluded", ()),
         )
-        torch.save(cpu_state(model), checkpoint)
+        model.save(checkpoint)
 
 
 @torch.no_grad()
@@ -159,21 +159,28 @@ def fit_heads(model, args, folder, train_data, val_data):
     def features(order, epoch):
         if not online:
             for ids in order.split(args.recognition_batch):
-                yield ids, labels[ids], slots[ids].to(device), moments[ids].to(device), reference[ids].to(device)
+                yield (
+                    colors[ids],
+                    labels[ids],
+                    slots[ids].to(device),
+                    moments[ids].to(device),
+                    reference[ids].to(device),
+                )
             return
         augment = Augmenter(args.recipe, args.seed, epoch) if enabled(args.recipe) else None
         size = INPUTS[args.recognizer].size
         with ThreadPoolExecutor(max_workers=4) as pool:
             for rows in order.split(args.recognition_batch):
                 images, numbers, ids = read_batch(train_data, rows.numpy(), size, pool)
-                rgb = images[:, :, :, ::-1].copy()
+                batch_colors = colors[ids]
                 if augment is not None:
-                    rgb = augment(rgb, ids)
+                    images = augment(images, ids, batch_colors)
+                rgb = images[:, :, :, ::-1].copy()
                 # Only the context, classifier and colour head receive gradients.
                 with torch.no_grad():
                     visual, moments_batch = model.extract(inputs(rgb).to(device))
                     original = reference_head(visual)
-                yield ids, targets(numbers), visual, moments_batch, original
+                yield batch_colors, targets(numbers), visual, moments_batch, original
 
     for epoch in range(1, args.recognition_epochs + 1):
         model.color.train()
@@ -182,14 +189,15 @@ def fit_heads(model, args, folder, train_data, val_data):
             if args.recipe
             else torch.randperm(len(colors))
         )
-        for indices, expected, visual, moments_batch, original in features(order, epoch):
+        for batch_colors, expected, visual, moments_batch, original in features(order, epoch):
+            model.color.train(bool((batch_colors >= 0).any()))
             logits, color_logits = model.classify(visual, moments_batch)
             loss = joint_loss(
                 logits.reshape(-1, len(ALPHABET)),
                 expected.flatten().to(device),
                 original.reshape(-1, len(ALPHABET)),
                 color_logits,
-                colors[indices],
+                batch_colors,
                 weights,
             )
             optimizer.zero_grad(set_to_none=True)
@@ -208,5 +216,5 @@ def fit_heads(model, args, folder, train_data, val_data):
         if score > best:
             best = score
             report["selected"] = epoch
-            torch.save(cpu_state(model), folder / CLEARLPR_WEIGHTS.name)
+            model.save(folder / CLEARLPR_WEIGHTS.name)
         (folder / "validation.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))

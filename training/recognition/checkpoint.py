@@ -1,4 +1,4 @@
-"""SVTR recovery in a new run. Never overwrite the source run or export optimizer state."""
+"""Full-network checkpoints. SVTR also supports recovery into a separate run."""
 
 import json
 
@@ -8,12 +8,14 @@ from training import file_sha256
 from training.recognition import CHECKPOINT_FILES
 
 INTERVAL = 512
-BEST = CHECKPOINT_FILES["svtr"]
+SVTR_BEST = CHECKPOINT_FILES["svtr"]
 
 
 def verify_parent(parent, meta, best_only):
     previous = json.loads((parent / "run.json").read_bytes())
     current = json.loads(json.dumps(meta, default=str))
+    if previous["args"].get("svtr_constant_lr", False) != current["args"].get("svtr_constant_lr", False):
+        raise ValueError("Cannot resume: SVTR learning rate schedule changed")
     for key in ("data", "sampling", "rectification", "color", "uv_lock_sha256", "packages"):
         if previous.get(key) != current.get(key):
             raise ValueError(f"Cannot resume: {key} changed")
@@ -31,7 +33,7 @@ def verify_parent(parent, meta, best_only):
     if previous["args"]["target"] != "recognition":
         raise ValueError("Expected an SVTR recognition run")
     folder = parent / "recognition"
-    files = [BEST, "validation.json"] if best_only else ["last.pt"]
+    files = [SVTR_BEST, "validation.json"] if best_only else ["last.pt"]
     info = dict(
         parent=parent.name,
         mode="best" if best_only else "full",
@@ -61,7 +63,7 @@ def device_rng(device):
 
 
 def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds, augmentation=None):
-    best = folder / BEST
+    best = folder / CHECKPOINT_FILES[report.get("recognizer", "svtr")]
     state = dict(
         model=model.state_dict(),
         guidance=guidance.state_dict() if guidance is not None else None,
@@ -90,7 +92,7 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
         epoch = history["selected"]
         if not 1 <= epoch < scheduler.T_max or (source / "color.json").exists():
             raise ValueError("Expected an interrupted OCR run with a selected epoch")
-        best = torch.load(source / BEST, map_location="cpu", weights_only=True)
+        best = torch.load(source / SVTR_BEST, map_location="cpu", weights_only=True)
         if any(best.get(k) != v for k, v in model.metadata().items()):
             raise ValueError("Incompatible SVTR checkpoint")
         model.load_state_dict(best["state_dict"])
@@ -121,11 +123,11 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
     ):
         raise ValueError("Inconsistent epoch history")
     if best is not None:
-        atomic_save(best, folder / BEST)
+        atomic_save(best, folder / CHECKPOINT_FILES[report.get("recognizer", "svtr")])
     report.update(history)
     write_report(folder, report)
     print(
-        "SVTR recovery",
+        "OCR recovery",
         info["mode"],
         "completed",
         completed,

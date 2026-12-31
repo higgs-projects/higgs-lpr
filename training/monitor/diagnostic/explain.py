@@ -12,8 +12,8 @@ from torch.nn import functional as F
 from training import file_sha256
 from training.inference import RecognitionModel
 from training.recognition import INPUTS
-from training.recognition.export import RECOGNITION_MODELS
 from training.recognition.layers import ctc
+from training.recognition.networks import RECOGNITION_MODELS
 
 
 def encode(data):

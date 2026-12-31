@@ -11,7 +11,7 @@ CNN+CTC、ClearLPR 和 SVTR-T 共用这两份配方。[正式训练配置](../co
 
 ## 预览采样
 
-在项目根目录运行。预览只在临时目录生成索引，不训练。命令行的 `--seed` 可覆盖配方种子 3912。若 CBLPRD 在其他位置，用 `--cblprd PATH` 指向裁图数据根目录。
+在项目根目录运行。预览只在临时目录生成索引，不训练。命令行的 `--seed` 可覆盖配方种子 3912。CBLPRD 默认目录为 `$PLATE_ROOT/datasets/cblprd`。若在其他位置，用 `--cblprd PATH` 指向包含 `train/` 和 `val/` 的目录。
 
 ```bash
 uv run --locked -m training sample --recipe baseline --epoch 11 --recognition-epochs 15
@@ -40,6 +40,8 @@ uv run --locked -m training sample --recipe balanced --epoch 11 --recognition-ep
 [省份拼接](../sampling/samples.py)保留主图首字，后续字符取同类型、同长度的单行训练牌，接缝混合两列像素，目标同步改成 `A[0] + B[1:]`。双行、类型不明、无合适搭档或新号码命中保留名单时跳过。三种模型按自己的输入尺寸执行拼接，使用同一组图片索引和号码。
 
 ## 采样和图像增强
+
+自定义配方可用 `[province_color]` 和 `alpha = 0.35` 开启[省份与底色联合加权](../sampling/joint.py)。仅适用于 `source_balanced`，在实拍、合成池中分别按该组合出现次数的 `−alpha` 次幂调整权重。两池的抽样次数不变，底色未知单列。
 
 [配方解析](../sampling/recipe.py)校验配置，[采样器](../sampling/sampler.py)先隔离留出数据，再按 `natural` 或 `source_balanced` 生成索引。自定义配方可选用[训练图像增强](../recognition/README.md#训练图像增强)。这些增强只在训练读取图片时执行，不改变预览统计。
 

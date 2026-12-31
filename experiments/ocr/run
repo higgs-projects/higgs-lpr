@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# One physical device and one queue lock for training and scoring.
+set -euo pipefail
+umask 077
+cd "$(dirname "$(realpath "$0")")/../.."
+export STUDY_OUTPUT="${STUDY_OUTPUT:-$PWD/training/output/augment-02}"
+out=$STUDY_OUTPUT
+locks="${HIGGS_LOCKS:-$PWD/training/output/.locks}"
+mkdir -p "$out" "$locks"
+gpu=${1:?specify GPU index}
+[[ $gpu =~ ^[0-9]+$ ]] || exit 2
+uuid=$(nvidia-smi -i "$gpu" --query-gpu=uuid --format=csv,noheader)
+[[ $uuid =~ ^GPU-[a-fA-F0-9-]+$ ]] || exit 2
+exec 9>"$locks/$uuid.lock"
+flock -n 9 || exit 2
+exec 8>"$out/queue.lock"
+flock -n 8 || exit 2
+export CUDA_VISIBLE_DEVICES="$uuid" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD"
+python="${STUDY_PYTHON:-$PWD/.venv/bin/python}"
+status() {
+    echo "$(date -Is) $*" | tee -a "$out/queue.log" >"$out/status.tmp"
+    mv "$out/status.tmp" "$out/status"
+}
+name=queue
+phase=plan
+trap 'status "failed $name $phase line $LINENO"' ERR
+"$python" -m experiments.ocr.study list > "$out/schedule.tmp"
+mv "$out/schedule.tmp" "$out/schedule"
+while read -r model arm; do
+    name="$model-$arm"
+    for phase in train evaluate; do
+        marker=trained
+        if [[ $phase == evaluate ]]; then marker=evaluated; fi
+        if [[ ! -f "$out/$name/$marker" ]]; then
+            status "$name $phase $uuid"
+            "$python" -m experiments.ocr.study "$phase" "$model" "$arm" >>"$out/$name.log" 2>&1
+        fi
+    done
+done < "$out/schedule"
+status "complete"

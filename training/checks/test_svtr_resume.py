@@ -15,13 +15,16 @@ from training.__main__ import main
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
-from training.recognition.svtr import checkpoint
+from training.recognition import checkpoint
+from training.recognition.svtr.net import SVTR
 
 
 class ResumeTests(unittest.TestCase):
     def test_cli_guards(self):
         args = ["train", "--run", "new", "--recipe", "balanced", "--recognizer", "svtr"]
         for opts in (
+            ["--svtr-constant-lr"],
+            ["--svtr-constant-lr", "--resume-from", "old", "--svtr-guidance"],
             ["--resume-best"],
             ["--resume-from", "../old"],
             ["--resume-from", "new"],
@@ -30,7 +33,7 @@ class ResumeTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args([*args, *opts])
 
-    def exercise(self, device):
+    def exercise(self, device, constant=False):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         root = Path(tmp).resolve()
         out = root / "output"
@@ -48,13 +51,20 @@ class ResumeTests(unittest.TestCase):
             "[jitter]\nprobability=0.5\nshift_pixels=2\ncorner_pixels=1\n"
         )
 
+        weights = root / "transfer.pt"
+        if constant:
+            SVTR().save(weights)
+
         def launch(run, *extra):
+            options = ["--svtr-constant-lr"] if constant else ["--svtr-guidance"]
+            if constant and "--resume-from" not in extra:
+                options.extend(["--recognition-weights", str(weights)])
             main(
                 [
                     "train",
                     "--recognizer",
                     "svtr",
-                    "--svtr-guidance",
+                    *options,
                     "--device",
                     device,
                     "--recognition-epochs",
@@ -89,12 +99,18 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(src["seen"], 3)
         self.assertEqual(src["scheduler"]["last_epoch"], 1)
         self.assertTrue(src["optimizer"]["state"])
-        self.assertTrue(src["guidance"])
+        self.assertEqual(bool(src["guidance"]), not constant)
         launch("restored", "--resume-from", "source")
         end = load("restored")
         self.assertEqual(end["scheduler"]["last_epoch"], 2)
         self.assertEqual(end["report"]["epochs"][1]["trained"], 6)
         self.assertEqual(end["seen"], 0)
+        if constant:
+            for state in (src, end):
+                self.assertEqual(state["optimizer"]["param_groups"][0]["lr"], 0.0005)
+                self.assertEqual(state["report"]["warmup_steps"], 0)
+            with self.assertRaisesRegex(ValueError, "learning rate schedule"):
+                checkpoint.verify_parent(out / "source", {"args": {}}, False)
         self.assertTrue((out / "restored/models/recog_svtr.onnx").is_file())
         if device == "cpu":
             launch("control")
@@ -112,6 +128,9 @@ class ResumeTests(unittest.TestCase):
 
     def test_resume_cpu(self):
         self.exercise("cpu")
+
+    def test_constant_lr_resume(self):
+        self.exercise("cpu", constant=True)
 
     @unittest.skipUnless(torch.backends.mps.is_available(), "MPS unavailable")
     def test_resume_mps(self):

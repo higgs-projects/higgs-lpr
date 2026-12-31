@@ -13,7 +13,7 @@ from training import PROVINCES, file_sha256
 from training.data import cblprd, custom
 from training.data.library import ARCHIVES
 from training.data.library.audit import corrected_holdout, held_out_rows
-from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, number_id, records
+from training.data.manifest import REF_SCHEMA, SPLITS, canonical_number, manifest_rows, number_id, records
 from training.data.paths import split_dir
 
 from .balanced import plan_balanced, stratum
@@ -69,6 +69,12 @@ def reserve_benchmarks(roots, reserved):
         release = root / "metadata/release.json"
         if not release.is_file():
             continue
+        # Preserve internal validation and test identities even with an explicit training directory.
+        for split in ("val", "test"):
+            for row in manifest_rows(root / "manifests/recognition" / split, split):
+                seen.add(row["sha256"])
+                seen.add(row.get("scene_sha256", row["sha256"]))
+                blocked.update(canonical_number(p["number"]) for p in row["plates"])
         protocols = json.loads(release.read_bytes())["benchmarks"]
         for source in ARCHIVES:
             for row in chain(held_out_rows(root, source, protocols[source]), corrected_holdout(root, source)):
@@ -122,13 +128,13 @@ def isolation(args, data):
         paths.setdefault("custom", folder)
     reserved = set(), set()
     roots = {root, split_dir(data, "train").resolve().parent.parent.parent}
-    if args.cblprd:
-        roots.add(args.cblprd.parent.parent.parent)
+    synthetic = {paths.get("cblprd"), args.cblprd} - {None}
+    roots.update(folder.parent.parent for folder in synthetic if folder.parts[-2:] == ("datasets", "cblprd"))
     reserve_benchmarks(roots, reserved)
-    for folder in {paths.get("cblprd"), args.cblprd} - {None}:
+    for folder in synthetic:
         cblprd.reserve(folder, reserved)
     colors = [root / "manifests/color", getattr(args, "color_data", None), getattr(args, "color", None)]
-    color_ids = custom.reserve(paths.get("custom"), reserved, colors, crpd_crops=root / "datasets/crpd/crops")
+    color_ids = custom.reserve(paths.get("custom"), reserved, colors)
     blocked, seen = reserved
     digest = hashlib.sha256()
     for group in (blocked, seen, color_ids):

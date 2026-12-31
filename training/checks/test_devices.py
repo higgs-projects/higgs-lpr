@@ -21,7 +21,9 @@ from training.recognition import CLEARLPR_WEIGHTS
 
 class DeviceTests(unittest.TestCase):
     def test_device_routing(self):
-        base = ["train", "--run", "unit", "--device", "mps"]
+        # Do not depend on whether this workstation has an optional colour library.
+        root = self.enterContext(TemporaryDirectory())
+        base = ["train", "--run", "unit", "--device", "mps", "--root", root]
         both = parse_args(base + ["--parallel"])
         self.assertEqual((both.detector_device, both.recognition_device), ("mps", "mps"))
         split = parse_args(base + ["--recognition-device", "cpu"])

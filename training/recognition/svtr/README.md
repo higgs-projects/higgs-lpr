@@ -59,7 +59,17 @@ uv run --locked -m training.pretrained --model svtr
 uv run --locked -m training.pretrained.svtr
 ```
 
-迁移脚本读取原始包，转换视觉主干并初始化车牌字符头和底色头。用下面的训练命令做迁移训练时，加上 `--recognition-weights training/pretrained/transfer/recog_svtr.pt`，并将运行名改成 `svtr-transfer`。后续评测也使用对应的运行名。
+迁移脚本转换中文视觉主干，重新初始化车牌字符头和底色头。[PaddleOCR 车牌教程](https://www.paddleocr.ai/v2.9.1/applications/%E8%BD%BB%E9%87%8F%E7%BA%A7%E8%BD%A6%E7%89%8C%E8%AF%86%E5%88%AB.html)使用 PP-OCRv3。这里借用它的微调设置，在 SVTR-T 上以固定学习率 0.0005、零预热更新全网。Linux + NVIDIA GPU（CUDA）示例使用第 0 张卡。
+
+```bash
+training/linux/run start 0 train svtr-plate-01 --recognizer svtr \
+  --recognition-weights training/pretrained/transfer/recog_svtr.pt \
+  --svtr-constant-lr --recipe balanced --recognition-epochs 15 --recognition-batch 64 --seed 3912
+```
+
+续训时保留 `--svtr-constant-lr`，将 `--recognition-weights 路径` 换为 `--resume-from svtr-plate-01` 并使用新运行名。固定学习率与 `--svtr-guidance` 互斥。评测时把下面的 `svtr01` 换成实际运行名。
+
+若在 macOS（MPS）上从头训练并启用邻字辅助监督，可以使用下面的命令。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \

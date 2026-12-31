@@ -50,7 +50,19 @@ def add_train_options(parser):
         "--resume-best", action="store_true", help="restart after the selected SVTR epoch without AdamW state"
     )
     recognition.add_argument("--recognition-device", choices=("cpu", "mps", "cuda"))
+    recognition.add_argument("--full-network", action="store_true", help="unfreeze the ClearLPR backbone")
+    recognition.add_argument(
+        "--learning-rate", type=float, help="initial AdamW rate for full CNN+CTC or ClearLPR"
+    )
+    recognition.add_argument(
+        "--prefer-earlier", action="store_true", help="break exact-match ties by earliest epoch"
+    )
     recognition.add_argument("--ctc-scratch", action="store_true", help="initialize CNNCTC randomly")
+    recognition.add_argument(
+        "--svtr-constant-lr",
+        action="store_true",
+        help="fine-tune SVTR-T with a constant 0.0005 learning rate and no warmup",
+    )
     recognition.add_argument(
         "--svtr-guidance",
         action="store_true",
@@ -117,8 +129,31 @@ def validate_train_options(args, parser):
         parser.error("Use cpu, mps or cuda for recognition")
     defaults = {"clearlpr": 192, "cnn_ctc": 64, "svtr": 32}
     args.recognition_batch = args.recognition_batch or defaults[args.recognizer]
+    if args.full_network and (
+        args.recognizer != "clearlpr"
+        or args.recognition_width != 128
+        or args.target == "detector"
+        or args.color_only
+    ):
+        parser.error("--full-network requires ClearLPR OCR training at the original width")
+    if args.learning_rate is not None or args.prefer_earlier:
+        if (
+            not (args.full_network or args.recognizer == "cnn_ctc")
+            or args.color_only
+            or args.target == "detector"
+        ):
+            parser.error("Learning rate and tie-break overrides require full CNN+CTC or ClearLPR training")
+        if args.learning_rate is not None and not 0 < args.learning_rate < float("inf"):
+            parser.error("--learning-rate must be finite and positive")
     if args.svtr_guidance and (args.recognizer != "svtr" or args.color_only or args.target == "detector"):
         parser.error("--svtr-guidance requires --recognizer svtr with OCR training")
+    if args.svtr_constant_lr and (
+        args.recognizer != "svtr"
+        or args.color_only
+        or args.svtr_guidance
+        or not (args.recognition_weights or args.resume_from)
+    ):
+        parser.error("--svtr-constant-lr requires SVTR fine-tuning or resume without --svtr-guidance")
     if args.ctc_scratch and (args.recognizer != "cnn_ctc" or args.color_only):
         parser.error("--ctc-scratch requires --recognizer cnn_ctc with OCR training")
     if args.recognizer != "clearlpr" and args.recognition_width != 128:
@@ -195,8 +230,12 @@ def parse_args(argv=None, *, output=None):
         if command == "sample":
             add_recipe_options(sub, preview=True)
             sub.add_argument("--epoch", type=positive_int, default=1)
-            sub.add_argument("--recognition-epochs", type=positive_int, default=15,
-                             help="total OCR epochs for the sampling schedule (default: 15)")
+            sub.add_argument(
+                "--recognition-epochs",
+                type=positive_int,
+                default=15,
+                help="total OCR epochs for the sampling schedule (default: 15)",
+            )
 
     args = parser.parse_args(argv)
     if hasattr(args, "run") and not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", args.run):

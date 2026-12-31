@@ -48,7 +48,8 @@ uv run --locked --no-group train -m training.data.library.audit
 $PLATE_ROOT/
 ├── originals/                 四个 ZIP 和 ccpd-split/{train,val,test}.txt
 ├── datasets/<来源>/           index.jsonl、来源划分、可选图片
-├── datasets/cblprd/crops/     合成牌 train、val 清单
+├── datasets/cblprd/train/     合成训练牌 labels.jsonl、可选 images/
+├── datasets/cblprd/val/       合成验证牌 labels.jsonl、可选 images/
 ├── manifests/detection/       一张整车图一条记录
 ├── manifests/recognition/     一块牌一条引用
 ├── benchmarks/                四个来源各自的评测协议
@@ -73,7 +74,7 @@ uv run --locked --no-group train -m training check --source detection
 
 `library.audit` 核查划分与隔离，`check` 还会读图。新建公开库没有独立颜色库时使用上面的 `detection` 检查。默认配置下，完整 `check` 和 `check --source recognition` 还会检查 `manifests/color`，只有实际准备了该库才使用。`--source cblprd` 和 `--source custom` 可分别检查补充来源。
 
-从训练机同步到 Mac 时，保留相同原包、清单、来源索引、元数据和评测协议。可跳过公开库的解压图片，仍需同步自采原图及独立复核图。
+从训练机同步到 Mac 时，保留相同原包、清单、来源索引、元数据和评测协议。可跳过公开库的解压图片，仍需同步自采原图。CBLPRD 的两个 `labels.jsonl` 都要保留。
 
 ## 训练、验证、测试清单
 
@@ -94,11 +95,13 @@ CCPD2019 Base 的文件名未匹配官方 train、val 的记录时，[划分器]
 
 ### 评测隔离
 
-[采样器](../sampling/sampler.py)先保护公开留出组、本地验证与测试、CRPD 复核裁图及自采测试，再筛训练来源。按完整号码、号码摘要、文件与父图摘要查重。多牌图任一成员冲突，整张父图退出训练。精确匹配无法排除近似帧、重新编码图片或上游预训练重叠。运行记录见 `run.json` 的 `sampling.isolation`。
+[采样器](../sampling/sampler.py)先读取识别验证、测试清单及对应整车标注，再按 [公开评测协议](library/audit.py)保护完整留出集。未进入混合清单的样本仍受保护。号码修正后，原号码和修正号码均不得进入训练。CBLPRD 验证集、独立颜色验证集和自采测试也参与排重。
+
+隔离依据为完整号码、号码摘要、文件与父图摘要。多牌图任一成员冲突，整张父图退出训练。精确匹配无法排除近似帧、重新编码图片或上游预训练重叠。运行记录见 `run.json` 的 `sampling.isolation`。
 
 ## 从整车图生成识别输入
 
-默认 `--rectification scene` 按父图四角直接校正到[模型输入尺寸](../recognition/README.md)。`--rectification crop` 先投影到 160 × 64，再缩放。两种方式都在内存中完成，独立裁图直接缩放。内部评测沿用训练时的设置。
+CCPD 和 CRPD 共用整车原图。识别清单用父图摘要和牌序定位到 `plates[]`，无需另存车牌图片。默认 `--rectification scene` 按四角直接校正到[模型输入尺寸](../recognition/README.md)。`--rectification crop` 先投影到 160 × 64，再缩放。两种方式都在内存中完成，独立裁图直接缩放。内部评测沿用训练时的设置。
 
 ### 颜色辅助训练
 
