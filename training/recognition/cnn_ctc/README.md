@@ -42,23 +42,37 @@ $$
 
 ## 训练与选模
 
-从根目录运行。默认读取 [共享识别清单](../../data/README.md) 和 `models/reference/we0091234/recog_cnn_ctc.pt`。加 `--ctc-scratch` 可从随机参数开始训练，须使用新的运行名。
+[正式配置](../../configs/cnn_ctc.toml)沿用作者的[字符训练](https://github.com/we0091234/crnn_plate_recognition/blob/ffa75670573179d9ac646ec39679aac77d40cf34/train.py)和[冻结读号后训练颜色](https://github.com/we0091234/crnn_plate_recognition/blob/b77633af91f9a993604395d6055f33b28655e156/train_fix_color.py)两阶段流程。默认从 `models/reference/we0091234/recog_cnn_ctc.pt` 微调。保留项目 86 类输出和完整验证集。作者[未公开全部图片](https://github.com/we0091234/crnn_plate_recognition/issues/4#issuecomment-1864017890)，以下超参数取自[公开配置](https://github.com/we0091234/crnn_plate_recognition/blob/ffa75670573179d9ac646ec39679aac77d40cf34/lib/config/360CC_config.yaml)，无法确定发布权重的实际训练配比。
+
+| 阶段 | 数据与更新范围 | 训练参数 | 选模 |
+|---|---|---|---|
+| 字符 | 实拍训练清单每轮打乱一次。主干与字符头只优化 CTC，颜色分支和其 BN 统计量保持冻结 | Adam，初始 0.001，第 60、80 轮后各乘 0.1，共 100 轮 | 验证集整牌正确数最高，平分保留较早轮次 |
+| 颜色 | 加载最佳读号权重，全程冻结主干、字符头及其 BN。仅颜色训练图随机水平翻转，验证图保持原样 | SGD，初始 0.0025，动量 0.9，权重衰减 0.0005，余弦退火 120 轮，标签平滑 0.1 | 独立颜色验证集正确数最高，含第 0 轮 |
+
+两阶段默认每批 256 块。磁盘上须有[独立颜色清单与裁图](../../data/README.md#颜色辅助训练)。上游[颜色库](https://github.com/we0091234/crnn_plate_recognition/tree/plate_color)按目录分色，需转换为项目清单并核对标签顺序。上游建议把[离线增强图](https://github.com/we0091234/crnn_plate_recognition/blob/ffa75670573179d9ac646ec39679aac77d40cf34/Text-Image-Augmentation-python-master/demo1.py)与原图混用，发布权重的比例未知。当前基线不额外生成增强图，不引入合成库。
+
+在根目录预览，不启动训练。macOS 用 `mps`，Linux + NVIDIA GPU 用 `cuda`。
+
+```bash
+uv run --locked -m training formal --profile cnn_ctc --run cnn_ctc01 --device mps --plan
+uv run --locked -m training sample --recipe baseline --ctc-upstream
+```
+
+常规训练时显式指定 `--ctc-upstream`。下列第一条串行执行两阶段。暂缺颜色库时可去掉 `--color` 只做字符阶段，这时底色输出尚未重新校准。正式训练另有[评测上限和验收预检](../../configs/README.md)。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer cnn_ctc --run cnn_ctc01 \
-  --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 64
+  --ctc-upstream --recipe baseline --color --device cuda
 uv run --locked -m training evaluate --run cnn_ctc01
 uv run --locked -m training.benchmark all --models training/output/cnn_ctc01/models \
   --output training/output/cnn_ctc01/benchmarks
 ```
 
-[训练器](../train.py)按 [balanced](../../recipes/README.md) 配方采样。省略 `--recipe` 时每轮打乱并遍历训练清单。全网参与训练。AdamW 微调初始学习率为 0.0001，随机初始化时为 0.001，余弦退火至初值的十分之一。总损失为 CTC 加 0.2 倍[加权底色交叉熵](../layers/color.py)。无颜色标注的样本只监督号码。MPS 上网络前向和参数更新在 GPU，CTC 损失在 CPU 计算，梯度回传到 GPU。
-
-按验证集整牌正确数选模，平分时比较底色正确数。`--color` 可在选模后冻结号码部分，使用独立五色数据补训颜色头。
+省略 `--ctc-upstream` 时，常规训练用 AdamW 优化 CTC，颜色仍在[第二阶段](../../color/README.md)单独训练。用 `--ctc-scratch` 可改为随机初始化。MPS 上 CTC 损失在 CPU 计算，梯度回传到 GPU。
 
 ## 输出与验证
 
-`training/output/cnn_ctc01/recognition/` 下的 `recog_cnn_ctc.pt` 是最佳权重，`validation.json` 记录轮次、损失与验证计数。`models/recog_cnn_ctc.onnx` 输出 `characters [1,21,86]`、`colors [1,5]`。推理需同时保留 `interface.json`。
+`training/output/cnn_ctc01/recognition/` 下的 `recog_cnn_ctc.pt` 是最佳权重，`validation.json` 记录轮次、损失与验证计数。两阶段运行另存颜色训练前的 `ocr.pt`。完成独立颜色阶段后，`color.json` 记录颜色验证结果，最佳颜色头写回同一检查点。`models/recog_cnn_ctc.onnx` 输出 `characters [1,21,86]`、`colors [1,5]`。推理需同时保留 `interface.json`。
 
 `test.json` 是项目留出集结果。分来源结果在 `benchmarks/`。训练、验证和整车标注评测默认都从原图直接校正到 168 × 48。用 `--rectification crop` 可对照先校正到 160 × 64 再缩放的效果。
 

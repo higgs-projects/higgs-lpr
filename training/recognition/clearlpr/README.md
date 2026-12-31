@@ -1,6 +1,6 @@
 # ClearLPR · 空间注意力与五色识别
 
-[网络](net.py)在一次前向计算中读出 8 个字符位置和车牌底色。四端默认使用此模型。视觉结构来自 [ClearLPR](https://github.com/SunlifeV/ClearLPR)，项目在共享特征上增加五色分类，并微调字符上下文和分类器。默认宽度下共 **1,162,790** 个参数。
+[网络](net.py)在一次前向计算中读出 8 个字符位置和车牌底色。四端默认使用此模型。视觉结构来自 [ClearLPR](https://github.com/SunlifeV/ClearLPR)，项目在共享特征上增加五色分类，正式微调时保留训练专用辅助 CTC。默认宽度下共 **1,162,790** 个参数。
 
 ## 为什么用八张注意力图
 
@@ -48,25 +48,17 @@ $$
 
 **底色分类。** [颜色头](../layers/color.py)把 128 维全局特征与 12 维 RGB 统计量拼接。每个通道使用均值、二阶原点矩、相对像素均值的正偏差均值和负偏差幅度均值。140 维输入经 64 维隐层输出黑、蓝、绿、白、黄五类。颜色头占 9,349 个参数，颜色预测不参与号码解码。
 
-## 默认微调模式的训练目标
+## 正式微调
 
-[训练器](train.py)从 `models/reference/SunlifeV/recog_clearlpr.pt` 加载[原版 ClearLPR 读号权重](../../../models/reference/README.md#识别权重来源)，五色头随机初始化。[`balanced`](../../recipes/README.md) 按批读取训练图，在指定轮次拼接省份首字，同步更新号码，再提取特征和初始分类头的参考分数。`baseline` 可预先缓存训练特征，验证始终使用未增强的缓存特征。默认冻结主干与注意力图生成层，完整遍历训练数据时更新 **118,790** 个参数。
+[正式配置](../../configs/clearlpr.toml)从 [SunlifeV 原版 best.pt](../../../models/reference/README.md#识别权重来源)加载视觉主干、空间头和[训练期辅助 CTC](auxiliary.py)。`--full-network --clearlpr-aux-ctc` 联合更新这三个字符模块。导出时只保留主干、空间头和后续训练的五色头。
 
-| 更新模块 | 参数量 | AdamW 初始学习率 |
-| --- | ---: | ---: |
-| 位置上下文卷积 | 98,816 | 0.00015 |
-| 余弦分类器 | 10,625 | 0.00032 |
-| 底色分类头 | 9,349 | 0.003 |
+- 参照[作者损失实现](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/models/losses.py)和[训练配置](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/configs/ccpd_cblprd.yaml)，八个位置计算交叉熵，标签平滑 0.05。注意力重叠惩罚权重为 0.05。辅助 CTC 权重为 0.30，排除标明双层的样本。
+- [balanced](../../recipes/README.md) 前 70% 轮次不调整类别先验。后续按本次训练池重算的字符频率调整分数，系数 0.30，焦点损失指数 0.50，补位类不做先验修正。
+- 项目使用自己的划分、裁图和采样。微调 15 轮，每批 32 块，AdamW 初始学习率 0.00003，余弦退火，按验证集整牌正确数选模。未复现作者完整的增强、EMA、蒸馏和选模流程。
 
-$$
-L=L_{\mathrm{char}}+0.21\,\mathrm{mean}_{i\in K}D_{\mathrm{KL}}(p_i^0\Vert p_i)+L_{\mathrm{color}}
-$$
+## 其他实验
 
-$K$ 只包括初始权重读对的字符位置。$p_i^0$ 和 $p_i$ 分别为初始与当前分数在温度 1.5 下的分布，约束目的在于减少微调遗忘。集合为空时跳过该项。底色使用按类别频率加权的交叉熵，忽略没有底色标注的样本。按验证集 8 位含补位全对的车牌数选模，平分时比较底色正确数。
-
-## 全网微调
-
-加 `--full-network` 后，[统一训练器](../train.py)解冻视觉主干、注意力和两个输出头，按 8 个字符位置计算交叉熵，加 0.2 倍底色损失。此模式使用原始宽度，关闭冻结模式的特征缓存和对齐损失。AdamW 初始学习率默认 0.00003，可用 `--learning-rate` 调整。
+单用 `--full-network` 时，只用空间头交叉熵微调字符网络。省略两个选项时，[轻量微调](train.py)冻结主干和注意力图生成层，仅更新上下文卷积与分类器。对初始预测正确的位置额外加 0.21 倍 KL 对齐损失，温度 1.5。三种模式的颜色训练都在选模之后进行。
 
 ## 运行和产出
 
@@ -74,13 +66,14 @@ $K$ 只包括初始权重读对的字符位置。$p_i^0$ 和 $p_i$ 分别为初�
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer clearlpr --run clearlpr01 \
-  --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 32
+  --recipe balanced --full-network --clearlpr-aux-ctc --device mps \
+  --recognition-epochs 15 --recognition-batch 32 --color --color-epochs 15
 uv run --locked -m training evaluate --run clearlpr01
 uv run --locked -m training.benchmark all --models training/output/clearlpr01/models \
   --output training/output/clearlpr01/benchmarks
 ```
 
-如另有独立颜色库，单独补训时去掉 `--recipe balanced`，改用 `--color-only`。`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
+单训颜色及其输入清单见[颜色训练](../../color/README.md)。冻结模式下，`--recognition-width 512` 加宽上下文层，在新增通道上将第二层卷积权重初始化为零，尽量保持扩宽前的输出。缓存特征占用主存，降低更新批量不能等比例减少缓存。
 
 在 `training/output/clearlpr01/` 下，`recognition/validation.json` 记录各轮选模指标，`recognition/recog_clearlpr.pt` 保存最佳权重。`models/recog_clearlpr.onnx` 输出 `characters [1,8,83]` 和 `colors [1,5]`。与 `interface.json` 一起使用。`test.json` 保存留出集结果，`benchmarks/` 保存按来源统计的整牌全对率。训练不会自动覆盖手机资源。
 

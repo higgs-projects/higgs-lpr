@@ -67,6 +67,9 @@ class CommandTests(unittest.TestCase):
             ["--recognition-batch", "0"],
             ["--target", "recognition", "--parallel"],
             ["--recognizer", "cnn_ctc", "--svtr-guidance"],
+            ["--recognizer", "clearlpr", "--clearlpr-aux-ctc"],
+            ["--recognizer", "cnn_ctc", "--svtr-upstream"],
+            ["--recognizer", "svtr", "--svtr-upstream"],
             ["--recognizer", "svtr", "--target", "recognition", "--color-only", "--svtr-guidance"],
             ["--run", "../outside"],
         ):

@@ -73,6 +73,12 @@ class ClearLPR(ClearLPRReference):
     def save(self, path):
         torch.save(cpu_state(self), path)
 
+    def forward_text(self, x):
+        return super().forward(x)
+
+    def color_features(self, x):
+        return self.color.features(x, self.trunk(x))
+
     def extract(self, x):
         f = self.trunk(x)
         return self.spatial.extract(f), self.color.features(x, f)

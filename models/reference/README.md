@@ -31,7 +31,7 @@ uv run --locked -m training.pretrained --check
 
 - **原版对照**　用 `clearlpr_ref`、`cnn_ctc_ref` [按来源评测](../../docs/evaluation.md#分来源评测)。训练用 `clearlpr` 或 `cnn_ctc`，自动加载对应的原始权重。
 - **LPRNet 单牌对照**　运行 `uv run --locked -m training.pretrained.lprnet /path/to/plate.jpg`，输入已裁好的车牌。
-- **SVTR-T 主干迁移**　运行 `uv run --locked -m training.pretrained.svtr` 生成 `training/pretrained/transfer/recog_svtr.pt`。按[正式配置](../../training/configs/README.md)或[命令行](../../training/recognition/svtr/README.md#训练与评测)显式加载。迁移后还需训练车牌字表和颜色头。默认训练从随机权重开始。
+- **SVTR-T 主干迁移**　运行 `uv run --locked -m training.pretrained.svtr` 生成 `training/pretrained/transfer/recog_svtr.pt`。按[正式配置](../../training/configs/README.md)或[命令行](../../training/recognition/svtr/README.md#训练与评测)显式加载。迁移后还需训练车牌字表和颜色头。正式配置要求加载迁移文件，普通 `train` 未传入权重时才随机初始化。
 
 ## 检测权重来源
 
@@ -39,5 +39,5 @@ uv run --locked -m training.pretrained --check
 
 ## 识别权重来源
 
-- `recog_clearlpr.pt` 是 [ClearLPR 官方 best.pt](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights/best.pt)。[加载器](../../training/recognition/clearlpr/net.py)校验字表，加载卷积主干和空间读号头，忽略辅助 CTC 分支。五色头在训练时随机初始化。原版读号对照使用 `--recognizer clearlpr_ref`。
+- `recog_clearlpr.pt` 是 [ClearLPR 官方 best.pt](https://github.com/SunlifeV/ClearLPR/blob/ea25fb4a07aca54c319b4c0c23a0a7d0d225f988/runs/ccpd_cblprd_spatial_auxctc_20261217-222454/weights/best.pt)。[加载器](../../training/recognition/clearlpr/net.py)校验字表，加载卷积主干和空间读号头，[正式微调](../../training/recognition/clearlpr/auxiliary.py)另行加载训练专用辅助 CTC，导出时移除。项目新增的五色头在第二阶段单独训练。原版读号对照使用 `--recognizer clearlpr_ref`。
 - `recog_cnn_ctc.pt` 对应 [plate_color 原版权重](https://github.com/we0091234/crnn_plate_recognition/blob/plate_color/saved_model/plate_rec_color.pth)。[CNN + CTC](../../training/recognition/cnn_ctc/README.md) 加载时保留上游 78 类的索引，追加八个字符。公共目录的 86 类模型已单独训练。

@@ -40,7 +40,7 @@ class Paths:
     tasks: dict[str, Path]
 
 
-def settings(config=None, *, root=None, data=None, overrides=None):
+def settings(config=None, *, root=None, data=None, overrides=None, require_color=False):
     """CLI > environment > TOML. An explicit --data starts a standalone layout."""
     file = resolve(config or os.getenv("PLATE_CONFIG", DEFAULT_CONFIG), Path.cwd())
     with file.open("rb") as stream:
@@ -59,6 +59,9 @@ def settings(config=None, *, root=None, data=None, overrides=None):
     tasks = {key: resolve(path, base) for key, path in raw.get("tasks", {}).items()}
     # Older libraries and freshly built source indexes may predate the manifest links.
     if file == DEFAULT_CONFIG:
+        color = base / "datasets/plate_color"
+        if not tasks["color"].exists() and (color / "dataset.json").is_file():
+            tasks["color"] = color
         entry = base / "manifests/recognition/custom"
         if not entry.exists() and not entry.is_symlink():
             tasks["custom"] = base / "datasets/custom"
@@ -69,6 +72,9 @@ def settings(config=None, *, root=None, data=None, overrides=None):
     if file == DEFAULT_CONFIG and (base / "metadata/release.json").is_file():
         # A fresh build from the public ZIPs may lack local supplements.
         for key in ("color", "cblprd", "custom"):
+            if key == "color" and require_color:
+                # Keep an explicitly requested path visible to --plan and the training preflight.
+                continue
             if key in tasks and not tasks[key].exists():
                 del tasks[key]
 
@@ -108,14 +114,17 @@ def add_options(p, command):
         p.add_argument(f"--{split}-dir", type=Path, help=f"override {split} directory")
     if command in ("paths", "check"):
         p.add_argument(
-            "--source", choices=("detection", "recognition", "color", "cblprd", "custom")
+            "--source", choices=("detection", "recognition", "color", "cblprd", "custom", "openits")
         )
 
 
 def configure(args, parser, *, output=None):
     opts = vars(args)
     changes = {s: opts.pop(f"{s}_dir") for s in SPLITS}
-    paths = settings(opts.pop("config"), root=opts.pop("root"), data=args.data, overrides=changes)
+    paths = settings(
+        opts.pop("config"), root=opts.pop("root"), data=args.data, overrides=changes,
+        require_color=bool(opts.get("color") is True or opts.get("color_only")),
+    )
     source = getattr(args, "source", None)
     if args.action in ("paths", "check"):
         args.paths = paths
@@ -187,6 +196,9 @@ def configure(args, parser, *, output=None):
     elif args.action == "evaluate":
         keys = tuple(task_name(k) for k in meta["checkpoints"])
     else:
+        if source == "openits":
+            args.tasks = {"openits": paths.root / "datasets/openits"}
+            return
         if source:
             keys = ("detector" if source == "detection" else source,)
             if keys[0] not in paths.tasks:

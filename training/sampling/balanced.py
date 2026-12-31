@@ -70,11 +70,38 @@ def pair_indices(rng, order, numbers, strata, partners, probability, reserved, c
     return paired
 
 
-def plan_balanced(numbers, real, strata, recipe, seed, epochs, total_epochs, folder, reserved, color_ids):
+def balanced_photos(rng, numbers, weights, quota, supplement, config):
+    """Reserve one slot per OpenITS image. Limit draws per full number across all other real images."""
+    main = len(numbers) - supplement
+    remaining = quota - supplement
+    unique, ids = np.unique(numbers[:main], return_inverse=True)
+    cap = config["max_per_number"]
+    if not 0 <= remaining <= cap * len(unique):
+        raise ValueError("Real quota incompatible with OpenITS size and max_per_number")
+    support = Counter(n[0] for n in unique)
+    # Average over frames of the same number before weighting by distinct prefix support.
+    factors = np.array([support[n[0]] ** -config["province_alpha"] for n in unique])
+    p = weights[:main] / np.bincount(ids)[ids] * factors[ids]
+    slots = np.full(len(unique), cap)
+    order = []
+    while remaining:
+        p[slots[ids] == 0] = 0
+        for i in rng.choice(main, remaining, p=p / p.sum()):
+            if slots[ids[i]]:
+                slots[ids[i]] -= 1
+                order.append(i)
+                remaining -= 1
+    return np.concatenate((np.asarray(order, dtype="<i8"), np.arange(main, len(numbers))))
+
+
+def plan_balanced(
+    numbers, real, strata, recipe, seed, epochs, total_epochs, folder, reserved, color_ids, *, supplement=0
+):
     stages = recipe["stages"]
     mix = recipe.get("province_cutmix")
     cutoff = round(total_epochs * stages["first_ratio"])
     quota = recipe["synthetic"]["samples_per_epoch"]
+    main = real - supplement
     partners = defaultdict(list)
     if mix:
         for i, item in enumerate(strata):
@@ -95,16 +122,17 @@ def plan_balanced(numbers, real, strata, recipe, seed, epochs, total_epochs, fol
             w = weights(numbers, strata, group, rare, stages["double_row_boost"])
             if joint is not None:
                 w *= joint
-            w[:real] /= w[:real].sum()
+            if not supplement:
+                w[:main] /= w[:main].sum()
             w[real:] /= w[real:].sum()
             previous = stage
         rng = np.random.default_rng([seed, epoch])
-        order = np.concatenate(
-            (
-                rng.choice(real, quota, p=w[:real]),
-                real + rng.choice(len(numbers) - real, quota, p=w[real:]),
-            )
-        ).astype("<i8")
+        if supplement:
+            photos = balanced_photos(rng, numbers[:real], w, quota, supplement, recipe["openits"])
+        else:
+            photos = rng.choice(main, quota, p=w[:main])
+        generated = real + rng.choice(len(numbers) - real, quota, p=w[real:])
+        order = np.concatenate((photos, generated)).astype("<i8")
         rng.shuffle(order)
         groups = Counter(strata[i].group for i in order)
         prefixes = Counter(numbers[i][0] for i in order)

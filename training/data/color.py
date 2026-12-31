@@ -48,6 +48,19 @@ def prepare(root, data, extra=None):
     return summary
 
 
+def check_coverage(root, summary, excluded):
+    """Formal five-colour models require coverage in each split after holdout isolation."""
+    for split in GROUPS:
+        counts = summary[split]["colors"].copy()
+        if split == "train" and excluded:
+            for _, row in records(root, split):
+                if row["sha256"] in excluded:
+                    counts[row["plates"][0]["color"]] -= 1
+        missing = [color for color in COLORS if not counts.get(color)]
+        if missing:
+            raise ValueError(f"Missing colours in {split} after isolation: {missing}")
+
+
 def crops(root, split, size=(160, 64), *, excluded=()):
     for path, item in records(root, split):
         if split == "train" and item["sha256"] in excluded:

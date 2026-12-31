@@ -46,6 +46,13 @@ class RecipeTests(unittest.TestCase):
     def options(self, *args):
         return ["--recipe", str(self.file), "--data", str(self.data), *args]
 
+    def test_upstream_visits_the_real_manifest_once(self):
+        args = parse_args(["sample", "--ctc-upstream", *self.options()])
+        meta = preview(args)
+        self.assertEqual(meta["samples_per_epoch"], meta["real"])
+        self.assertEqual(meta["epochs"][0]["extra"], 0)
+        self.assertEqual(meta["synthetic"], 0)
+
     def supplement(self, budget=6):
         path = Path(load_recipe("balanced")["path"])
         self.file.write_text(

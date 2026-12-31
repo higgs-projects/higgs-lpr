@@ -50,10 +50,9 @@ class ProvinceMetrics:
             },
         )
         if row is not None:
-            result.update(
-                plate_accuracy=ratio(row["exact"], row["plates"]),
-                color_accuracy=ratio(row["correct_color"], row["color_labels"]),
-            )
+            result["plate_accuracy"] = ratio(row["exact"], row["plates"])
+            if "color_labels" in row:
+                result["color_accuracy"] = ratio(row["correct_color"], row["color_labels"])
         return result
 
 

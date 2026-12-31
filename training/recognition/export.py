@@ -43,7 +43,7 @@ def convert(model, sample, path):
 
 
 @torch.no_grad()
-def export(checkpoint, models, *, recognizer):
+def export(checkpoint, models, *, recognizer, color_ready=True):
     if recognizer not in RECOGNITION_MODELS:
         raise ValueError(f"Unknown recognizer: {recognizer}")
     if recognizer == "clearlpr":
@@ -64,6 +64,7 @@ def export(checkpoint, models, *, recognizer):
         alphabet=spec.alphabet,
         blank=0,
         color_order=COLORS,
+        color_ready=color_ready,
         weights_sha256=file_sha256(path),
     )
     (models / "interface.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))

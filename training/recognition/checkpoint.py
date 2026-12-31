@@ -16,6 +16,8 @@ def verify_parent(parent, meta, best_only):
     current = json.loads(json.dumps(meta, default=str))
     if previous["args"].get("svtr_constant_lr", False) != current["args"].get("svtr_constant_lr", False):
         raise ValueError("Cannot resume: SVTR learning rate schedule changed")
+    if previous["args"].get("svtr_upstream", False) != current["args"].get("svtr_upstream", False):
+        raise ValueError("Cannot resume: SVTR transfer optimizer changed")
     for key in ("data", "sampling", "rectification", "color", "uv_lock_sha256", "packages"):
         if previous.get(key) != current.get(key):
             raise ValueError(f"Cannot resume: {key} changed")
@@ -62,11 +64,12 @@ def device_rng(device):
     return getattr(torch, str(device))
 
 
-def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seconds, augmentation=None):
+def save(folder, model, auxiliary, optimizer, scheduler, report, seen, loss, seconds, augmentation=None):
     best = folder / CHECKPOINT_FILES[report.get("recognizer", "svtr")]
     state = dict(
         model=model.state_dict(),
-        guidance=guidance.state_dict() if guidance is not None else None,
+        guidance=auxiliary.state_dict() if "guidance" in report else None,
+        aux_ctc=auxiliary.state_dict() if report.get("objective") == "spatial_aux_ctc" else None,
         optimizer=optimizer.state_dict(),
         scheduler=scheduler.state_dict(),
         cpu_rng=torch.get_rng_state(),
@@ -81,7 +84,7 @@ def save(folder, model, guidance, optimizer, scheduler, report, seen, loss, seco
     atomic_save(state, folder / "last.pt")
 
 
-def restore(folder, model, guidance, optimizer, scheduler, report, info):
+def restore(folder, model, auxiliary, optimizer, scheduler, report, info):
     """Return the cursor for the next update, including the partial epoch's loss sum."""
     source = folder.parent.parent / info["parent"] / "recognition"
     for name, digest in info["files"].items():
@@ -90,7 +93,8 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
     if info["mode"] == "best":
         history = json.loads((source / "validation.json").read_bytes())
         epoch = history["selected"]
-        if not 1 <= epoch < scheduler.T_max or (source / "color.json").exists():
+        limit = report.get("planned_epochs") or scheduler.T_max
+        if not 1 <= epoch < limit or (source / "color.json").exists():
             raise ValueError("Expected an interrupted OCR run with a selected epoch")
         best = torch.load(source / SVTR_BEST, map_location="cpu", weights_only=True)
         if any(best.get(k) != v for k, v in model.metadata().items()):
@@ -108,8 +112,9 @@ def restore(folder, model, guidance, optimizer, scheduler, report, info):
         history, best = state["report"], state["best"]
         augmentation = state.get("augmentation")
         model.load_state_dict(state["model"])
-        if guidance is not None:
-            guidance.load_state_dict(state["guidance"])
+        if auxiliary is not None:
+            name = "aux_ctc" if report.get("objective") == "spatial_aux_ctc" else "guidance"
+            auxiliary.load_state_dict(state[name])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
         torch.set_rng_state(state["cpu_rng"])

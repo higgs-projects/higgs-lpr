@@ -14,18 +14,30 @@ from . import ARCHIVES, REAL_SOURCES
 
 _opening = Lock()
 
+# Optional releases have their own manifests, separate from the base release.
+FUNCTION = tuple(f"功能评测图像库子集{i}.zip" for i in (1, 2, 3))
+PERFORMANCE = "性能评测图像库.zip"
+COLOR = "plate_color.zip"
+SUPPLEMENTS = {"openits": (*FUNCTION, PERFORMANCE), "plate_color": (COLOR,)}
+
 
 def archive(originals, key):
     with _opening:
         return _open(originals, key)
 
 
-@lru_cache(maxsize=5)
+@lru_cache(maxsize=10)
 def _open(originals, key):
-    path = originals / ARCHIVES[key]
+    if key in ARCHIVES:
+        name = ARCHIVES[key]
+    elif any(key in files for files in SUPPLEMENTS.values()):
+        name = key
+    else:
+        raise ValueError(f"Unknown archive: {key}")
+    path = originals / name
     if path.resolve() != path or not path.is_file():
         raise ValueError(f"Missing or indirect original archive: {path}")
-    return ZipFile(path)
+    return ZipFile(path, metadata_encoding="gbk" if name in SUPPLEMENTS["openits"] else None)
 
 
 @dataclass(frozen=True)
@@ -35,12 +47,24 @@ class ArchiveImage:
     name: str
     digest: str | None = None
     split: str | None = None
+    supplement: str | None = None
 
     def local_path(self):
-        if self.source not in ARCHIVES or not self.digest or not re.fullmatch(r"[a-f0-9]{64}", self.digest):
+        if not self.digest or not re.fullmatch(r"[a-f0-9]{64}", self.digest):
             raise ValueError("Expected a public source and SHA-256")
         folder = self.originals.parent / "datasets" / self.source
-        if self.source == "cblprd":
+        if self.source in SUPPLEMENTS:
+            if self.supplement not in SUPPLEMENTS[self.source] or self.split not in (
+                "train",
+                "val",
+                "test",
+                "performance",
+            ):
+                raise ValueError("Unexpected supplement file or split")
+            folder = folder / self.split
+        elif self.source not in ARCHIVES or self.supplement is not None:
+            raise ValueError("Unknown image source")
+        elif self.source == "cblprd":
             if self.split not in ("train", "val"):
                 raise ValueError("Expected a synthetic train or val image")
             folder = folder / self.split
@@ -65,12 +89,16 @@ class ArchiveImage:
 
     @classmethod
     def from_index(cls, root, row):
+        if row["source"] in SUPPLEMENTS:
+            return cls(
+                root / "originals", row["source"], row["member"], row["sha256"], row["split"], row["archive"]
+            )
         return cls(root / "originals", row["source"], row["member"], row["sha256"], row["origin_split"])
 
     def open(self, mode="rb"):
         if mode != "rb":
             raise ValueError("Archive images are read-only")
-        z = archive(self.originals, self.source)
+        z = archive(self.originals, self.supplement or self.source)
         member = z.getinfo(self.name)
         if member.file_size > 64 * 1024**2:
             raise ValueError("Unexpectedly large archive member")

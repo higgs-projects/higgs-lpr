@@ -1,5 +1,7 @@
 """Pure ONNX inference for offline evaluation and the Python demo. No PyTorch."""
 
+import json
+
 import cv2
 import numpy as np
 import onnxruntime as ort
@@ -62,9 +64,11 @@ class RecognitionModel:
         self.alphabet = spec.alphabet
         self.net = session(self.path, threads)
         # Preserve the upstream ClearLPR graph and its original tensor names.
-        self.has_color = self.recognizer != "clearlpr_ref"
-        self.input_name = "image" if self.has_color else "images"
-        outputs = ["characters", "colors"] if self.has_color else ["logits"]
+        dual_output = self.recognizer != "clearlpr_ref"
+        meta = json.loads((self.path.parent / "interface.json").read_bytes())
+        self.has_color = dual_output and meta.get("color_ready", True)
+        self.input_name = "image" if dual_output else "images"
+        outputs = ["characters", "colors"] if dual_output else ["logits"]
         w, h = self.size
         if [(i.name, i.type, i.shape) for i in self.net.get_inputs()] != [
             (self.input_name, "tensor(float)", [1, 3, h, w])

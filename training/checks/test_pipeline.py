@@ -21,7 +21,7 @@ from training.evaluate import evaluate, iou
 from training.inference import Detector, RecognitionModel
 from training.recognition import CLEARLPR_WEIGHTS
 from training.recognition.clearlpr.net import ClearLPR, ClearLPRReference, widen_context
-from training.recognition.clearlpr.train import joint_loss
+from training.recognition.clearlpr.train import character_loss
 from training.recognition.labels import decode, targets
 
 
@@ -124,6 +124,7 @@ class DatasetTests(unittest.TestCase):
         samples = list(cblprd.samples(root, out))
         self.assertEqual([sample.read((160, 64)).shape for sample in samples], [(64, 160, 3)]*2)
         self.assertEqual({COLORS[sample.color] for sample in samples}, {"绿", "黄"})
+        self.assertEqual([s.number for s in samples if s.double_row], ["川C33333"])
         self.assertEqual(len(list(crops(self.root, "test"))), 1)
         (root / "train.txt").write_text("../train/photo.png 京B00001 普通蓝牌\n")
         with self.assertRaisesRegex(ValueError, "local image"):
@@ -211,21 +212,17 @@ class ModelTests(unittest.TestCase):
         scores = torch.nn.functional.one_hot(indices, len(ALPHABET)).numpy()
         self.assertEqual(decode(scores).tolist(), numbers)
 
-    def test_color_loss_only_uses_known_colors(self):
-        chars = torch.zeros(2, len(ALPHABET), requires_grad=True)
-        colors = torch.zeros(2, len(COLORS), requires_grad=True)
-        loss = joint_loss(chars, torch.tensor([1, 2]), chars.detach(), colors,
-                          torch.tensor([1, -1]), torch.ones(len(COLORS)))
-        loss.backward()
-        self.assertTrue((chars.grad.abs().sum(dim=1) > 0).all())
-        self.assertGreater(colors.grad[0].abs().sum().item(), 0)
-        self.assertEqual(colors.grad[1].abs().sum().item(), 0)
+    @torch.no_grad()
+    def test_matching_character_distributions_have_zero_alignment_penalty(self):
+        chars = torch.zeros(2, len(ALPHABET))
+        labels = torch.tensor([0, 2])
+        loss = character_loss(chars, labels, chars)
+        torch.testing.assert_close(loss, torch.nn.functional.cross_entropy(chars, labels))
 
     def test_missing_supervision(self):
         logits = torch.tensor([[0., 1.]], requires_grad=True)
         y = torch.tensor([1])
-        loss = joint_loss(logits, y, torch.tensor([[2., 0.]]), torch.zeros((1, 5)),
-                          torch.tensor([-1]), torch.ones(5))
+        loss = character_loss(logits, y, torch.tensor([[2., 0.]]))
         self.assertAlmostEqual(loss.item(), torch.nn.functional.cross_entropy(logits, y).item())
         loss.backward()
         self.assertTrue(torch.isfinite(logits.grad).all())

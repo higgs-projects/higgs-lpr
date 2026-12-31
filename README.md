@@ -41,7 +41,7 @@ flowchart LR
 | [YOLO26s Pose](training/detector/README.md) | 定位四角和单双层 | 上游车牌检测权重及直接导出的 ONNX |
 | [ClearLPR](training/recognition/clearlpr/README.md) | 默认识别器，逐位置读号 | 原版读号权重及已发布的五色版 |
 | [CNN + CTC](training/recognition/cnn_ctc/README.md) | 轻量序列识别 | 原版号码与颜色权重及已发布版本 |
-| [SVTR-T](training/recognition/svtr/README.md) | 局部与全局视觉特征建模 | 默认从头训练，可迁移中文 OCR 主干 |
+| [SVTR-T](training/recognition/svtr/README.md) | 局部与全局视觉特征建模 | 正式配置迁移 PaddleOCR 中文主干，重训车牌分类头 |
 | [LPRNet](models/reference/README.md) | 单牌识别对照 | 可选下载，仅供研究 |
 
 [系统架构](docs/architecture.md) · [四端共享 C++ 引擎](apps/shared/inference/README.md) · [模型规格与参数量](training/recognition/README.md)

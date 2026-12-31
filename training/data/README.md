@@ -62,6 +62,31 @@ $PLATE_ROOT/
 uv run --locked --no-group train -m training.data.unpack --all-sources
 ```
 
+## 可选的 OpenITS 与颜色库
+
+基础库建好后，把以下五个 ZIP 放进 `$PLATE_ROOT/originals/`。仅导入其中一库时，给第一条命令加 `--source openits` 或 `--source plate_color`，只需准备对应原包。导入功能库时用仓库的检测权重在 CPU 上定位车牌。已有清单直接执行对应的 `check` 命令。
+
+| 来源 | 文件 | 去向 |
+| --- | --- | --- |
+| [OpenITS V3.1](https://www.openits.cn/cat-msxjusbl/164) | `功能评测图像库子集1.zip`、`功能评测图像库子集2.zip`、`功能评测图像库子集3.zip` | `datasets/openits/train/labels.jsonl`，只用于字符训练 |
+| OpenITS 性能库 | `性能评测图像库.zip` | `datasets/openits/index.jsonl` 中的 `split=performance`，只做增强研究 |
+| [原作者颜色库](https://github.com/we0091234/crnn_plate_recognition/tree/plate_color) | `plate_color.zip` | `datasets/plate_color/{train,val}/labels.jsonl`，只训练和验证颜色头 |
+
+```bash
+uv run --locked --no-group train -m training.data.supplements
+uv run --locked --no-group train -m training check --source openits
+uv run --locked --no-group train -m training check --source color
+
+# 可选。按索引解压补充库，保留原包。只从 ZIP 读图时跳过。
+uv run --locked --no-group train -m training.data.unpack --all-sources --source openits --source plate_color
+```
+
+功能库的 31 个地区分组各 80 张，另有 903 张按类型分组。号码来自文件名，四角和单双行来自检测器或人工复核，记录在 `geometry_source`。自动框只用于动态裁牌，不进入 YOLO 训练。初次导入可附加 `--review FILE`，每行 JSON 含原图 `sha256`、左上起顺时针排列的 `corners` 和布尔值 `double_row`。若要复用已复核的坐标，直接同步两库的清单、索引和元数据。
+
+两个来源各自的 `dataset.json` 记录原包和清单摘要，`index.jsonl` 保留所有记录及 `excluded` 原因。功能库隔离验证和测试重号、无法定位及字表或长度不支持的样本。性能库的 `subset`、`level`、`sample` 标明 9 类退化、193 档参数及样本编号，每档 100 张。原包没有可核验的号码标签，`plates=[]` 表示未标注，禁止当作无牌负样本。可按分辨率、亮度、旋转、错切、透视和模糊强度对照[增强实现](../recognition/augmentation.py)。
+
+OpenITS 限非商业用途，发表研究成果须注明数据由 OpenITS 提供。使用过功能库训练的模型不能再把该库作为独立测试集。需要排除该来源时，复制 `balanced.toml` 并删去 `[openits]` 整节。
+
 ## 配置与校验
 
 在新终端重新设置 `PLATE_ROOT`。`--root` 可单次覆盖根目录，`PLATE_CONFIG` 或 `--config` 指定另一份配置。独立清单用 `--data` 指定，`--train-dir`、`--val-dir`、`--test-dir` 可覆盖对应目录。
@@ -72,7 +97,7 @@ uv run --locked --no-group train -m training.data.library.audit
 uv run --locked --no-group train -m training check --source detection
 ```
 
-`library.audit` 核查划分与隔离，`check` 还会读图。新建公开库没有独立颜色库时使用上面的 `detection` 检查。默认配置下，完整 `check` 和 `check --source recognition` 还会检查 `manifests/color`，只有实际准备了该库才使用。`--source cblprd` 和 `--source custom` 可分别检查补充来源。
+`library.audit` 核查划分与隔离，`check` 还会读图。新建公开库没有独立颜色库时使用上面的 `detection` 检查。默认配置下，完整 `check` 和 `check --source recognition` 还会检查已配置的颜色库，只有实际准备了该库才使用。`--source cblprd` 和 `--source custom` 可分别检查补充来源。
 
 从训练机同步到 Mac 时，保留相同原包、清单、来源索引、元数据和评测协议。可跳过公开库的解压图片，仍需同步自采原图。CBLPRD 的两个 `labels.jsonl` 都要保留。
 
@@ -105,7 +130,7 @@ CCPD 和 CRPD 共用整车原图。识别清单用父图摘要和牌序定位到
 
 ### 颜色辅助训练
 
-底色已标注的 CRPD、CBLPRD 样本参与颜色监督，其余只监督号码。仅另有独立颜色库时才用 `--color` 补训[五色分类层](../recognition/color.py)。
+三个模型的颜色阶段都读取独立颜色库的 `{train,val}/labels.jsonl` 和裁图。[数据校验](color.py)检查图片、号码及划分。OCR 清单中的颜色可用于分组采样和评测。颜色训练使用未经过 OCR 增强的裁图，数据格式和分阶段命令见[颜色训练](../color/README.md)。
 
 ## custom
 

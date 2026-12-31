@@ -8,6 +8,7 @@ from training import ROOT
 from training.data.library import REAL_SOURCES
 
 OPTIONAL_SECTIONS = {
+    "openits": {"province_alpha", "max_per_number"},
     "province_color": {"alpha"},
     "stages": {"first_ratio", "first_group_alpha", "second_group_alpha", "rare_alpha", "double_row_boost"},
     "province_cutmix": {"probability", "close_last_epochs"},
@@ -26,6 +27,8 @@ def validate_section(section, values):
     for key, value in values.items():
         if key == "close_last_epochs":
             valid = type(value) is int and value >= 0
+        elif key == "max_per_number":
+            valid = type(value) is int and value > 0
         elif key == "segments":
             valid = type(value) is int and 2 <= value <= 160
         elif type(value) not in (int, float):
@@ -103,6 +106,8 @@ def validate_recipe(config):
 
     sampling = config.get("sampling", {})
     strategy = sampling.get("strategy")
+    if "openits" in config and strategy != "source_balanced":
+        raise ValueError("OpenITS requires source_balanced")
     total = positive("sampling", "samples_per_epoch")
     if strategy == "natural":
         if {"synthetic", "stages", "province_cutmix", "province_color"} & config.keys():
@@ -119,6 +124,8 @@ def validate_recipe(config):
 
 
 def configure(args, parser):
+    if args.ctc_upstream and not getattr(args, "color_only", False) and not args.recipe:
+        args.recipe = "baseline"
     if args.recipe is not None:
         if args.action == "train" and (
             args.target == "detector"
@@ -144,6 +151,8 @@ def configure(args, parser):
                 args.cblprd = True
         elif args.cblprd:
             parser.error("--cblprd requires synthetic.source = 'cblprd' when using --recipe")
+    if args.ctc_upstream and (args.cblprd or (args.recipe and args.recipe.keys() & OPTIONAL_SECTIONS.keys())):
+        parser.error("--ctc-upstream requires a natural, unaugmented manifest without synthetic samples")
     if args.seed is None:
         args.seed = 3912
     if args.action == "train" and not args.recipe and args.cblprd_per_type is None:

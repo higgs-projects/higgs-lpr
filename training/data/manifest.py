@@ -13,7 +13,7 @@ import numpy as np
 
 from training import ALPHABET, COLORS, file_sha256
 
-from .library.storage import ArchiveImage, crop_input
+from .library.storage import SUPPLEMENTS, ArchiveImage, crop_input
 from .paths import SPLITS, scene_folders, split_dir
 
 SCHEMA = "plate/v1"
@@ -153,6 +153,17 @@ def records(data, split):
                     or image.suffix.lower() not in SUFFIXES
                 ):
                     raise ValueError("Expected a relative JPG, PNG or BMP inside the split")
+                source = item.get("source")
+                if source in SUPPLEMENTS and "archive" in item and not image.exists():
+                    if folder.parent.name != source or folder.parent.parent.name != "datasets":
+                        raise ValueError("Expected a source-specific supplement directory")
+                    ref = ArchiveImage(
+                        folder.parents[2] / "originals", source, item["member"],
+                        item["sha256"], split, item["archive"],
+                    )
+                    if ref.local_path() != image:
+                        raise ValueError("Unexpected supplement image path")
+                    image = ref
             if "schema" in item:
                 if (
                     item["schema"] != SCHEMA

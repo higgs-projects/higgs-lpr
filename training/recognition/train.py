@@ -15,15 +15,15 @@ from training.sampling.samples import training_samples
 
 from . import CHECKPOINT_FILES, INPUTS, checkpoint
 from .augmentation import Augmenter, enabled
-from .color import fine_tune
+from .clearlpr.auxiliary import AuxiliaryCTC
 from .images import model_inputs
 from .labels import decode, targets
 from .layers import ctc
-from .layers.color import class_weights, color_loss
 from .layers.ctc import sequence_loss
 from .loading import CropReader, training_readers
 from .networks import RECOGNITION_MODELS
 from .svtr.guidance import SemanticGuidance
+from .svtr.optimizer import transfer_optimizer
 
 
 def batches(data, batch, device, pool, spec, *, indices=None, augment=None, reader=None, prefetch=False):
@@ -41,9 +41,9 @@ def batches(data, batch, device, pool, spec, *, indices=None, augment=None, read
 def validate(model, batches, spec, *, by_province=False):
     model.eval()
     provinces = ProvinceMetrics() if by_province else None
-    plates = exact = labeled = correct = 0
-    for images, numbers, labels in batches:
-        logits, colors = model(images)
+    plates = exact = 0
+    for images, numbers, _ in batches:
+        logits = model.forward_text(images)
         if logits.shape != (len(numbers), spec.steps, len(spec.alphabet)):
             raise ValueError("Incompatible sequence output")
         if spec.ctc:
@@ -55,12 +55,17 @@ def validate(model, batches, spec, *, by_province=False):
         if provinces:
             provinces.update(numbers, predicted, matches)
         plates += len(numbers)
-        labeled += int((labels >= 0).sum())
-        correct += int((colors.argmax(-1).cpu() == labels).sum())
-    row = dict(plates=plates, exact=exact, color_labels=labeled, correct_color=correct)
+    row = dict(plates=plates, exact=exact)
     if provinces:
         row.update(provinces.report(row))
     return row
+
+
+def upstream_ocr(model, lr):
+    """Keep the colour branch and its running statistics out of the character stage."""
+    model.color.eval().requires_grad_(False)
+    optimizer = torch.optim.Adam((p for p in model.parameters() if p.requires_grad), lr=lr)
+    return optimizer, torch.optim.lr_scheduler.MultiStepLR(optimizer, milestones=[60, 80], gamma=0.1)
 
 
 def fit(model, args, folder):
@@ -68,39 +73,48 @@ def fit(model, args, folder):
     spec = INPUTS[key]
     device, batch = args.recognition_device, args.recognition_batch
     training = list(training_samples(args, folder.parent))
-    budget = args.recipe["sampling"]["samples_per_epoch"] if args.recipe else len(training)
+    upstream = getattr(args, "ctc_upstream", False)
+    budget = len(training) if upstream or not args.recipe else args.recipe["sampling"]["samples_per_epoch"]
     validation = list(samples(args.data, "val", scenes=args.scenes, rectification=args.rectification))
     if not training or not validation:
         raise ValueError("Training and validation both require labelled plates")
 
     labels = torch.tensor([item.color for item in training])
-    weights = class_weights(labels).to(device)
     model.to(device).requires_grad_(True)
+    model.color.eval().requires_grad_(False)
     guidance = SemanticGuidance().to(device) if args.svtr_guidance else None
-    params = list(model.parameters())
+    aux_ctc = AuxiliaryCTC(args.recognition_weights, training).to(device) if args.clearlpr_aux_ctc else None
+    auxiliary = aux_ctc if aux_ctc is not None else guidance
+    params = [p for p in model.parameters() if p.requires_grad]
+    if auxiliary is not None:
+        params.extend(auxiliary.parameters())
     warmup = 0
     if guidance is not None:
-        params.extend(guidance.parameters())
         warmup = min(1000, ceil(budget / batch))
     rates = {"svtr": 0.0005, "cnn_ctc": 0.001 if args.ctc_scratch else 0.0001, "clearlpr": 0.00003}
-    lr = args.learning_rate or rates[key]
-    optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=0.05 if key == "svtr" else 0.005)
+    lr = args.learning_rate or (0.001 if upstream else rates[key])
     recovery = {}
     if getattr(args, "_restart", False) and (folder / "last.pt").exists():
         recovery = dict(parent=folder.parent.name, mode="full", files={})
     elif getattr(args, "resume_from", None):
         recovery = json.loads((folder.parent / "run.json").read_bytes())["recovery"]
+    completed = recovery.get("after_epoch", 0)
+    constant = args.svtr_constant_lr
+    if upstream:
+        optimizer, scheduler = upstream_ocr(model, lr)
+    elif args.svtr_upstream:
+        optimizer, scheduler = transfer_optimizer(model, args.recognition_epochs, completed=completed)
+        lr = optimizer.defaults["lr"]
+    else:
+        decay = 0.05 if key == "svtr" else (0.0005 if aux_ctc is not None else 0.005)
+        optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=decay)
         for group in optimizer.param_groups:
             group["initial_lr"] = lr
-    constant = getattr(args, "svtr_constant_lr", False)
-    # Equal endpoints keep the rate fixed and preserve the checkpoint's epoch cursor.
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer,
-        args.recognition_epochs,
-        eta_min=lr if constant else lr / 10,
-        last_epoch=recovery.get("after_epoch", 0) - 1,
-    )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, args.recognition_epochs, eta_min=lr if constant else lr / 10, last_epoch=completed - 1
+        )
     report = dict(
+        stage="ocr",
         network=type(model).__name__,
         optimizer=type(optimizer).__name__,
         initial_lr=lr,
@@ -113,7 +127,18 @@ def fit(model, args, folder):
         epochs=[],
     )
     if key != "svtr":
-        report.update(recognizer=key, prefer_earlier=args.prefer_earlier)
+        report.update(recognizer=key, prefer_earlier=True)
+    if upstream:
+        report.update(objective="ctc", lr_schedule="multi_step", milestones=[60, 80], gamma=0.1)
+    if aux_ctc is not None:
+        ratio = (args.recipe or {}).get("stages", {}).get("first_ratio", 0.70)
+        cutoff = round(args.recognition_epochs * ratio)
+        report.update(objective="spatial_aux_ctc", first_epochs=cutoff, aux_ctc_weight=0.30)
+    if args.svtr_upstream:
+        report.update(
+            objective="ctc", lr_schedule="warmup_cosine", planned_epochs=args.recognition_epochs,
+            warmup_epochs=min(5, args.recognition_epochs - 1),
+        )
     if constant:
         report.update(lr_schedule="constant", warmup_steps=0)
     if guidance is not None:
@@ -130,23 +155,21 @@ def fit(model, args, folder):
     rng_state = None
     if recovery:
         seen, total_loss, elapsed, rng_state = checkpoint.restore(
-            folder, model, guidance, optimizer, scheduler, report, recovery
+            folder, model, auxiliary, optimizer, scheduler, report, recovery
         )
         if not 0 <= seen <= budget or (seen != budget and seen % batch):
             raise ValueError("Invalid training cursor")
         checkpoint.save(
-            folder, model, guidance, optimizer, scheduler, report, seen, total_loss, elapsed, rng_state
+            folder, model, auxiliary, optimizer, scheduler, report, seen, total_loss, elapsed, rng_state
         )
 
-    def selection(row):
-        return row["exact"], 0 if args.prefer_earlier else row["correct_color"]
-
-    best = max(map(selection, report["epochs"]), default=(-1, -1))
+    best = max((row["exact"] for row in report["epochs"]), default=-1)
     restart = report.get("restart", {})
     train_reader, val_reader, prefetch = training_readers(device, spec.size, training, validation)
     with ThreadPoolExecutor(max_workers=4) as pool:
         for epoch in range(len(report["epochs"]) + 1, args.recognition_epochs + 1):
             model.train()
+            model.color.eval()
             start = monotonic() - elapsed
             rate = optimizer.param_groups[0]["lr"]
             order = (
@@ -160,7 +183,7 @@ def fit(model, args, folder):
                     raise ValueError("Missing augmentation state for partial epoch")
                 augment = Augmenter(args.recipe, args.seed, epoch, rng_state)
                 rng_state = None
-            for images, numbers, colors in batches(
+            for images, numbers, _ in batches(
                 training,
                 batch,
                 device,
@@ -171,32 +194,35 @@ def fit(model, args, folder):
                 reader=train_reader,
                 prefetch=prefetch,
             ):
-                # Leave colour BatchNorm statistics and optimizer state untouched without labels.
-                model.color.train(bool((colors >= 0).any()))
                 optimizer.zero_grad(set_to_none=True)
-                if guidance is not None:
+                if aux_ctc is not None:
+                    rows = order[seen:seen + len(numbers)]
+                    ids = rows[:, 0] if getattr(rows, "ndim", 1) == 2 else rows
+                    single = [i for i, idx in enumerate(ids) if not training[idx].double_row]
+                    loss = aux_ctc.loss(model, images, numbers, single, adjusted=epoch > cutoff)
+                elif guidance is not None:
                     if epoch == 1 and seen < batch * warmup:
                         optimizer.param_groups[0]["lr"] = lr * (seen // batch + 1) / warmup
                     sequence = model.sequence(images)
-                    logits, scores = model.readout(sequence)
+                    logits = model.text(sequence)
                     # A legacy restart has no trained guidance head. Let it learn before
                     # its random gradients reach the recovered visual features.
                     if epoch - 1 == restart.get("after_epoch") and seen < batch * restart.get(
                         "guidance_detached_steps", 0
                     ):
                         sequence = sequence.detach()
-                    ocr = 0.1 * sequence_loss(logits, numbers).to(device) + guidance.loss(sequence, numbers)
+                    loss = 0.1 * sequence_loss(logits, numbers).to(device) + guidance.loss(sequence, numbers)
                 else:
-                    logits, scores = model(images)
+                    logits = model.forward_text(images)
                     if spec.ctc:
-                        ocr = sequence_loss(logits, numbers).to(device)
+                        loss = sequence_loss(logits, numbers).to(device)
                     else:
-                        ocr = torch.nn.functional.cross_entropy(
+                        loss = torch.nn.functional.cross_entropy(
                             logits.flatten(0, 1), targets(numbers).flatten().to(device)
                         )
-                loss = ocr + 0.2 * color_loss(scores, colors, weights)
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(params, 2.0, error_if_nonfinite=True)
+                if not upstream:
+                    torch.nn.utils.clip_grad_norm_(params, 2.0, error_if_nonfinite=True)
                 optimizer.step()
                 seen += len(numbers)
                 total_loss += loss.item() * len(numbers)
@@ -204,7 +230,7 @@ def fit(model, args, folder):
                     checkpoint.save(
                         folder,
                         model,
-                        guidance,
+                        auxiliary,
                         optimizer,
                         scheduler,
                         report,
@@ -242,7 +268,7 @@ def fit(model, args, folder):
             )
             report["epochs"].append(row)
             print(key, {k: v for k, v in row.items() if k != "provinces"}, flush=True)
-            score = selection(metrics)
+            score = metrics["exact"]
             if score > best:
                 best = score
                 report["selected"] = epoch
@@ -251,31 +277,12 @@ def fit(model, args, folder):
             seen, total_loss, elapsed = 0, 0.0, 0.0
             if resumable:
                 checkpoint.save(
-                    folder, model, guidance, optimizer, scheduler, report, seen, total_loss, elapsed
+                    folder, model, auxiliary, optimizer, scheduler, report, seen, total_loss, elapsed
                 )
 
 
 def train(args, folder):
     name = args.recognizer
     cls = RECOGNITION_MODELS[name]
-    spec = INPUTS[name]
-    path = folder / CHECKPOINT_FILES[name]
-    initial = args.recognition_weights
-    model = cls.restore(initial) if initial else cls()
-    if not args.color_only:
-        fit(model, args, folder)
-    if args.color:
-        if not args.color_only:
-            model = cls.restore(path)
-        model.to(args.recognition_device)
-        fine_tune(
-            model,
-            args.color,
-            folder,
-            args.color_epochs,
-            args.recognition_batch,
-            sequence=spec.ctc,
-            size=spec.size,
-            excluded=getattr(args, "_color_excluded", ()),
-        )
-        model.save(path)
+    model = cls.restore(args.recognition_weights) if args.recognition_weights else cls()
+    fit(model, args, folder)

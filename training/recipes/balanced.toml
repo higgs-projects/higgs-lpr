@@ -7,6 +7,11 @@ seed = 3912
 strategy = "source_balanced"
 samples_per_epoch = 262144
 
+# 仅在安装了 OpenITS 功能库时启用。每轮先取全部合格功能牌。
+[openits]
+province_alpha = 0.30
+max_per_number = 5
+
 [synthetic]
 source = "cblprd"
 samples_per_epoch = 131072

@@ -44,10 +44,19 @@ class CNNCTCReference(nn.Module):
             nn.Flatten(),
         )
 
+    def color_features(self, image):
+        return self.trunk(image)
+
+    def forward_text(self, image):
+        return self.read_text(self.trunk(image))
+
     def forward(self, image):
         visual = self.trunk(image)
+        return self.read_text(visual), self.color(visual)
+
+    def read_text(self, visual):
         logits = self.text(self.pool(visual)).squeeze(2).transpose(1, 2)
-        return logits.contiguous(), self.color(visual)
+        return logits.contiguous()
 
     @classmethod
     def restore(cls, path, device="cpu"):

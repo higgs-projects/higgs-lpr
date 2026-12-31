@@ -47,39 +47,33 @@ $$
 [官方配置说明](https://www.paddleocr.ai/v2.9/algorithm/text_recognition/algorithm_rec_svtrv2.html#svtrv2)区分 SVTRv2 和 RepSVTR。这里保留 SVTR-T 的视觉主干，借鉴 [SVTRv2 论文第 3.4、3.5 节](https://arxiv.org/pdf/2411.15858#page=4)的训练期语义引导，针对固定长度车牌实现[轻量辅助分支](guidance.py)。
 
 - 每个位置分别读取左侧和右侧最近三个字符。越界补空白，查询中排除目标位置。左右两组查询各自从 42 列视觉特征中提取信息，分类器只能看到加权后的视觉特征。
-- 项目用邻字向量拼接、线性投影和可学习位置向量生成查询。左右预测共同计算交叉熵，忽略七位牌的第八位。总损失为 `0.1 × CTC + 邻字辅助交叉熵 + 0.2 × 底色交叉熵`。第一轮前 1,000 步线性预热，若不足则用完整第一轮。
+- 项目用邻字向量拼接、线性投影和可学习位置向量生成查询。左右预测共同计算交叉熵，忽略七位牌的第八位。总损失为 `0.1 × CTC + 邻字辅助交叉熵`。第一轮前 1,000 步线性预热，若不足则用完整第一轮。
 - 辅助头只参与反向传播。验证、选模、保存识别权重和导出 ONNX 都只使用原有网络。视觉主干仍使用 SVTR-T，未引入 SVTRv2 的特征重排模块。
 
 ## 训练与评测
 
-项目使用固定四角校正，另加五色分类头。训练前检查[数据清单](../../data/README.md)。默认从随机参数开始。如需对照 [PaddleOCR 中文 SVTR-Tiny](../../../models/reference/README.md) 的迁移效果，先在项目根目录执行以下命令。
+[正式配置](../../configs/svtr.toml)迁移 [PaddleOCR 中文 SVTR-Tiny](../../../models/reference/README.md) 视觉参数。先在仓库根目录准备权重。缺少转换文件时正式配置直接报错。
 
 ```bash
 uv run --locked -m training.pretrained --model svtr
 uv run --locked -m training.pretrained.svtr
+uv run --locked -m training formal --profile svtr --run svtr01 --plan
 ```
 
-迁移脚本转换中文视觉主干，重新初始化车牌字符头和底色头。[PaddleOCR 车牌教程](https://www.paddleocr.ai/v2.9.1/applications/%E8%BD%BB%E9%87%8F%E7%BA%A7%E8%BD%A6%E7%89%8C%E8%AF%86%E5%88%AB.html)使用 PP-OCRv3。这里借用它的微调设置，在 SVTR-T 上以固定学习率 0.0005、零预热更新全网。Linux + NVIDIA GPU（CUDA）示例使用第 0 张卡。
+[转换脚本](../../pretrained/svtr.py)插值位置编码并转换投影层，阶段间部分归一化层、车牌 CTC 分类器和五色头重新初始化。项目沿用四角透视校正、168 × 48 输入和 86 类车牌字表，与中文通用模型的 STN、图像尺寸和字表有差异。
 
-```bash
-training/linux/run start 0 train svtr-plate-01 --recognizer svtr \
-  --recognition-weights training/pretrained/transfer/recog_svtr.pt \
-  --svtr-constant-lr --recipe balanced --recognition-epochs 15 --recognition-batch 64 --seed 3912
-```
-
-续训时保留 `--svtr-constant-lr`，将 `--recognition-weights 路径` 换为 `--resume-from svtr-plate-01` 并使用新运行名。固定学习率与 `--svtr-guidance` 互斥。评测时把下面的 `svtr01` 换成实际运行名。
-
-若在 macOS（MPS）上从头训练并启用邻字辅助监督，可以使用下面的命令。
+`--svtr-upstream` 参考原始压缩包内的 `rec_svtr_tiny_6local_6global_stn_ch.yml`。字符阶段用 CTC，[AdamW](optimizer.py) 峰值学习率 0.0003，β 为 0.9 和 0.99，ε 为 8e-8，权重衰减 0.05。位置编码和一维参数免衰减，按轮预热 5 轮后余弦衰减。项目使用 [balanced](../../recipes/README.md)，微调 15 轮，按整牌正确数选模，再[单训颜色](../../color/README.md) 15 轮。
 
 ```bash
 uv run --locked -m training train --target recognition --recognizer svtr --run svtr01 \
-  --recipe balanced --svtr-guidance --device mps --recognition-epochs 15 --recognition-batch 32
+  --recognition-weights training/pretrained/transfer/recog_svtr.pt --svtr-upstream \
+  --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 32 --color --color-epochs 15
 uv run --locked -m training evaluate --run svtr01
 uv run --locked -m training.benchmark all --models training/output/svtr01/models \
   --by-province --output training/output/svtr01/benchmarks
 ```
 
-[训练器](../train.py)按 [balanced](../../recipes/README.md) 的顺序取样，更新全部参数。AdamW 目标学习率 0.0005，权重衰减 0.05，余弦退火。以上命令启用邻字辅助监督。去掉 `--svtr-guidance` 后，损失为 CTC 加 0.2 倍加权底色交叉熵。缺少底色时只用号码监督。MPS 模式下 CTC 损失在 CPU 计算并回传梯度。按验证集整牌正确数选模，平分时比较底色正确数。
+Linux + NVIDIA GPU 使用 `--device cuda`。普通 `train` 省略权重和 `--svtr-upstream` 时从头训练。另可单独选择 `--svtr-guidance` 做邻字实验，或带迁移权重用 `--svtr-constant-lr` 对照固定学习率 0.0005。三种模式互斥。MPS 模式的 CTC 损失在 CPU 计算后回传梯度。
 
 `training/output/svtr01/recognition/` 保存 `recog_svtr.pt` 和 `validation.json`。`models/recog_svtr.onnx` 输出 `characters [1,42,86]`、`colors [1,5]`。Python 根据 `interface.json` 选择正确的步数与字表。导出后可[试用候选模型](../../../models/README.md#试用与人工复核)。
 
@@ -93,10 +87,10 @@ uv run --locked -m training.benchmark all --models training/output/svtr01/models
 
 ```bash
 uv run --locked --no-sync --offline -m training train --recognizer svtr --recipe balanced \
-  --svtr-guidance --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 \
+  --svtr-upstream --color --color-epochs 15 --device mps --seed 3912 --recognition-epochs 15 --recognition-batch 32 \
   --resume-from svtr01 --run svtr01-restart
 ```
 
-旧运行若只有读号权重和验证报告，显式加 `--resume-best`。这会从选中轮次的下一轮开头重跑，恢复原余弦学习率进度，重置优化器和辅助头。辅助头在预热步数内只学习自身参数，视觉主干仍接收 CTC 和颜色监督。该方式无法还原中断批次，报告中用 `restart` 和 `run.json` 的 `recovery` 记录差异。颜色补训阶段中断时，从最后一个完整读号断点恢复并重跑颜色阶段。
+旧运行若只有读号权重和验证报告，显式加 `--resume-best`。这会从选中轮次的下一轮开头重跑，恢复原余弦学习率进度，重置优化器和辅助头。辅助头在预热步数内只学习自身参数，视觉主干只接收 CTC 监督。该方式无法还原中断批次，报告中用 `restart` 和 `run.json` 的 `recovery` 记录差异。颜色补训阶段中断时，从最后一个完整读号断点恢复并重跑颜色阶段。
 
 [模型总览](../README.md) · [单元测试](../../checks/test_vision.py) · [按来源评测](../../benchmark.py)

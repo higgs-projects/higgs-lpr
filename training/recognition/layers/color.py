@@ -1,4 +1,4 @@
-"""Shared five-colour classifier for the low-resolution RGB view of either recognizer."""
+"""ClearLPR colour head and its input features."""
 
 import torch
 from torch import nn
@@ -25,15 +25,3 @@ class ColorHead(nn.Sequential):
             ),
             1,
         )
-
-
-def class_weights(labels):
-    counts = labels[labels >= 0].bincount(minlength=len(COLORS)).float()
-    return (counts.max().clamp_min(1) / counts.clamp_min(1)).pow(0.42)
-
-
-def color_loss(scores, labels, weights):
-    """Keep gradients unset on unlabelled batches so AdamW also skips decay and momentum."""
-    if not (labels >= 0).any():
-        return scores.new_zeros(())
-    return F.cross_entropy(scores, labels.to(scores.device), weight=weights, ignore_index=-1)

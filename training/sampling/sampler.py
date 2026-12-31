@@ -133,7 +133,8 @@ def isolation(args, data):
     reserve_benchmarks(roots, reserved)
     for folder in synthetic:
         cblprd.reserve(folder, reserved)
-    colors = [root / "manifests/color", getattr(args, "color_data", None), getattr(args, "color", None)]
+    colors = [root / "manifests/color", root / "datasets/plate_color",
+              getattr(args, "color_data", None), getattr(args, "color", None)]
     color_ids = custom.reserve(paths.get("custom"), reserved, colors)
     blocked, seen = reserved
     digest = hashlib.sha256()
@@ -171,6 +172,37 @@ def training_digest(data):
     return digest
 
 
+def add_openits(args, numbers, strata, reserved, color_ids):
+    """Append only the published functional set, rechecking current evaluation boundaries."""
+    root = getattr(args, "library_root", None)
+    if not root or "openits" not in args.recipe:
+        return None
+    folder = root / "datasets/openits"
+    if not folder.exists():
+        return None
+    meta = json.loads((folder / "dataset.json").read_bytes())
+    digest = file_sha256(folder / "train/labels.jsonl")
+    if digest != meta["manifests"]["train"]:
+        raise ValueError("Changed OpenITS training manifest")
+    blocked, seen = reserved
+    excluded = []
+    start = len(numbers)
+    for i, (_, row) in enumerate(records(folder, "train")):
+        if (row["source"] != "openits" or row["origin_split"] != "functional" or "excluded" in row
+                or row["kind"] != "scene" or len(row["plates"]) != 1):
+            raise ValueError("Expected a single OpenITS functional plate")
+        plate = row["plates"][0]
+        number = canonical_number(plate["number"])
+        if number in blocked or number_id(number) in color_ids or row["sha256"] in seen:
+            excluded.append(i)
+            continue
+        numbers.append(number)
+        strata.append(stratum(row, plate))
+        blocked.add(number)
+        seen.add(row["sha256"])
+    return dict(sha256=digest, included=len(numbers) - start, excluded=excluded)
+
+
 def prepare(args, data, run, epochs):
     recipe = args.recipe
     path = Path(recipe["path"])
@@ -189,9 +221,13 @@ def prepare(args, data, run, epochs):
     isolation_info["excluded_main_numbers"] = excluded
     if args.action == "train":
         args._main_selection = selection
+    supplement = add_openits(args, numbers, strata, reserved, color_ids)
+    if supplement:
+        counts["openits"] = supplement["included"]
     real = len(numbers)
     support = Counter(n[0] for n in set(numbers))
-    total = recipe["sampling"]["samples_per_epoch"]
+    # The upstream OCR loader shuffles the manifest once, without filling a fixed budget.
+    total = real if getattr(args, "ctc_upstream", False) else recipe["sampling"]["samples_per_epoch"]
     info = dict(
         real=real,
         isolation=isolation_info,
@@ -212,6 +248,8 @@ def prepare(args, data, run, epochs):
         return info
 
     manifest = run / "cblprd.jsonl"
+    if supplement:
+        info["openits"] = supplement
     info["cblprd"] = cblprd.prepare(
         args.cblprd, data, manifest, None, args.seed, reserved=reserved, color_ids=color_ids
     )
@@ -226,7 +264,7 @@ def prepare(args, data, run, epochs):
     info["epochs"] = list(
         plan_balanced(
             numbers, real, strata, recipe, args.seed, epochs, args.recognition_epochs,
-            folder, reserved[0], color_ids,
+            folder, reserved[0], color_ids, supplement=counts["openits"],
         )
     )
     return info
@@ -245,6 +283,7 @@ def check_pool(run, data):
         raise ValueError("OCR training manifest changed after sampling")
     if meta["synthetic"] and file_sha256(run / "cblprd.jsonl") != meta["cblprd"]["sha256"]:
         raise ValueError("Synthetic manifest changed after sampling")
+    return meta.get("openits")
 
 
 def epoch_order(run, epoch, size):

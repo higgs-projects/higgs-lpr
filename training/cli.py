@@ -19,6 +19,10 @@ def positive_int(text):
 
 def add_recipe_options(parser, *, preview=False):
     parser.add_argument(
+        "--ctc-upstream", action="store_true",
+        help="CNN+CTC: shuffle the real manifest once per epoch, train OCR and colour separately",
+    )
+    parser.add_argument(
         "--recipe", required=preview, help=f"OCR sampling preset ({', '.join(preset_names())}) or .toml file"
     )
     parser.add_argument("--seed", type=int, help="override recipe seed (otherwise 3912)")
@@ -52,10 +56,16 @@ def add_train_options(parser):
     recognition.add_argument("--recognition-device", choices=("cpu", "mps", "cuda"))
     recognition.add_argument("--full-network", action="store_true", help="unfreeze the ClearLPR backbone")
     recognition.add_argument(
-        "--learning-rate", type=float, help="initial AdamW rate for full CNN+CTC or ClearLPR"
+        "--learning-rate", type=float, help="initial OCR rate for full CNN+CTC or ClearLPR"
     )
     recognition.add_argument(
         "--prefer-earlier", action="store_true", help="break exact-match ties by earliest epoch"
+    )
+    recognition.add_argument(
+        "--clearlpr-aux-ctc", action="store_true", help="use the author's training-only CTC branch"
+    )
+    recognition.add_argument(
+        "--svtr-upstream", action="store_true", help="use the PaddleOCR SVTR-Tiny optimizer and CTC objective"
     )
     recognition.add_argument("--ctc-scratch", action="store_true", help="initialize CNNCTC randomly")
     recognition.add_argument(
@@ -68,7 +78,7 @@ def add_train_options(parser):
         action="store_true",
         help="train SVTR-T with a removable bidirectional context head",
     )
-    recognition.add_argument("--recognition-epochs", type=positive_int, default=15)
+    recognition.add_argument("--recognition-epochs", type=positive_int)
     recognition.add_argument("--recognition-batch", type=positive_int)
     recognition.add_argument(
         "--recognition-width",
@@ -88,15 +98,22 @@ def add_train_options(parser):
         help="crop limit per plate type without a recipe (default 200)",
     )
     recognition.add_argument(
-        "--color", type=Path, nargs="?", const=True, help="fit colour head on extra crops"
+        "--color", type=Path, nargs="?", const=True, help="after OCR selection freeze OCR and fit colour on a separate crop dataset"
     )
     recognition.add_argument(
         "--color-only", action="store_true", help="freeze OCR and train only the colour head"
     )
-    recognition.add_argument("--color-epochs", type=positive_int, default=15)
+    recognition.add_argument("--color-epochs", type=positive_int)
 
 
 def validate_train_options(args, parser):
+    if args.ctc_upstream:
+        if args.recognizer != "cnn_ctc" or args.target != "recognition" or args.recognition_prefix_cap:
+            parser.error("--ctc-upstream requires CNN+CTC recognition without a prefix cap")
+        args.recognition_batch = args.recognition_batch or 256
+        args.prefer_earlier = not args.color_only
+    args.recognition_epochs = args.recognition_epochs or (100 if args.ctc_upstream else 15)
+    args.color_epochs = args.color_epochs or (120 if args.ctc_upstream else 15)
     if args.resume_best and not args.resume_from:
         parser.error("--resume-best requires --resume-from RUN")
     if args.resume_from is not None:
@@ -145,6 +162,13 @@ def validate_train_options(args, parser):
             parser.error("Learning rate and tie-break overrides require full CNN+CTC or ClearLPR training")
         if args.learning_rate is not None and not 0 < args.learning_rate < float("inf"):
             parser.error("--learning-rate must be finite and positive")
+    if args.clearlpr_aux_ctc and not args.full_network:
+        parser.error("--clearlpr-aux-ctc requires --full-network and original ClearLPR weights")
+    if args.svtr_upstream and (
+        args.recognizer != "svtr" or args.color_only or args.svtr_guidance or args.svtr_constant_lr
+        or not (args.recognition_weights or args.resume_from)
+    ):
+        parser.error("--svtr-upstream requires SVTR transfer weights or resume, without guidance or constant LR")
     if args.svtr_guidance and (args.recognizer != "svtr" or args.color_only or args.target == "detector"):
         parser.error("--svtr-guidance requires --recognizer svtr with OCR training")
     if args.svtr_constant_lr and (
@@ -242,7 +266,8 @@ def parse_args(argv=None, *, output=None):
         parser.error("use a simple run name")
     if args.action in ("train", "export"):
         if args.target is None:
-            args.target = "recognition" if getattr(args, "recipe", None) is not None else "both"
+            ocr = getattr(args, "recipe", None) is not None or getattr(args, "ctc_upstream", False)
+            args.target = "recognition" if ocr else "both"
         if args.target == "detector":
             if args.recognizer != "clearlpr" or args.recognition_weights:
                 parser.error("Recognizer arguments require a recognition task")

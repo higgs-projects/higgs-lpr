@@ -4,13 +4,15 @@
 
 | 配置 | 训练起点与策略 |
 | --- | --- |
-| [clearlpr](clearlpr.toml) | ClearLPR，冻结主干，微调上下文和分类器 |
-| [cnn_ctc](cnn_ctc.toml) | 原版 CNN + CTC，全网微调 |
-| [svtr](svtr.toml) | SVTR-T，默认随机初始化，开启训练期邻字辅助监督。迁移主干时[先转换权重](../../models/reference/README.md#使用)，再加 `weights = "../pretrained/transfer/recog_svtr.pt"` |
+| [clearlpr](clearlpr.toml) | 原版 ClearLPR 全网微调 15 轮，启用训练期辅助 CTC，再单训新增的五色头 15 轮 |
+| [cnn_ctc](cnn_ctc.toml) | 原版权重起步，逐轮打乱实拍清单。先单训读号 100 轮，再用独立五色库单训颜色 120 轮，每批 256 块。[分阶段命令](../recognition/cnn_ctc/README.md#训练与选模) |
+| [svtr](svtr.toml) | [先转换 PaddleOCR 中文主干](../../models/reference/README.md#使用)，车牌 CTC 微调 15 轮，再单训新增的五色头 15 轮 |
+
+三份配置均启用[颜色阶段](../color/README.md)。`--plan` 中 `color_data_present` 仅检查两份清单是否存在。正式运行还会检查隔离后的五色覆盖。原作者发布的预训练参数、项目微调设置和新增颜色头分别记录在各模型说明中。
 
 ## 读懂一份配置
 
-以 [clearlpr.toml](clearlpr.toml) 为例。以下五项必填，三个内置配置都使用 `balanced`、MPS、15 轮和每批 32 块。
+以 [clearlpr.toml](clearlpr.toml) 为例。前五项必填。ClearLPR 和 SVTR-T 使用 `balanced`，CNN+CTC 使用 `baseline` 的实拍来源。
 
 ```toml
 recognizer = "clearlpr"  # 识别网络
@@ -18,19 +20,25 @@ recipe = "balanced"      # 纯实拍对照改为 baseline
 device = "mps"           # Linux + NVIDIA GPU 可在命令行覆盖为 cuda
 epochs = 15              # 总轮数同时决定采样阶段的分界
 batch = 32               # 每次更新的车牌数
+full_network = true
+clearlpr_aux_ctc = true
+color_epochs = 15        # 最佳字符权重冻结后单训颜色
 ```
 
 | 可选项 | 用途 |
 | --- | --- |
 | `seed` | 覆盖配方种子。预览时指定相同的 `--seed` 和 `--recognition-epochs` |
 | `weights` | 从指定识别权重初始化，优化器重新开始。路径和自定义配方路径均相对本 TOML 解析 |
-| `color_epochs` | 选模后用[独立颜色库](../data/README.md#颜色辅助训练)补训颜色头的轮数 |
+| `color_epochs` | [独立颜色训练](../color/README.md)轮数。省略时只做字符实验，无法通过五色发布验收 |
 | `width` | ClearLPR 的上下文通道数，可选 128（默认）、512、1024、4096 |
-| `full_network` | ClearLPR 设为 `true` 时解冻全部参数，使用原始宽度。默认冻结主干 |
+| `full_network` | ClearLPR 设为 `true` 时解冻全部字符参数，使用原始宽度。默认冻结主干 |
 | `learning_rate` | 全网微调的 AdamW 初始学习率。CNN+CTC 默认 0.0001，ClearLPR 默认 0.00003 |
-| `prefer_earlier` | 两种全网微调按验证集整牌正确数选模。相同时，`true` 保留较早轮次，默认再比较底色正确数 |
+| `prefer_earlier` | 兼容已有配置。字符选模统一按整牌正确数，同分保留较早轮次 |
 | `ctc_scratch` | CNN + CTC 从随机权重训练，与 `weights` 互斥 |
-| `svtr_guidance` | SVTR-T 训练期邻字辅助监督 |
+| `ctc_upstream` | CNN+CTC 按上游方法分阶段训练。每轮完整遍历一次，字符阶段使用 Adam，默认学习率 0.001。配置 `color_epochs` 才执行独立颜色阶段 |
+| `clearlpr_aux_ctc` | 使用原作者的训练期辅助 CTC 权重，要求 `full_network = true` 和原版 ClearLPR 训练检查点 |
+| `svtr_upstream` | 迁移后使用中文 SVTR-Tiny 的 AdamW 设置、预热和余弦衰减，要求 `weights` |
+| `svtr_guidance` | 实验用邻字辅助监督，与 `svtr_upstream` 互斥 |
 
 ## 复用已有配方
 

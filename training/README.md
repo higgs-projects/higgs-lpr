@@ -14,16 +14,18 @@ uv run --locked -m training.pretrained --check --model detector --model clearlpr
 uv run --locked -m training sample --recipe balanced --epoch 1 --recognition-epochs 15
 ```
 
-`balanced` 每轮各抽 131,072 块实拍牌和合成牌。只用实拍时，预览与训练都改为 `baseline`。两份[采样配方](recipes/README.md)只影响识别训练，验证和测试使用固定清单。
+`balanced` 每轮各抽 131,072 块实拍牌和合成牌。已安装的 [OpenITS 功能库](data/README.md#可选的-openits-与颜色库)占用实拍配额。只用基础实拍库时，预览与训练都改为 `baseline`。两份[采样配方](recipes/README.md)只影响识别训练，验证和测试使用固定清单。
 
 ## 选择模型
 
 | 模型与完整训练命令 | 训练方式 | 主要产物 |
 | --- | --- | --- |
 | [YOLO26s Pose](detector/README.md#全量训练与导出) | 整车图，全网训练定位四角和单双层 | `pose26.onnx` |
-| [ClearLPR](recognition/clearlpr/README.md#运行和产出) | 默认微调上下文、分类器和颜色头，可选全网微调 | `recog_clearlpr.onnx` |
+| [ClearLPR](recognition/clearlpr/README.md#运行和产出) | 正式配置微调主干和空间头，训练时保留辅助 CTC | `recog_clearlpr.onnx` |
 | [CNN + CTC](recognition/cnn_ctc/README.md#训练与选模) | 原版微调或 `--ctc-scratch` 从零训练 | `recog_cnn_ctc.onnx` |
-| [SVTR-T](recognition/svtr/README.md) | 全网训练，可加邻字辅助监督 | `recog_svtr.onnx` |
+| [SVTR-T](recognition/svtr/README.md) | 迁移中文预训练主干，训练车牌 CTC 头 | `recog_svtr.onnx` |
+
+三份[正式配置](configs/README.md)先微调字符，选定最佳轮次后冻结整个读号网络，再[单独训练颜色](color/README.md)，合并导出一个双输出识别模型。先准备独立颜色清单。下方示例只跑字符实验，完成两阶段时追加 `--color --color-epochs 15`。
 
 ## 训练与评测
 
@@ -35,7 +37,7 @@ uv run --locked -m training sample --recipe balanced --epoch 1 --recognition-epo
 
 ```bash
 uv run --locked -m training train --target recognition --run clearlpr01 \
-  --recognizer clearlpr --recipe balanced --device mps --recognition-epochs 15 --recognition-batch 32
+  --recognizer clearlpr --recipe balanced --full-network --clearlpr-aux-ctc --device mps --recognition-epochs 15 --recognition-batch 32
 ```
 
 `--target recognition` 只练读号。`--run` 是新的运行目录名。`--recognizer` 选网络，`--recipe` 选数据。训练 15 轮，每批 32 块，按验证集选出最佳检查点并导出 ONNX。显存不足时先减小批量。
@@ -44,7 +46,7 @@ uv run --locked -m training train --target recognition --run clearlpr01 \
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 uv run --locked -m training train --target recognition --run clearlpr01 \
-  --recognizer clearlpr --recipe balanced --device cuda --recognition-epochs 15 --recognition-batch 32
+  --recognizer clearlpr --recipe balanced --full-network --clearlpr-aux-ctc --device cuda --recognition-epochs 15 --recognition-batch 32
 ```
 
 这里使用第 0 张卡。需要后台运行或两张卡各跑一个模型时，用 [Linux 启动脚本](linux/README.md#单模型训练)，为不同任务指定不同运行名。

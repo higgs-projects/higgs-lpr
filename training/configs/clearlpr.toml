@@ -3,3 +3,6 @@ recipe = "balanced"
 device = "mps"
 epochs = 15
 batch = 32
+full_network = true
+clearlpr_aux_ctc = true
+color_epochs = 15

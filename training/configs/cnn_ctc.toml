@@ -1,5 +1,7 @@
 recognizer = "cnn_ctc"
-recipe = "balanced"
+recipe = "baseline"
+ctc_upstream = true
 device = "mps"
-epochs = 15
-batch = 32
+epochs = 100
+batch = 256
+color_epochs = 120

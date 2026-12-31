@@ -24,6 +24,8 @@ class TestPaired(unittest.TestCase):
         self.assertEqual(confusion["blur", "ref", "粤", "闽"], 1)
         self.assertEqual(next(table(groups, "clearlpr"))[6], 50)
         self.assertEqual(next(table(groups, "clearlpr"))[-2:], ["", ""])
+        add(groups, confusion, {"subset": "blur"}, {"number": "粤A12345", "color": "蓝"}, "unknown", result)
+        self.assertEqual(next(table(groups, "clearlpr", color_ready=False))[-1], "")
 
     def test_batch_reference(self):
         from training import MODELS as model_root

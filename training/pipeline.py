@@ -45,7 +45,9 @@ def run_target(target, args, run):
 
         from .recognition.export import export as export_recognition
 
-        export = partial(export_recognition, recognizer=args.recognizer)
+        export = partial(
+            export_recognition, recognizer=args.recognizer, color_ready=args.action != "train" or bool(args.color)
+        )
 
     weights = initial(target, args)
     if args.action == "train":
@@ -61,7 +63,12 @@ def run_target(target, args, run):
             args = copy(args)
             args.data = args.tasks[target]
         torch.manual_seed(args.seed)
-        train(args, work)
+        if target == "detector" or not args.color_only:
+            train(args, work)
+        if target == "recognition" and args.color:
+            from .color.train import train as train_color
+
+            train_color(args, work)
         weights = work / ("best.pt" if target == "detector" else CHECKPOINT_FILES[args.recognizer])
     export(weights, run / "staging")
     return file_sha256(weights)
@@ -84,6 +91,11 @@ def protect_custom_tests(args, meta):
 
 def prepare_recognition_data(args, run):
     """Filter optional recognition supplements against all splits before starting either job."""
+    if args.color:
+        for split in ("train", "val"):
+            labels = args.color / split / "labels.jsonl"
+            if not labels.is_file():
+                raise FileNotFoundError(f"Missing separate colour manifest for {args.recognizer} stage 2: {labels}")
     data = args.tasks.get("recognition", args.data)
     summary = {
         "rectification": rectification_metadata(
@@ -126,10 +138,13 @@ def prepare_recognition_data(args, run):
         from .data import color
 
         summary["color"] = color.prepare(args.color, data, synthetic)
-        if excluded := getattr(args, "_color_excluded", None):
+        excluded = getattr(args, "_color_excluded", ())
+        if excluded:
             if len(excluded) >= summary["color"]["train"]["images"]:
                 raise ValueError("No colour training images left after isolation")
             summary["color_excluded"] = sorted(excluded)
+        if getattr(args, "formal", None):
+            color.check_coverage(args.color, summary["color"], excluded)
     return summary
 
 

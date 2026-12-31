@@ -144,7 +144,7 @@ def percent(n, d):
     return round(n * 100 / d, 5) if d else ""
 
 
-def table(groups, model):
+def table(groups, model, *, color_ready=True):
     for (axis, name), x in groups.items():
         n = x["n"]
         yield [
@@ -163,12 +163,12 @@ def table(groups, model):
             percent(x["new_prefix"], x["province"]),
             x["known"],
             percent(x["ref_color"], x["known"]) if model == "cnn_ctc" else "",
-            percent(x["new_color"], x["known"]),
+            percent(x["new_color"], x["known"]) if color_ready else "",
         ]
 
 
 @torch.inference_mode()
-def measure(part, inputs, models, key, device, pool):
+def measure(part, inputs, models, key, device, pool, *, color_ready=True):
     root, spec, rows, times = inputs
     groups, confusion, counts = defaultdict(Counter), Counter(), Counter()
     size = INPUTS[key].size
@@ -188,7 +188,7 @@ def measure(part, inputs, models, key, device, pool):
     if groups["汇总", "全部"]["n"] != spec["plates"] or (part != "custom" and counts != spec["groups"]):
         raise ValueError(f"Missing samples in {part}")
     return dict(
-        metrics=list(table(groups, key)),
+        metrics=list(table(groups, key, color_ready=color_ready)),
         confusion=[[*k, v] for k, v in sorted(confusion.items())],
     )
 
@@ -206,7 +206,9 @@ def evaluate(run, paths, device, *, partitions=PARTITIONS, on_scored=None):
     folder = run / "scores"
     folder.mkdir(exist_ok=True)
     ref = CNNCTCReference if key == "cnn_ctc" else ClearLPRReference
-    models = ref.restore(INITIAL_WEIGHTS[key], device), RECOGNITION_MODELS[key].restore(weight, device)
+    color_ready = read(run / "models/interface.json").get("color_ready", True)
+    trained = RECOGNITION_MODELS[key].restore(weight, device)
+    models = ref.restore(INITIAL_WEIGHTS[key], device), trained if color_ready else trained.forward_text
     with ThreadPoolExecutor(4) as pool:
         for part in partitions:
             if part not in PARTITIONS:
@@ -224,7 +226,7 @@ def evaluate(run, paths, device, *, partitions=PARTITIONS, on_scored=None):
                 if any(result[k] != v for k, v in identity.items()):
                     raise ValueError(f"Changed weights or dataset for {part}")
             else:
-                result = measure(part, inputs, models, key, device, pool)
+                result = measure(part, inputs, models, key, device, pool, color_ready=color_ready)
                 write_json(path, dict(**identity, **result))
             if on_scored:
                 on_scored()

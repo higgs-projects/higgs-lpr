@@ -121,6 +121,17 @@ def recognition_checks(report, run, meta, test, split, root, load):
     ):
         raise ValueError("Internal OCR model or rectification mismatch")
     validation = load("recognition/validation.json")
+    if validation.get("stage") == "ocr":
+        if not args.get("color"):
+            raise ValueError("OCR-only experiment: complete the colour stage before release")
+        color = load("recognition/color.json")
+        if (
+            color.get("ocr_unchanged") is not True
+            or color.get("recognizer") != net
+            or len(color["epochs"]) != args["color_epochs"] + 1
+            or not 0 <= color["selected"] <= args["color_epochs"]
+        ):
+            raise ValueError("Incomplete colour stage or changed OCR checkpoint")
     epochs = len(validation["epochs"])
     if epochs != args["recognition_epochs"] or not count(validation["selected"], epochs):
         raise ValueError("Training or validation selection is incomplete")

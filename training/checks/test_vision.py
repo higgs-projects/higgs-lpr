@@ -103,7 +103,7 @@ class VisionTests(unittest.TestCase):
             self.assertIn("guidance", val)
             path = root / "recognition" / f"recog_{key}.pt"
             net = SVTR.restore(path)
-            self.assertEqual(val["trainable"], sum(p.numel() for p in net.parameters()))
+            self.assertEqual(val["trainable"], sum(p.numel() for k, p in net.named_parameters() if not k.startswith("color.")))
             result = json.loads((root / "test.json").read_bytes())
             self.assertEqual(result["recognizer"], key)
             self.assertEqual(result["counts"]["rectified"], 2)

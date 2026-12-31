@@ -23,11 +23,14 @@ OPTIONS = {
     "seed": ("seed", int),
     "weights": ("recognition-weights", str),
     "width": ("recognition-width", int),
+    "clearlpr_aux_ctc": ("clearlpr-aux-ctc", bool),
+    "svtr_upstream": ("svtr-upstream", bool),
     "svtr_guidance": ("svtr-guidance", bool),
     "full_network": ("full-network", bool),
     "learning_rate": ("learning-rate", float),
     "prefer_earlier": ("prefer-earlier", bool),
     "ctc_scratch": ("ctc-scratch", bool),
+    "ctc_upstream": ("ctc-upstream", bool),
 }
 
 
@@ -161,7 +164,15 @@ def run(opts, output):
     if opts.action == "formal":
         args, raw = resolve(opts, output)
         if opts.plan:
-            print(json.dumps(vars(args), default=str, ensure_ascii=False, indent=2))
+            plan = vars(args).copy()
+            if args.ctc_upstream:
+                plan["recipe"] = dict(args.recipe, sampling=dict(strategy="natural", samples_per_epoch="all"))
+            plan["stages"] = ["ocr", "color", "export"] if args.color else ["ocr", "export"]
+            if args.color:
+                plan["color_data_present"] = all(
+                    (args.color / split / "labels.jsonl").is_file() for split in ("train", "val")
+                )
+            print(json.dumps(plan, default=str, ensure_ascii=False, indent=2))
             return
 
     from .acceptance import accept, targets

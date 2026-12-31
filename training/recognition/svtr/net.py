@@ -61,6 +61,9 @@ class SVTR(nn.Module):
         features = self.stages(self.stem(image) + self.position)
         return features.mean(dim=2).transpose(1, 2)
 
+    def forward_text(self, image):
+        return self.text(self.sequence(image))
+
     def color_features(self, image):
         return self.sequence(image).mean(dim=1)
 

@@ -12,7 +12,7 @@ from training import file_sha256
 
 from .library import ARCHIVES
 from .library.catalog import crop_manifests
-from .library.storage import ArchiveImage
+from .library.storage import SUPPLEMENTS, ArchiveImage
 from .manifest import records
 from .paths import SPLITS, settings
 
@@ -40,7 +40,10 @@ def materialize(image):
 def unpack_index(root, key, reserve_gib):
     """Use only verified indexes. Include public holdouts and unassigned scenes."""
     index = root / "datasets" / key / "index.jsonl"
-    info = json.loads((root / "metadata/release.json").read_bytes())["datasets"][key]
+    if key in SUPPLEMENTS:
+        info = json.loads((index.parent / "dataset.json").read_bytes())
+    else:
+        info = json.loads((root / "metadata/release.json").read_bytes())["datasets"][key]
     if file_sha256(index) != info["index_sha256"]:
         raise ValueError(f"Changed index for {key}")
     seen = set()
@@ -53,7 +56,10 @@ def unpack_index(root, key, reserve_gib):
             if row["source"] != key:
                 raise ValueError("Source mismatch")
             unreadable += not row["width"]
-            identity = (row["origin_split"] if key == "cblprd" else "", row["sha256"])
+            identity = (
+                row.get("split", row["origin_split"]) if key in SUPPLEMENTS or key == "cblprd" else "",
+                row["sha256"],
+            )
             if identity not in seen:
                 seen.add(identity)
                 yield ArchiveImage.from_index(root, row)
@@ -74,7 +80,7 @@ def unpack_index(root, key, reserve_gib):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", choices=ARCHIVES, action="append")
+    parser.add_argument("--source", choices=(*ARCHIVES, *SUPPLEMENTS), action="append")
     parser.add_argument(
         "--all-sources",
         "--all-scenes",
@@ -93,8 +99,8 @@ def main():
         for key in args.source or ARCHIVES:
             unpack_index(settings().root, key, args.reserve_gib)
         return
-    if "cblprd" in (args.source or []):
-        parser.error("Use --all-sources --source cblprd for indexed crops")
+    if set(args.source or []) & {"cblprd", *SUPPLEMENTS}:
+        parser.error("Use --all-sources --source NAME for indexed supplements")
     root = settings().tasks["detector"]
     sources = args.source or ["ccpd2019", "ccpd2020"]
     for split in args.split or ("train", "val"):

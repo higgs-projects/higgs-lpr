@@ -35,12 +35,15 @@ class SpatialHead(nn.Module):
         self.slot_context = SlotContextBlock(128, hidden)
         self.classifier = CosineClassifier(128, classes)
 
-    def extract(self, features):
+    def pool(self, features):
         grid = self.coord_grid.expand(features.size(0), -1, -1, -1)
         hidden = self.attn_conv1(torch.cat((features, grid), 1))
         scores = self.attn_proj(self.attn_conv2(hidden))
         attention = scores.flatten(2).softmax(-1)
-        return torch.bmm(attention, features.flatten(2).transpose(1, 2))
+        return torch.bmm(attention, features.flatten(2).transpose(1, 2)), attention
+
+    def extract(self, features):
+        return self.pool(features)[0]
 
     def forward(self, slots):
         return self.classifier(self.slot_context(slots))

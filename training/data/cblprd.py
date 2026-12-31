@@ -156,4 +156,6 @@ def samples(root, manifest):
             if hashlib.sha256(path.read_bytes()).hexdigest() != p["sha256"]:
                 raise ValueError("CBLPRD input changed")
             plate = p["plates"][0]
-            yield PlateSample(path, None, plate["number"], COLORS.index(plate["color"]))
+            yield PlateSample(
+                path, None, plate["number"], COLORS.index(plate["color"]), double_row=plate.get("double_row")
+            )

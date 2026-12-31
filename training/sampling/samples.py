@@ -6,6 +6,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from training import file_sha256
 from training.data.manifest import records, samples
 from training.sampling.sampler import check_pool
 
@@ -31,8 +32,9 @@ def training_samples(args, run):
         selection, counts = select_prefixes(args.data, args.recognition_prefix_cap, args.seed, selection)
         (run / "prefix-counts.json").write_text(json.dumps(counts, ensure_ascii=False, indent=2) + "\n")
     sources = None
+    supplement = None
     if args.recipe:
-        check_pool(run, args.data)
+        supplement = check_pool(run, args.data)
         sources = args.recipe["dataset"].get("sources")
     yield from samples(
         args.data,
@@ -42,6 +44,14 @@ def training_samples(args, run):
         scenes=args.scenes,
         rectification=args.rectification,
     )
+    if supplement:
+        folder = args.library_root / "datasets/openits"
+        if file_sha256(folder / "train/labels.jsonl") != supplement["sha256"]:
+            raise ValueError("OpenITS manifest changed after sampling")
+        excluded = set(supplement["excluded"])
+        for i, sample in enumerate(samples(folder, "train")):
+            if i not in excluded:
+                yield sample
     if args.cblprd:
         from training.data import cblprd
 

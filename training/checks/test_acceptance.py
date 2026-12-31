@@ -148,6 +148,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(accept(self.folder, self.roles, self.root)["status"], "ready")
         return file_sha256(self.folder / "acceptance.json")
 
+    def test_character_stage_alone_cannot_pass_release(self):
+        path = self.folder / "recognition/validation.json"
+        write_json(path, dict(read(path), stage="ocr"))
+        with self.assertRaisesRegex(ValueError, "OCR-only experiment"):
+            accept(self.folder, self.roles, self.root)
+
     def test_confirmation_and_real_publish_to_temporary_library(self):
         with self.assertRaises(ValueError):
             publish(self.folder, library=self.library)
@@ -377,13 +383,17 @@ class ReleaseTests(unittest.TestCase):
 class FormalTrainingTests(unittest.TestCase):
     def test_cpu_training_to_rejected_report(self):
         """A small real train/export/evaluation. Public images are fixture pixels."""
+        import hashlib
         import json
         import os
 
+        import cv2
         import numpy as np
 
+        from training import COLORS
         from training.__main__ import main
-        from training.checks.test_tasks import fixtures
+        from training.checks.test_tasks import add_image, fixtures
+        from training.data.manifest import record, write_line
         from training.data.paths import settings
         from training.data.tasks import check_tasks
 
@@ -395,7 +405,20 @@ class FormalTrainingTests(unittest.TestCase):
         self.enterContext(redirect_stdout(io.StringIO()))
         cfg = settings()
         fixtures(cfg)
-        tasks = {k: cfg.tasks[k] for k in ("detector", "recognition")}
+        # The shared fixture already links one blue crop to each split.
+        for i, split in enumerate(("train", "val")):
+            for j, color in enumerate(COLORS):
+                if color == "蓝":
+                    continue
+                image = np.full((48, 160, 3), 10 * j + i, np.uint8)
+                raw = cv2.imencode(".png", image)[1].tobytes()
+                row = record(
+                    f"{j}.png", hashlib.sha256(raw).hexdigest(), 160, 48,
+                    [dict(number=None, color=color, corners=None)],
+                    split=split, kind="color", source="fixture",
+                )
+                add_image(cfg.tasks["color"] / split, raw, row)
+        tasks = {k: cfg.tasks[k] for k in ("detector", "recognition", "color")}
         for task, counts in check_tasks(tasks, published=False).items():
             path = tasks[task] / "metadata"
             path.mkdir()
@@ -431,8 +454,6 @@ class FormalTrainingTests(unittest.TestCase):
             )
             write_json(root / f"benchmarks/{key}.json", protocols[key])
         # The baseline also reserves the synthetic validation identities.
-        from training.data.manifest import record, write_line
-
         val = cfg.tasks["cblprd"] / "val"
         val.mkdir()
         with (val / "labels.jsonl").open("w") as stream:
@@ -454,7 +475,9 @@ class FormalTrainingTests(unittest.TestCase):
             '[dataset]\ntask="recognition"\n[sampling]\nstrategy="natural"\nsamples_per_epoch=3\n'
         )
         profile = root / "cpu.toml"
-        profile.write_text('recognizer="clearlpr"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=2\n')
+        profile.write_text(
+            'recognizer="clearlpr"\nrecipe="tiny.toml"\ndevice="cpu"\nepochs=1\nbatch=3\ncolor_epochs=1\n'
+        )
         with (
             patch("training.benchmark.load_image", return_value=np.zeros((48, 160, 3), np.uint8)),
             patch("training.publish.publish") as publish_model,
@@ -464,6 +487,7 @@ class FormalTrainingTests(unittest.TestCase):
             self.assertEqual(stopped.exception.code, 1)
             publish_model.assert_not_called()
         folder = out / "tiny"
+        self.assertTrue(read(folder / "recognition/color.json")["ocr_unchanged"])
         self.assertEqual((folder / "formal.toml").read_bytes(), profile.read_bytes())
         report = read(folder / "acceptance.json")
         self.assertEqual(report["status"], "failed")

@@ -13,19 +13,68 @@ import cv2
 import numpy as np
 import torch
 
-from training import ALPHABET, COLORS, MODELS, file_sha256
+from training import ALPHABET, MODELS, file_sha256
 from training.__main__ import main
 from training.bundle import CTC_REFERENCE_PATH
 from training.checks.test_tasks import fixtures
 from training.cli import parse_args
 from training.data.paths import settings
 from training.inference import RecognitionModel, session
-from training.recognition import CNN_CTC_WEIGHTS
+from training.recognition import CNN_CTC_WEIGHTS, INPUTS
 from training.recognition.cnn_ctc.net import CNNCTC, CNNCTCReference
 from training.recognition.layers.ctc import ORIGINAL, SYMBOLS, decode, normalize, sequence_loss
 
 
 class SequenceTests(unittest.TestCase):
+    def test_upstream_profile_and_guards(self):
+        from training.formal import load_profile
+
+        args, _ = load_profile("cnn_ctc", "plan", Path("output"), device="cuda")
+        self.assertEqual(args.recognition_weights, CNN_CTC_WEIGHTS)
+        self.assertTrue(args.ctc_upstream and args.prefer_earlier and args.color)
+        self.assertEqual(
+            (args.recognition_epochs, args.recognition_batch, args.color_epochs), (100, 256, 120)
+        )
+        self.assertEqual(args.recipe["sampling"]["strategy"], "natural")
+        self.assertFalse(args.cblprd)
+        cmd = ["train", "--run", "unit", "--ctc-upstream"]
+        for opts in (["--recognizer", "svtr"], ["--recognizer", "cnn_ctc", "--recipe", "balanced"]):
+            with self.subTest(opts=opts), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args(cmd + opts)
+
+    @torch.no_grad()
+    def test_upstream_flips_images_before_frozen_cnn(self):
+        from training.color.train import features
+
+        net = CNNCTC.restore(CNN_CTC_WEIGHTS)
+        image = np.random.default_rng(42).integers(0, 256, (48, 168, 3), dtype=np.uint8)
+        with patch("training.color.train.crops", return_value=[(image, 1)]):
+            x, labels = features(net, None, "train", INPUTS["cnn_ctc"], flips=True)
+        self.assertEqual(labels.tolist(), [1])
+        for i, pixels in enumerate([image, image[:, ::-1]]):
+            expected = net.trunk(torch.from_numpy(normalize(pixels)[None]))
+            torch.testing.assert_close(x[:, i], expected)
+
+    @torch.no_grad()
+    def test_upstream_stages_without_training(self):
+        from training.color.train import color_optimizer
+        from training.recognition.train import upstream_ocr
+
+        net = CNNCTC.restore(CNN_CTC_WEIGHTS).requires_grad_(True)
+        optimizer, schedule = upstream_ocr(net, 0.001)
+        self.assertIsInstance(optimizer, torch.optim.Adam)
+        self.assertEqual(list(schedule.milestones), [60, 80])
+        self.assertFalse(net.color.training or any(p.requires_grad for p in net.color.parameters()))
+        x = torch.rand(2, 3, 48, 168)
+        self.assertTrue(torch.equal(net.read_text(net.trunk(x)), net(x)[0]))
+        net.eval().requires_grad_(False)
+        optimizer, schedule = color_optimizer(net.color.requires_grad_(True), 120, True)
+        self.assertIsInstance(optimizer, torch.optim.SGD)
+        self.assertEqual(schedule.T_max, 120)
+        self.assertEqual(optimizer.param_groups[0]["lr"], 0.0025)
+        self.assertFalse(any(p.requires_grad for p in net.trunk.parameters()))
+        self.assertFalse(any(p.requires_grad for p in net.text.parameters()))
+
     def test_ctc_collapses_repeats_before_blanks(self):
         self.assertTrue(SYMBOLS.startswith(ORIGINAL))
         self.assertTrue(set(ALPHABET) <= set(SYMBOLS))
@@ -119,15 +168,17 @@ class TrainingTests(unittest.TestCase):
         work = run / "recognition"
         before = CNNCTC.restore(CNN_CTC_WEIGHTS)
         after = CNNCTC.restore(work / "recog_cnn_ctc.pt")
-        for branch in ("trunk", "text", "color"):
+        for branch in ("trunk", "text"):
             pairs = zip(
                 getattr(before, branch).parameters(), getattr(after, branch).parameters(), strict=True
             )
             self.assertTrue(any(not torch.equal(p, q) for p, q in pairs), branch)
         history = json.loads((work / "validation.json").read_bytes())
         self.assertEqual(history["epochs"][0]["trained"], 3)
-        self.assertEqual(history["epochs"][0]["color_labels"], 1)
-        self.assertEqual(history["trainable"], sum(p.numel() for p in after.parameters()))
+        self.assertNotIn("color_labels", history["epochs"][0])
+        for key, value in before.color.state_dict().items():
+            self.assertTrue(torch.equal(value, after.color.state_dict()[key]))
+        self.assertEqual(history["trainable"], sum(p.numel() for k, p in after.named_parameters() if not k.startswith("color.")))
         self.assertEqual(
             json.loads((run / "run.json").read_bytes())["initial"]["recognition"],
             file_sha256(CNN_CTC_WEIGHTS),
@@ -138,7 +189,7 @@ class TrainingTests(unittest.TestCase):
         with torch.no_grad():
             logits, colors = after(torch.from_numpy(normalize(image)[None]))
         self.assertEqual(
-            recognition.read(image)[:2], (decode(logits[0].argmax(-1).numpy()), COLORS[colors.argmax()])
+            recognition.read(image)[:2], (decode(logits[0].argmax(-1).numpy()), None)
         )
         with redirect_stdout(io.StringIO()):
             main(["evaluate", "--run", "unit", "--data", self.data])
